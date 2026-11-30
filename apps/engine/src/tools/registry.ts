@@ -29,6 +29,7 @@ import { askUserTool, offersTakeover, requestApprovalTool, requestSecretTool, re
 import { installTools } from './builtin/install.js'
 import { foremanTools } from './builtin/foreman.js'
 import { agentFilesTools } from './builtin/agent-files.js'
+import { reviewNoteTools } from './builtin/review-note.js'
 import { hasPendingSetup } from '../agents/setup.js'
 import { isEnabledMcpServer } from './mcp.js'
 import { pooledMcpServers, pooledMcpToolSet } from './mcp-pool.js'
@@ -75,6 +76,7 @@ export async function buildTools(ctx: RunContext): Promise<{ tools: ToolSet; hel
     if (cfg.suggestService) Object.assign(tools, suggestServiceTool(ctx))
     if (cfg.requestSecret) Object.assign(tools, requestSecretTool(ctx))
     if (hasPendingSetup(ctx.agent)) Object.assign(tools, installTools(ctx))
+    if (ctx.reviewNote) Object.assign(tools, reviewNoteTools(ctx))
 
     let heldBackMcp: McpCatalogEntry[] | undefined
     if (!CLI_PROVIDERS.has(ctx.provider) && ctx.agent.config.mcpServers.some(isEnabledMcpServer)) {

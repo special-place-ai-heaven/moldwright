@@ -457,6 +457,11 @@ credentials as `connected: false, credentialRejected: true`. If the provider rej
 has already been accepted, the turn fails on that connection; the engine does not replay it on
 another provider.
 
+`reviewNote: { "head": "<40 lowercase hex>" }` gives this run the `stage_review_note` tool, bound to
+the run and to that commit. Any other shape, or any other key, returns HTTP 400
+`{ "error": "invalid_review_note" }` before a run starts. See
+[Review notes](../../../tools/factory/REVIEW-NOTES.md).
+
 Returns an **SSE stream** (AI SDK UI message stream protocol). The new/used session id is in the `x-session-id` response header. Event lines look like:
 
 ```
@@ -814,6 +819,9 @@ Return one run plus its final assistant `output` (the text produced during the r
 ```json
 { "id": "run_...", "agentId": "abc...", "sessionId": "ses...", "status": "done", "stepCount": 4, "usageJson": "...", "startedAt": "...", "finishedAt": "...", "error": null, "output": "Here is yesterday's digest: ..." }
 ```
+
+A run started with `reviewNote` also returns `reviewNote: { "head", "body" }` once it is `done` with a
+final answer and staged exactly one note, and `reviewNote: null` otherwise.
 
 To see the full transcript (tool calls included) of a scheduled run, use the run's `sessionId` with `GET /agents/:id/sessions/:sid/messages`.
 

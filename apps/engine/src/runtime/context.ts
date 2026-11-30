@@ -1,15 +1,16 @@
-import type { ContextSize, MessageAuthor, Provider, RunGoal } from '@moldwright/contracts'
+import type { ContextSize, MessageAuthor, Provider, ReviewNoteRequest, RunGoal } from '@moldwright/contracts'
 import type { UIMessageStreamWriter } from 'ai'
 import type { TurnOrder } from '../agents/turn-order.js'
 import type { LoadedAgent } from '../agents/types.js'
 import type { AgentRow } from '../db/schema.js'
 import type { Logger } from '../lib/logger.js'
 import type { HostBreaker } from '../tools/host-breaker.js'
+import type { ReviewNoteSlot } from './review-note.js'
 import type { ScreenshotStore } from './screenshots.js'
 
 export type RunLineage = { initiatorAgentId?: string; initiatorRunId?: string; initiatorSessionId?: string; initiatorUserId?: string; jobRef?: string; branch?: string; copyIndex?: number }
 
-export type RunTrigger = { source: 'chat'; author?: MessageAuthor; userLanguage?: string; callableAgentIds?: string[]; calledBy?: string; lineage?: RunLineage; goal?: RunGoal; contextSize?: ContextSize } | { source: 'schedule'; slug: string; name: string } | { source: 'trigger'; slug: string; name: string; trustedPayload?: boolean }
+export type RunTrigger = { source: 'chat'; author?: MessageAuthor; userLanguage?: string; callableAgentIds?: string[]; calledBy?: string; lineage?: RunLineage; goal?: RunGoal; contextSize?: ContextSize; reviewNote?: ReviewNoteRequest } | { source: 'schedule'; slug: string; name: string } | { source: 'trigger'; slug: string; name: string; trustedPayload?: boolean }
 
 export type PartialResult = { label: string; text: string }
 
@@ -38,4 +39,5 @@ export type RunContext = {
     screenshots?: ScreenshotStore
     userTurnStored?: Promise<unknown>
     taintedByUntrustedInput?: boolean
+    reviewNote?: ReviewNoteSlot
 }

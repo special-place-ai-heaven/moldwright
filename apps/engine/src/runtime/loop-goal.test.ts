@@ -95,6 +95,17 @@ describe('run goal', () => {
         expect(JSON.stringify(await list.json())).not.toContain('"id"')
     })
 
+    it('answers 400 invalid_review_note and starts no run', async () => {
+        const app = new Hono().route('/agents/:id', chatRoutes)
+        for (const bad of [{ head: 'A'.repeat(40) }, { head: 'a'.repeat(39) }, { head: 'a'.repeat(40), body: 'staged by the caller' }, { head: 'a'.repeat(40), runId: 'r' }, null, 'a'.repeat(40)]) {
+            const res = await app.request(`/agents/${id}/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'hi', reviewNote: bad }) })
+            expect(res.status).toBe(400)
+            expect(await res.json()).toEqual({ error: 'invalid_review_note' })
+        }
+        const list = await new Hono().route('/agents/:id/runs', runRoutes).request(`/agents/${id}/runs`)
+        expect(JSON.stringify(await list.json())).not.toContain('"id"')
+    })
+
     it('meets the goal on a pull request url', async () => {
         const r = await runWith('work\nPR: https://github.com/o/r/pull/5', true)
         expect(r.status).toBe('done')

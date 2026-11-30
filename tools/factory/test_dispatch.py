@@ -50,6 +50,8 @@ class World:
         self.souls, self.soul_updates = {}, []
         self.send_args = []
         self.closers = {}
+        self.head = HEAD
+        self.comments_posted, self.comment_post_error, self.comment_reads_as, self.head_after_post = {}, None, None, None
         self.check_runs = [{"name": n, "status": "completed", "conclusion": "success"} for n in ("Typecheck and lint", "No comments in code", "Factory tools tests")]
 
     @staticmethod
@@ -114,11 +116,13 @@ class World:
         finally:
             db.close()
 
-    def finish(self, agent, output, status="done", goal=None):
+    def finish(self, agent, output, status="done", goal=None, note=None):
         rid = [r for r, a in self.order if a == agent][-1]
         self.runs[rid] = {"status": status, "output": output, "error": "boom" if status == "error" else None}
         if goal is not None:
             self.runs[rid]["goal"] = goal
+        if note is not None:
+            self.runs[rid]["reviewNote"] = note
 
     def issue(self, n):
         return next(i for i in self.issues + self.problems if i["number"] == int(n))
@@ -180,6 +184,24 @@ class World:
         if a[0] == "api" and "POST" in a and a[-1].endswith("/rerun"):
             self.reruns.append(a[-1])
             return ""
+        if a[0] == "api" and "-X" in a and a[a.index("-X") + 1] == "POST" and any(x.startswith("repos/") and x.endswith("/comments") for x in a):
+            if self.comment_post_error:
+                raise D.Error(self.comment_post_error)
+            path = next(x for x in a if x.startswith("repos/") and x.endswith("/comments"))
+            cid = 7001 + len(self.comments_posted)
+            body = next(x for x in a if x.startswith("body="))[len("body="):]
+            self.comments_posted[cid] = {"id": cid, "body": body, "issue_url": "https://api.github.com/" + path[:-len("/comments")]}
+            if self.head_after_post:
+                self.head = self.head_after_post
+            return json.dumps(self.comments_posted[cid])
+        if a[0] == "api" and a[1].startswith("repos/") and "/issues/comments/" in a[1]:
+            cid = int(a[1].rsplit("/", 1)[1])
+            if cid not in self.comments_posted:
+                raise D.Error("gh api failed: exit 1: Not Found")
+            got = dict(self.comments_posted[cid])
+            if self.comment_reads_as is not None:
+                got["body"] = self.comment_reads_as
+            return json.dumps(got)
         if a[:2] == ["run", "rerun"]:
             self.reruns.append(a)
             return ""
@@ -228,7 +250,7 @@ class World:
                 self.unlabelled.add(int(a[2]))
             return ""
         if a[:2] == ["pr", "view"]:
-            return json.dumps({"headRefOid": HEAD, "state": self.pr_state, "mergeable": self.mergeable, "comments": [{"body": c} for c in getattr(self, "pr_comments", [])],
+            return json.dumps({"headRefOid": self.head, "state": self.pr_state, "mergeable": self.mergeable, "comments": [{"body": c} for c in getattr(self, "pr_comments", [])],
                                "mergeCommit": {"oid": self.merge_sha}})
         if a[:2] == ["pr", "list"]:
             return json.dumps(self.open_prs)

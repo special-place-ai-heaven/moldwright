@@ -1,5 +1,5 @@
-import type { ContextSize, RunGoal } from '@moldwright/contracts'
-import { MCP_SERVER_NAME_RE, connectorSkillReadOnlyError, contextSizeSchema, FACTORY_SNAPSHOT_MAX_BYTES, factorySnapshotSchema, isRecord, isSetupAnswered, MAX_TEXT_WRITE_CHARS, providerSchema, runGoalSchema, sleep, triggerMethodSchema, verbositySchema } from '@moldwright/contracts'
+import type { ContextSize, ReviewNoteRequest, RunGoal } from '@moldwright/contracts'
+import { MCP_SERVER_NAME_RE, connectorSkillReadOnlyError, contextSizeSchema, FACTORY_SNAPSHOT_MAX_BYTES, factorySnapshotSchema, isRecord, isSetupAnswered, MAX_TEXT_WRITE_CHARS, providerSchema, reviewNoteRequestSchema, runGoalSchema, sleep, triggerMethodSchema, verbositySchema } from '@moldwright/contracts'
 import { AccessDeniedError, assertAgentInWorkspace, callableEngineAgentIds, isAdminActor, keepVisible, manageableSpaceIds, spaceAccessMap, visibleAgentIds, visibleSpaceIds, type Actor } from '@/app/api/_auth/access'
 import type { Database } from '@/app/api/database.types'
 import { putFactorySnapshot } from '@/lib/factory/snapshot-store'
@@ -936,10 +936,18 @@ export async function dispatchAccountTool(actor: Actor, name: string, args: Reco
                 throw new Error('invalid_copy_index: copyIndex must be a whole number from 1 to 64')
             }
 
-            const res = await engineChat(conn, engineAgentId, { message: requireString(args.message, 'message'), sessionId: asString(args.sessionId), source: 'api', callableAgentIds, ...(goal ? { goal } : {}), ...(connectionId ? { connectionId } : {}), ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(contextSize ? { contextSize } : {}), ...(copyIndex !== undefined ? { copyIndex } : {}) })
+            let reviewNote: ReviewNoteRequest | undefined
+            if (args.reviewNote !== undefined) {
+                const parsed = reviewNoteRequestSchema.safeParse(args.reviewNote)
+                if (!parsed.success) throw new Error('invalid_review_note: reviewNote must be {"head": "<the 40 lowercase hex characters of the reviewed commit>"} and nothing else')
+                reviewNote = parsed.data
+            }
+
+            const res = await engineChat(conn, engineAgentId, { message: requireString(args.message, 'message'), sessionId: asString(args.sessionId), source: 'api', callableAgentIds, ...(goal ? { goal } : {}), ...(connectionId ? { connectionId } : {}), ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(contextSize ? { contextSize } : {}), ...(copyIndex !== undefined ? { copyIndex } : {}), ...(reviewNote ? { reviewNote } : {}) })
             if (!res.ok) {
                 const body = await res.text().catch(() => '')
                 if (res.status === 400 && body.includes('invalid_goal')) throw new Error(`invalid_goal: the engine refused the goal. ${body}`.trim())
+                if (res.status === 400 && body.includes('invalid_review_note')) throw new Error(`invalid_review_note: the engine refused the review note. ${body}`.trim())
                 throw new AccountToolError(`The coworker could not be reached: ${res.status} ${body}`.trim(), engineErrorCode(body))
             }
 
@@ -955,6 +963,7 @@ export async function dispatchAccountTool(actor: Actor, name: string, args: Reco
                 ...projectRun(run),
                 sessionId: sessionId ?? run.sessionId,
                 output: run.output ?? null,
+                reviewNote: run.reviewNote ?? null,
                 ...(run.status === 'running' ? { note: `Still working after ${waitSeconds}s. The run continues — read it later with get_run.` } : {}),
             }
         }
@@ -990,6 +999,7 @@ export async function dispatchAccountTool(actor: Actor, name: string, args: Reco
             return {
                 ...projectRun(run),
                 output: run.output ?? null,
+                reviewNote: run.reviewNote ?? null,
                 ...(toolCalls
                     ? {
                           toolCalls: toolCalls.map(call => ({
