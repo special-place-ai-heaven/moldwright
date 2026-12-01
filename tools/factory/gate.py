@@ -2,6 +2,7 @@
 import fnmatch, json, os, re, sqlite3, subprocess, sys
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import publication
 import publish
@@ -14,6 +15,9 @@ GH = F.GH
 TESTF = cutshape.TESTF
 REVIEW_RE = re.compile(r"^\s*Review (ACCEPT|REJECT) @([0-9a-f]{40}): ([A-Za-z][A-Za-z0-9_-]*) (\1) @\2:")
 ANSI = re.compile(r"(?:\x1b|\^\[)\[[0-9;]*m")
+B006_REPO = "special-place-ai-heaven/moldwright"
+B006_CHECK = "Factory tools tests"
+B006_WORKFLOW = ".github/workflows/factory-tools.yml"
 
 
 LAST = {}
@@ -54,11 +58,64 @@ def gh_json(path, paginate=False, jq=".[]"):
     return json.loads(t) if t else []
 
 
+def check_row(c):
+    return {"name": c["name"], "status": c["status"], "conclusion": c.get("conclusion"), "id": c["id"], "url": c.get("html_url", ""),
+            "app_slug": (c.get("app") or {}).get("slug"), "check_suite_id": (c.get("check_suite") or {}).get("id"), "head_sha": c.get("head_sha")}
+
+
 def head_checks(full, sha):
-    out = []
-    for c in gh_json("repos/%s/commits/%s/check-runs?per_page=100" % (full, sha), paginate=True, jq=".check_runs[]"):
-        out.append({"name": c["name"], "status": c["status"], "conclusion": c.get("conclusion"), "id": c["id"], "url": c.get("html_url", "")})
-    return out
+    return [check_row(c) for c in gh_json("repos/%s/commits/%s/check-runs?per_page=100" % (full, sha), paginate=True, jq=".check_runs[]")]
+
+
+def named_checks(full, sha, name):
+    pages = gh_json("repos/%s/commits/%s/check-runs?check_name=%s&filter=latest&per_page=100" % (full, sha, quote(name)), paginate=True, jq=".")
+    if not pages or not all(isinstance(p, dict) and isinstance(p.get("check_runs"), list) for p in pages):
+        raise NoAnswer("unreadable check-runs answer for %s" % name)
+    total = pages[0].get("total_count")
+    if not all(type(p.get("total_count")) is int and p["total_count"] == total for p in pages):
+        raise NoAnswer("check-runs total_count missing or inconsistent for %s" % name)
+    return [check_row(c) for p in pages for c in p["check_runs"]], total
+
+
+def b006_factory_tests(full, pr):
+    def no(why):
+        return False, "not passed, needs review: " + why
+    try:
+        h, b = pr["head"]["sha"], pr["base"]["sha"]
+        if full != B006_REPO or pr["base"]["repo"]["full_name"] != B006_REPO:
+            return no("base repo is not " + B006_REPO)
+        if not (isinstance(h, str) and h and isinstance(b, str) and b):
+            return no("PR head or base sha missing")
+        rows, total = named_checks(B006_REPO, h, B006_CHECK)
+        if not rows or total > len(rows):
+            return no("%d of %s '%s' row(s) read on %s" % (len(rows), total, B006_CHECK, h[:8]))
+        runs = []
+        for r in rows:
+            sid = r["check_suite_id"]
+            if (r["name"], r["status"], r["app_slug"], r["head_sha"], r["conclusion"]) != (B006_CHECK, "completed", "github-actions", h, "success") or type(sid) is not int:
+                return no("check run %s: name %s, status %s, app %s, head %s, conclusion %s, suite %s" % (
+                    r["id"], r["name"], r["status"], r["app_slug"], r["head_sha"], r["conclusion"], sid))
+            ans = gh_json("repos/%s/actions/runs?check_suite_id=%d" % (B006_REPO, sid))
+            wr = ans["workflow_runs"]
+            if type(ans["total_count"]) is not int or ans["total_count"] != 1 or not isinstance(wr, list) or len(wr) != 1:
+                return no("suite %d has %s workflow run(s), need exactly 1" % (sid, ans["total_count"]))
+            run = wr[0]
+            if (run["check_suite_id"], run["path"], run["repository"]["full_name"], run["head_sha"]) != (sid, B006_WORKFLOW, B006_REPO, h):
+                return no("run %s: suite %s, path %s, repo %s, head %s" % (
+                    run.get("id"), run["check_suite_id"], run["path"], run["repository"]["full_name"], run["head_sha"]))
+            runs.append(str(run["id"]))
+        blobs = []
+        for ref in (h, b):
+            c = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, B006_WORKFLOW, ref))
+            if c["type"] != "file" or not isinstance(c["sha"], str) or not c["sha"]:
+                return no("%s at %s is not a file with a blob sha" % (B006_WORKFLOW, ref[:8]))
+            blobs.append(c["sha"])
+        if blobs[0] != blobs[1]:
+            return no("%s blob %s on head %s differs from %s on base %s" % (B006_WORKFLOW, blobs[0][:8], h[:8], blobs[1][:8], b[:8]))
+    except Exception as e:
+        return no("%s: %s" % (type(e).__name__, e))
+    return True, "%s success on %s: %d row(s), github-actions, %s blob %s unchanged vs base %s, run(s) %s" % (
+        B006_CHECK, h[:8], len(rows), B006_WORKFLOW, blobs[0][:8], b[:8], ", ".join(runs))
 
 
 _logs = {}
@@ -404,6 +461,7 @@ def gate(repo, n):
         raise NoAnswer("cannot read checks")
     st = F.ci_state(cs)
     put("CI_GREEN", st == "GREEN", "%s: %d check-runs on %s, e.g. %s" % (st, len(cs), s8, cs[0]["url"] if cs else "none"))
+    put("B006_FACTORY_TESTS", *b006_factory_tests(full, pr))
 
     dt = fld.get("done-test")
     if op:
