@@ -71,7 +71,7 @@ function connection(file: string, profile: SqlProfile): Database {
     openedFile = file
     const open = connections.get(profile)
     if (open) return open
-    const db = new DatabaseSync(file, { allowExtension: false, readOnly: profile === 'RO', timeout: BUSY_TIMEOUT_MS, enableForeignKeyConstraints: false, enableDoubleQuotedStringLiterals: true, limits: LIMITS })
+    const db = new DatabaseSync(file, { allowExtension: false, readOnly: profile === 'RO', timeout: BUSY_TIMEOUT_MS, enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: true, limits: LIMITS })
     if (profile === 'RW') capFileSize(db)
     if (typeof db.setAuthorizer !== 'function') throw new Error('This Node.js build cannot restrict SQL, so the SQL was not run.')
     db.setAuthorizer(authorizerFor(profile, context))
