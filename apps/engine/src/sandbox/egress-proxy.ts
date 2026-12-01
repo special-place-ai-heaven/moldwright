@@ -9,6 +9,7 @@ const DEFAULT_MAX_CONNECTIONS = 32
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000
 const REFUSAL_LINGER_MS = 1_000
+const HUB_REFRESH_MS = 60_000
 const SOCKET_MODE = 0o660
 const KEEP_OWNER = -1
 const BACKSTOP_FACTOR = 2
@@ -145,13 +146,13 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     const hubHost = hub && normalHost(hub.hostname)
     const hubPort = hub && effectivePort(hub)
     const hubAddresses = new BlockList()
-    let hubKnown = false
+    let hubLearnedAt: number | undefined
     async function learnHubAddresses(): Promise<boolean> {
-        if (hubKnown || !hubHost) return true
+        if (!hubHost || (hubLearnedAt !== undefined && Date.now() - hubLearnedAt < HUB_REFRESH_MS)) return true
         const resolved = await addressesOf(hubHost, lookup).catch(() => [])
         resolved.forEach(({ address }) => hubAddresses.addAddress(address, ipFamily(address)))
-        hubKnown = resolved.length > 0
-        return hubKnown
+        if (resolved.length > 0) hubLearnedAt = Date.now()
+        return hubLearnedAt !== undefined
     }
     await learnHubAddresses()
     const pin = options.pinnedOrigin ? new URL(options.pinnedOrigin) : undefined
