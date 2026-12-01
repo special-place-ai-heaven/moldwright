@@ -1,13 +1,15 @@
-import itertools, os, random, re, sys, time, unittest
+import itertools, os, random, re, signal, sys, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dispatch as D
 
 OLD_CHECKOUT_FAULT = re.compile(r"Traceback \(most recent call last\):\n(?:[ \t]+.*\n)*?[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*|SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
-HEAD_CHECKOUT_FAULT = re.compile(r"Traceback \(most recent call last\):\n(?:[ \t].*\n)*?[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*|SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
+QUADRATIC_CHECKOUT_FAULT = re.compile(r"Traceback \(most recent call last\):\n(?:[ \t].*\n)*?[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*|SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
 OLD_WT_NEW_FAULT = re.compile(r"(?is)(?=.*\bwt new\b)(?!.*\bplan marker\b).*\b(?:cannot|could not|crash\w*|fail\w*|refus\w*)\b")
 
 HEADER = "Traceback (most recent call last):\n"
 BUDGET_S = 2.0
+NESTED_BUDGET_S = 0.3
+STUCK_S = 1.0
 SIZE = 65536
 FACTORY_FRAME = '  File "/data/tools/factory/clones.py", line 9, in new'
 
@@ -28,6 +30,19 @@ def timed(search, text):
     start = time.perf_counter()
     found = search(text)
     return found, time.perf_counter() - start
+
+
+def bounded(text):
+    def stop(signum, frame):
+        raise TimeoutError("CHECKOUT_FAULT.search did not return in %s s on %r" % (STUCK_S, text[:200]))
+
+    previous = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, STUCK_S)
+    try:
+        return D.CHECKOUT_FAULT.search(text)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def filler(unit):
@@ -366,7 +381,7 @@ class NestedHeaders(unittest.TestCase):
         if with_frame:
             text += FACTORY_FRAME
         found, took = timed(D.CHECKOUT_FAULT.search, text)
-        self.assertLess(took, BUDGET_S)
+        self.assertLess(took, NESTED_BUDGET_S)
         if with_frame:
             self.assertIsNotNone(found)
             self.assertEqual(found.start(), text.index("Traceback"))
@@ -439,6 +454,12 @@ DIFF_EDGES = [
     HEADER + " x\n" + HEADER + FACTORY_FRAME,
     HEADER + " x\nx" + HEADER + FACTORY_FRAME,
     HEADER + " x " + HEADER + "x\n " + HEADER + FACTORY_FRAME,
+    " " + HEADER + " x",
+    " " + HEADER + " ",
+    "\t" + HEADER + "\t",
+    " " + HEADER + " x\n y",
+    " " + HEADER + " x\n y\n" + HEADER + " z",
+    "  " + HEADER + "  x" + HEADER,
 ]
 
 
@@ -454,7 +475,7 @@ def diff_corpus(count, seed):
 
 class NestedDifferential(unittest.TestCase):
     def same(self, text):
-        old, new = HEAD_CHECKOUT_FAULT.search(text), D.CHECKOUT_FAULT.search(text)
+        old, new = QUADRATIC_CHECKOUT_FAULT.search(text), bounded(text)
         self.assertEqual(span(new), span(old), repr(text))
         if old is not None:
             self.assertEqual((new.start(), new.end()), (old.start(), old.end()))
@@ -470,10 +491,20 @@ class NestedDifferential(unittest.TestCase):
             seen += 1
         self.assertEqual(seen, count)
 
-    def test_seeded_corpus_finds_both_outcomes(self):
-        hits = sum(HEAD_CHECKOUT_FAULT.search(t) is not None for t in diff_corpus(20000, 11))
+    def test_edges_that_end_inside_an_indented_line_return(self):
+        for text in (" " + HEADER + " x", " " + HEADER + " ", "\t" + HEADER + "\t", " " + HEADER + " x\n y"):
+            self.assertIsNone(bounded(text), repr(text))
+
+    def test_seeded_corpus_finds_every_outcome(self):
+        found = [QUADRATIC_CHECKOUT_FAULT.search(t) for t in diff_corpus(20000, 11)]
+        texts = list(diff_corpus(20000, 11))
+        hits = sum(m is not None for m in found)
+        by_scan = sum(m is not None and m.group(0).startswith("Traceback") for m in found)
+        later = sum(m is not None and m.group(0).startswith("Traceback") and t.find(HEADER) < m.start() for m, t in zip(found, texts))
         self.assertGreater(hits, 2000)
         self.assertLess(hits, 18000)
+        self.assertGreater(by_scan, 300)
+        self.assertGreater(later, 50)
 
 
 if __name__ == "__main__":

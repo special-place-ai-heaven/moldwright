@@ -74,13 +74,13 @@ MAX_REPLANS = 2
 RECHECK_WAIT_S = 3600
 REPLAN_BY = ("Boss", "Scope Shaper")
 ROOM_HOLD_MAX_S, ROOM_PROBE_S, ROOM_PROBLEM_ROW = 60 * 60, 3 * 60, 3
+SPAN = re.compile(r"(?s).+")
 
 
 class CheckoutFault:
     header = "Traceback (most recent call last):\n"
     frame = re.compile(r"[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*")
     other = re.compile(r"SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
-    span = re.compile(r"(?s).+")
 
     def traceback(self, text):
         scanned, at = 0, text.find(self.header)
@@ -99,7 +99,7 @@ class CheckoutFault:
     def search(self, text):
         tb, other = self.traceback(text), self.other.search(text)
         if tb and (other is None or tb[0] < other.start()):
-            return self.span.match(text, *tb)
+            return SPAN.match(text, *tb)
         return other
 
 
@@ -110,7 +110,6 @@ class WtNewFault:
     plan = re.compile(r"(?is)(?=\bplan marker\b)")
     wt = re.compile(r"(?is)(?=\bwt new\b)")
     fault = re.compile(r"(?is)(?=(\b(?:cannot|could not|crash\w*|fail\w*|refus\w*)\b))")
-    span = re.compile(r"(?s).+")
 
     @staticmethod
     def last(pattern, text):
@@ -125,7 +124,7 @@ class WtNewFault:
         wt, fault = self.last(self.wt, text), self.last(self.fault, text)
         if wt is None or fault is None or wt.start() < start or fault.start() < start:
             return None
-        return self.span.match(text, start, fault.end(1))
+        return SPAN.match(text, start, fault.end(1))
 
 
 WT_NEW_FAULT = WtNewFault()
