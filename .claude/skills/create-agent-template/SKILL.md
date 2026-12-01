@@ -93,7 +93,7 @@ Full protocol, scenarios and grid: `references/benchmark.md`. **No green bench, 
 
 1. `create_template({ title })`. The slug derives from the title and will never change: I validate the title first.
 2. `update_template`: `tagline`, `longDescription`, `category`, `tags`, `setupMinutes`, `faq` (4 to 6), `metaDescription` (120 to 155 characters), `pricingModel: "free"`, `priceAmountCents: 0` unless asked otherwise.
-3. `plan_template_capture` → I read **every** warning and **every** path. The bench left traces: files in `workspace/`, tables in `data/agent.db`. `memory/` is excluded by default, `workspace/` and `data/agent.db` are **not**.
+3. `plan_template_capture` → I read **every** warning and **every** path. The bench left traces: files in `workspace/`, tables in `db/agent.db`. `memory/` is excluded by default, `workspace/` and `db/agent.db` are **not**.
 4. `capture_template_agents` with the same `setup` as the agent and an `exclude` covering every bench artifact (except a sample file I deliberately want to ship).
 5. `get_template` → I read `submitChecklist` and `missing`.
 

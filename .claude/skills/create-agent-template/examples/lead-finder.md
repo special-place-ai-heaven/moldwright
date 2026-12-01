@@ -90,7 +90,7 @@ Find this week's new leads for the profile in memory, add them to the leads tabl
 `send_message`: "Find me 10 leads. We sell an onboarding tool for B2B SaaS — site: userflow.com."
 Expected: profile inferred in two lines, then a first table bought with paid data with its cost in credits. To fix if: the agent asks five questions before proposing a profile, or assembles the list by hand with web searches.
 
-At capture: the `leads` table created by the test is in `data/agent.db` → **excluded**.
+At capture: the `leads` table created by the test is in `db/agent.db` → **excluded**.
 
 ## Listing
 
