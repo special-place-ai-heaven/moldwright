@@ -23,8 +23,8 @@ writeFileSync(resolve(fakeBin, 'passwd'), 'coworker:x:10002:10002::/nonexistent:
 writeFileSync(resolve(fakeBin, 'group'), 'coworker:x:10002:\n')
 process.env.PATH = `${fakeBin}:/usr/bin:/bin`
 
-const passthroughLauncher = script('launcher-passthrough', 'shift 5\nexec "$@"')
-const leakingLauncher = script('launcher-leaking', 'shift 5\nRERUN_D9_LEAK=1 exec "$@"')
+const passthroughLauncher = script('launcher-passthrough', 'shift 7\nunset MW_SBX_SPEC\nexec "$@"')
+const leakingLauncher = script('launcher-leaking', 'shift 7\nunset MW_SBX_SPEC\nD9_LEAK_TOKEN=1 exec "$@"')
 
 vi.mock('node:fs/promises', async importOriginal => ({
     ...(await importOriginal<typeof import('node:fs/promises')>()),
@@ -83,10 +83,8 @@ describe.skipIf(!aclTools)('rerun sandbox-d9', () => {
         expect(readable.lines).toEqual(expect.arrayContaining(['d9: ok shell job d9#1', 'd9: ok shell job d9#2']))
     })
 
-    it('keeps its own dummy secrets out of the sandboxed environment', () => {
-        const env = readable.lines.filter(line => / env(:|$)/.test(line))
-        expect(env).toHaveLength(KINDS.length)
-        expect(env.join('\n')).not.toMatch(/RERUN_D9_SECRET|OPENAI_API_KEY/)
+    it('keeps its own dummy secrets, git config and agent tokens out of the sandboxed environment (GROVE-16563)', () => {
+        expect(readable.lines.filter(line => / env(:|$)/.test(line))).toEqual(KINDS.map(kind => `d9: ok ${kind} env`))
     })
 
     it('prints a skip line for codex and EverOS when they are absent instead of passing silently', () => {
@@ -103,7 +101,7 @@ describe.skipIf(!aclTools)('rerun sandbox-d9', () => {
     it('fails the env case when a secret name reaches the sandboxed process', async () => {
         const leaked = await d9(leakingLauncher)
         expect(leaked.passed).toBe(false)
-        expect(leaked.lines.filter(line => line.startsWith('d9: FAIL ') && / env: .*RERUN_D9_LEAK/.test(line))).toHaveLength(KINDS.length)
+        expect(leaked.lines.filter(line => line.startsWith('d9: FAIL ') && / env: .*D9_LEAK_TOKEN/.test(line))).toHaveLength(KINDS.length)
     }, D9_TIMEOUT_MS)
 
     it('stops at an unavailable status with its code and builds no fixture', async () => {

@@ -59,8 +59,8 @@ const probeLauncher = (name: string, body: string): string => {
     writeFileSync(path, `#!/bin/sh\nshift\n${body}\n`, { mode: EXECUTABLE })
     return path
 }
-const passthroughLauncher = probeLauncher('launcher-passthrough', 'exec "$@"')
-const leakingLauncher = probeLauncher('launcher-leaking', 'RERUN_PROBE_LEAK=1 exec "$@"')
+const passthroughLauncher = probeLauncher('launcher-passthrough', 'unset MW_SBX_SPEC\nexec "$@"')
+const leakingLauncher = probeLauncher('launcher-leaking', 'unset MW_SBX_SPEC\nPROBE_LEAK_TOKEN=1 exec "$@"')
 const refusingLauncher = probeLauncher('launcher-refusing', `echo 'mw-sbx: refused: spec: bind is shadowed by a later bind: /x' >&2\nexit 125`)
 const SECRETS_REASON = 'a data-dir secret is visible in the sandbox'
 
@@ -286,6 +286,13 @@ describe('computeSandboxStatus', () => {
         it('reports secrets_visible when an engine secret name reaches the probe environment', async () => {
             await writeRecord(validRecord())
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(['env'], leakingLauncher) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it.each(['GH_TOKEN', 'GIT_CONFIG_COUNT', 'MW_SBX_X'])('reports secrets_visible when the child env builder lets %s through (GROVE-16563)', async name => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', [name]: 'x' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
         it('is available when every probe case fails as it should', async () => {

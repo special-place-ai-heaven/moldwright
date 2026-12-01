@@ -34,7 +34,7 @@ process.env.PATH = `${fakeBin}${delimiter}${process.env.PATH ?? ''}`
 const spawnLog = (name: string) => resolve(marks, `${name}.spawns`)
 const launcher = (name: string, body: string) => script(name, `echo x >> "${spawnLog(name)}"\n${body}`)
 const spawns = (name: string) => (existsSync(spawnLog(name)) ? readFileSync(spawnLog(name), 'utf8').split('\n').length - 1 : 0)
-const passthroughLauncher = launcher('launcher-passthrough', 'shift 5\nexec "$@"')
+const passthroughLauncher = launcher('launcher-passthrough', 'shift 7\nexec "$@"')
 const markingLauncher = script('launcher-marking', `touch "${marks}/launcher-ran"`)
 const refusingLauncher = launcher('launcher-refusing', `echo 'mw-sbx: refused: spec: x' >&2\nexit 125`)
 const bwrapLauncher = launcher('launcher-bwrap', `echo 'bwrap: Race condition binding dirfd' >&2\nexit 1`)
@@ -192,6 +192,22 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
         expect(readFileSync(socatLog, 'utf8')).toMatch(new RegExp(`^TCP-LISTEN:3128,bind=127\\.0\\.0\\.1,reuseaddr,fork UNIX-CONNECT:${runRoot}/s-[0-9a-f]{16}/egress\\.sock\\n$`))
         expect(existsSync(preludeHome)).toBe(true)
     }, PRELUDE_WAIT_MS)
+
+    it('the prelude takes the run dir and the bridge ports as argv, never from the env, and starts a relay for each', async () => {
+        writeFileSync(socatLog, '')
+        const sandbox = await openSandbox({ agent, kind: 'codex', bridgePorts: [BRIDGE_PORT] }, { status: available, launcher: preludeLauncher, runRoot })
+        try {
+            const argv = sandbox.argv('/bin/sh', ['-c', 'echo "[$SBX_RUN_DIR][$SBX_BRIDGE_PORTS]"'])
+            const env = sandbox.env({})
+            const dir = specLines(env).find(line => line.startsWith(`ro ${runRoot}/`))!.slice(3)
+            expect(argv.slice(5, 7)).toEqual([dir, String(BRIDGE_PORT)])
+            expect(Object.keys(env).filter(name => name.startsWith('SBX_'))).toEqual([])
+            expect((await execFileAsync(sandbox.command, argv, { env, cwd: sandbox.cwd })).stdout).toBe('[][]\n')
+            expect(readFileSync(socatLog, 'utf8').split('\n').filter(Boolean).sort()).toEqual([`TCP-LISTEN:${BRIDGE_PORT},bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${dir}/bridge-${BRIDGE_PORT}.sock`, `TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${dir}/egress.sock`])
+        } finally {
+            await sandbox.close()
+        }
+    }, PRELUDE_WAIT_MS)
 })
 
 describe.skipIf(!aclTools)('job worktree (GROVE-0f08)', () => {
@@ -241,13 +257,14 @@ describe.skipIf(!aclTools)('environment', () => {
         const [file, args, seen] = run.mock.calls[0]!
         const env = seen.env as Record<string, string>
         expect(file).toBe(passthroughLauncher)
-        expect([args.slice(0, 3), args.slice(4)]).toEqual([['--', '/bin/sh', '-c'], ['mw-sbx', '/bin/sh', '-c', 'env']])
+        expect([args.slice(0, 3), args[4], args.slice(6)]).toEqual([['--', '/bin/sh', '-c'], 'mw-sbx', ['', '/bin/sh', '-c', 'env']])
         expect(args[3]).toMatch(/exec "\$@"$/)
+        expect(args[5]).toMatch(new RegExp(`^${runRoot}/s-[0-9a-f]{16}$`))
         const spec = specLines(env)
-        expect(spec.filter(line => !line.startsWith('env '))).toEqual([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `ro ${env.SBX_RUN_DIR}`, `cwd ${workspace}`])
+        expect(spec.filter(line => !line.startsWith('env '))).toEqual([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `ro ${args[5]}`, `cwd ${workspace}`])
         expect(spec.filter(line => line.startsWith('env ')).map(line => line.slice(4)).sort()).toEqual(Object.keys(env).filter(name => !/^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|MW_SBX_SPEC)$/.test(name)).sort())
-        expect(spec).toContain('env LINEAR_API_KEY')
-        expect([env.LD_PRELOAD, env.TMPDIR, env.HOME, env.PATH, env.LINEAR_API_KEY, env.RERUN_WORKSPACE]).toEqual([undefined, '/tmp', '/tmp/home', SANDBOX_PATH, 'lin', workspace])
+        expect(spec).not.toContain('env LINEAR_API_KEY')
+        expect([env.LD_PRELOAD, env.TMPDIR, env.HOME, env.PATH, env.LINEAR_API_KEY, env.RERUN_WORKSPACE]).toEqual([undefined, '/tmp', '/tmp/home', SANDBOX_PATH, undefined, workspace])
         for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'npm_config_proxy', 'npm_config_https_proxy']) expect(env[name]).toBe('http://127.0.0.1:3128')
         expect(seen.cwd).toBe(workspace)
         expect(readdirSync(runRoot)).toEqual([])
@@ -266,8 +283,28 @@ describe.skipIf(!aclTools)('environment', () => {
         const env = run.mock.calls[0]![2].env as Record<string, string>
         expect(Object.keys(env).filter(name => name in engineOnly)).toEqual([])
         expect(Object.fromEntries(Object.keys(locale).map(name => [name, env[name]]))).toEqual(locale)
-        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|SBX_(RUN_DIR|BRIDGE_PORTS)|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
+        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
         expect(Object.keys(env).filter(name => !kept.test(name))).toEqual([])
+    })
+
+    it('gives an env line only to a name that may reach the sandbox, and leaves the others out of the child env too (GROVE-20d3)', async () => {
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        const agentEnv = { GH_TOKEN: 'x', GIT_CONFIG_COUNT: '1', MW_SBX_X: 'x', LD_PRELOAD: '/x.so', TMPDIR: '/x', FOO_TOKEN: 'x', 'BAD-NAME': 'x', FOO: '1' }
+        await (shellTools({ ...ctxWith(), agent: { ...agent, env: agentEnv } } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, options)
+        const env = run.mock.calls[0]![2].env as Record<string, string>
+        const named = specLines(env).filter(line => line.startsWith('env ')).map(line => line.slice(4)).filter(name => name in agentEnv)
+        expect(named).toEqual(['FOO'])
+        expect(Object.keys(env).filter(name => name in agentEnv).sort()).toEqual(['FOO', 'TMPDIR'])
+        expect(env.TMPDIR).toBe('/tmp')
+    })
+
+    it('refuses before spawning when more than 64 names would need an env line', async () => {
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        const many = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        const result = await (shellTools({ ...ctxWith(), agent: { ...agent, env: many } } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, options)
+        expect(result).toEqual(refusal('launcher_refused', LAUNCHER_REFUSED))
+        expect(run).not.toHaveBeenCalled()
+        expect(readdirSync(runRoot)).toEqual([])
     })
 
     it('carries no git credential into a shell_exec or a stdio MCP spawn, while an unsandboxed engine git env keeps its helper (GROVE-afb3)', async () => {
@@ -275,7 +312,7 @@ describe.skipIf(!aclTools)('environment', () => {
         const agentEnv = { GH_TOKEN: 'ghp_x', GITHUB_TOKEN: 'ghp_x', GH_ENTERPRISE_TOKEN: 'ghe_x', SSH_ASKPASS: '/bin/askpass', LINEAR_API_KEY: 'lin' }
         const credentialed = { ...agent, env: agentEnv }
         const dump = resolve(marks, 'mcp-launcher-env')
-        const dumpingLauncher = script('launcher-env-dump', `env -0 > "${dump}"\nshift 5\nexec "$@"`)
+        const dumpingLauncher = script('launcher-env-dump', `env -0 > "${dump}"\nshift 7\nexec "$@"`)
         const server = { name: 'gh', command: '/bin/sh', args: ['-c', 'exit 0'], env: { GH_TOKEN: '${GH_TOKEN}', GITHUB_TOKEN: '${GITHUB_TOKEN}' }, headers: {} }
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         for (const [name, value] of Object.entries(engineGit)) vi.stubEnv(name, value)
@@ -301,13 +338,12 @@ describe.skipIf(!aclTools)('environment', () => {
 describe.skipIf(!aclTools)('egress dir', () => {
     it('is 0750 with the coworker group on the dir and every socket, and close removes it once', async () => {
         const sandbox = await openSandbox({ agent, kind: 'codex', bridgePorts: [BRIDGE_PORT] }, { status: available, runRoot })
-        const env = sandbox.env({})
-        const dir = env.SBX_RUN_DIR!
-        expect(((await stat(dir)).mode & MODE_BITS).toString(8)).toBe(RUN_DIR_MODE.toString(8))
-        expect((await lstat(resolve(dir, 'egress.sock'))).isSocket()).toBe(true)
-        expect(env.SBX_BRIDGE_PORTS).toBe(String(BRIDGE_PORT))
-        expect(owners.chown).toEqual(expect.arrayContaining([dir, resolve(dir, 'egress.sock'), resolve(dir, `bridge-${BRIDGE_PORT}.sock`)].map(path => [path, KEEP_OWNER, COWORKER_GID])))
+        const [dir, ports] = sandbox.argv('true', []).slice(5, 7)
+        expect(((await stat(dir!)).mode & MODE_BITS).toString(8)).toBe(RUN_DIR_MODE.toString(8))
+        expect((await lstat(resolve(dir!, 'egress.sock'))).isSocket()).toBe(true)
+        expect(ports).toBe(String(BRIDGE_PORT))
+        expect(owners.chown).toEqual(expect.arrayContaining([dir!, resolve(dir!, 'egress.sock'), resolve(dir!, `bridge-${BRIDGE_PORT}.sock`)].map(path => [path, KEEP_OWNER, COWORKER_GID])))
         await Promise.all([sandbox.close(), sandbox.close()])
-        expect(existsSync(dir)).toBe(false)
+        expect(existsSync(dir!)).toBe(false)
     })
 })
