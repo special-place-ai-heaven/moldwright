@@ -1,4 +1,8 @@
+import { extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 const { constants: C } = process.getBuiltinModule('node:sqlite') as unknown as { constants: Record<string, number> }
+const { lowerAscii } = (await import(`./sql-values${extname(fileURLToPath(import.meta.url))}`)) as typeof import('./sql-values.js')
 
 export type SqlProfile = 'RO' | 'RW'
 export type TableAccess = { owner: string; rowWrite: 'owner' | 'shared' }
@@ -12,7 +16,7 @@ const HIDDEN_READS = new Set(['dbstat'])
 const READ_ONLY_PRAGMA = 'data_version'
 
 export function isInternalName(name: string | null): boolean {
-    const lower = (name ?? '').toLowerCase()
+    const lower = lowerAscii(name ?? '')
     return lower.startsWith('_rerun_') || (lower.startsWith('sqlite_') && !SQLITE_OWN_TABLES.has(lower))
 }
 
@@ -36,8 +40,8 @@ const TABLE_SCHEMA_CHANGES = new Set([C.SQLITE_CREATE_TABLE, C.SQLITE_DROP_TABLE
 const OWNER_SCHEMA_CHANGES = new Set([C.SQLITE_DROP_TABLE, C.SQLITE_ALTER_TABLE, C.SQLITE_CREATE_INDEX, C.SQLITE_DROP_INDEX])
 
 function ownershipAllows(code: number, table: string, ownership: Ownership | undefined): boolean {
-    if (!ownership || table.toLowerCase().startsWith('sqlite_')) return true
-    const access = ownership.tables.get(table.toLowerCase())
+    if (!ownership || lowerAscii(table).startsWith('sqlite_')) return true
+    const access = ownership.tables.get(lowerAscii(table))
     const allowed = !access || access.owner === ownership.agentName || (ROW_CHANGES.has(code) ? access.rowWrite === 'shared' : !OWNER_SCHEMA_CHANGES.has(code))
     if (allowed && access && code === C.SQLITE_INSERT && access.owner !== ownership.agentName && access.rowWrite === 'owner') ownership.appendOnly.add(table)
     return allowed
@@ -52,13 +56,13 @@ function writeTarget(code: number, arg1: string | null, arg2: string | null): st
 export function authorizerFor(profile: SqlProfile, ctx: AuthorizerContext): Authorizer {
     return (code, arg1, arg2) => {
         if (ctx.txnStep || ALWAYS.has(code)) return C.SQLITE_OK
-        if (code === C.SQLITE_READ) return isInternalName(arg1) || HIDDEN_READS.has((arg1 ?? '').toLowerCase()) ? C.SQLITE_DENY : C.SQLITE_OK
-        if (code === C.SQLITE_FUNCTION) return ALLOWED_FUNCTIONS.has((arg2 ?? '').toLowerCase()) ? C.SQLITE_OK : C.SQLITE_DENY
-        if (code === C.SQLITE_PRAGMA) return (arg1 ?? '').toLowerCase() === READ_ONLY_PRAGMA && arg2 === null ? C.SQLITE_OK : C.SQLITE_DENY
+        if (code === C.SQLITE_READ) return isInternalName(arg1) || HIDDEN_READS.has(lowerAscii(arg1 ?? '')) ? C.SQLITE_DENY : C.SQLITE_OK
+        if (code === C.SQLITE_FUNCTION) return ALLOWED_FUNCTIONS.has(lowerAscii(arg2 ?? '')) ? C.SQLITE_OK : C.SQLITE_DENY
+        if (code === C.SQLITE_PRAGMA) return lowerAscii(arg1 ?? '') === READ_ONLY_PRAGMA && arg2 === null ? C.SQLITE_OK : C.SQLITE_DENY
         if (profile !== 'RW') return C.SQLITE_DENY
         const target = writeTarget(code, arg1, arg2)
         if (target === null || isInternalName(target)) return C.SQLITE_DENY
-        if (target.toLowerCase() === SEQUENCE_TABLE) return code !== C.SQLITE_INSERT && ctx.schemaChange ? C.SQLITE_OK : C.SQLITE_DENY
+        if (lowerAscii(target) === SEQUENCE_TABLE) return code !== C.SQLITE_INSERT && ctx.schemaChange ? C.SQLITE_OK : C.SQLITE_DENY
         if (!ownershipAllows(code, target, ctx.ownership)) return C.SQLITE_DENY
         if (TABLE_SCHEMA_CHANGES.has(code)) ctx.schemaChange = true
         return C.SQLITE_OK

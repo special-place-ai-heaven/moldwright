@@ -6,6 +6,7 @@ import { latestVersion, migrateSqlite, type SqliteMigration } from './ladder.js'
 import { VIEWS_TABLE, viewNamesByTable } from './tableViews.js'
 import { QUARANTINED_TRIGGERS_TABLE, quarantineTriggers, setAsideTriggersOnOpen } from './triggerQuarantine.js'
 import { HttpError } from '../lib/errors.js'
+import { lowerAscii } from './sql-values.js'
 
 const STORE_KEY = 'shared'
 export const META_TABLE = '_rerun_shared_tables'
@@ -133,8 +134,8 @@ const DO_UPDATE = /\bdo\s+update\b/i
 
 function guardedTargets(raw: string): [SharedTableOp, string][] {
     const sql = stripComments(raw)
-    const found: [SharedTableOp, string][] = GUARDED.flatMap(([op, re]) => matches(re, sql).map(([name]): [SharedTableOp, string] => [op, name!.toLowerCase()]))
-    if (DO_UPDATE.test(sql)) for (const [name] of matches(INSERT_INTO, sql)) found.push(['upsert', name!.toLowerCase()])
+    const found: [SharedTableOp, string][] = GUARDED.flatMap(([op, re]) => matches(re, sql).map(([name]): [SharedTableOp, string] => [op, lowerAscii(name!)]))
+    if (DO_UPDATE.test(sql)) for (const [name] of matches(INSERT_INTO, sql)) found.push(['upsert', lowerAscii(name!)])
     return found
 }
 
@@ -142,7 +143,7 @@ export type TablePolicy = { owner: string; rowWrite: RowWrite }
 
 export async function tablePolicies(client: Client): Promise<Map<string, TablePolicy>> {
     const rs = await client.execute(`SELECT table_name, created_by, row_write FROM ${META_TABLE}`)
-    return new Map(rs.rows.map(r => [String(r.table_name).toLowerCase(), { owner: String(r.created_by), rowWrite: r.row_write === 'shared' ? 'shared' : 'owner' }]))
+    return new Map(rs.rows.map(r => [lowerAscii(String(r.table_name)), { owner: String(r.created_by), rowWrite: r.row_write === 'shared' ? 'shared' : 'owner' }]))
 }
 
 export async function assertSharedTableOwnership(client: Client, statements: string[], agentName: string): Promise<void> {
@@ -157,14 +158,14 @@ export async function assertSharedTableOwnership(client: Client, statements: str
 }
 
 export async function setSharedTableAccess(client: Client, table: string, rowWrite: RowWrite, agentName: string): Promise<void> {
-    const policy = (await tablePolicies(client)).get(table.toLowerCase())
+    const policy = (await tablePolicies(client)).get(lowerAscii(table))
     if (!policy) throw new HttpError(404, `No shared table named "${table}" has a recorded creator.`)
     if (policy.owner !== agentName) throw new SharedTablePermissionError(table, 'set_access', policy.owner)
-    await client.execute({ sql: `UPDATE ${META_TABLE} SET row_write = ? WHERE lower(table_name) = ?`, args: [rowWrite, table.toLowerCase()] })
+    await client.execute({ sql: `UPDATE ${META_TABLE} SET row_write = ? WHERE lower(table_name) = ?`, args: [rowWrite, lowerAscii(table)] })
 }
 
 export async function setSharedTableAccessAsUser(client: Client, table: string, rowWrite: RowWrite): Promise<{ table: string; rowWrite: RowWrite; owner: string } | null> {
-    const name = table.toLowerCase()
+    const name = lowerAscii(table)
     const policy = (await tablePolicies(client)).get(name)
     if (!policy) return null
     await client.execute({ sql: `UPDATE ${META_TABLE} SET row_write = ? WHERE lower(table_name) = ?`, args: [rowWrite, name] })

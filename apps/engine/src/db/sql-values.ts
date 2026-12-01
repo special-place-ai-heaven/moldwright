@@ -14,6 +14,10 @@ export function serializeRow(columns: string[], row: Record<string, unknown>): R
     return out
 }
 
+export function lowerAscii(name: string): string {
+    return name.replace(/[A-Z]/g, letter => letter.toLowerCase())
+}
+
 export function quoteIdent(name: string): string {
     return `"${name.replace(/"/g, '""')}"`
 }

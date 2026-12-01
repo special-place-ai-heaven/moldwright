@@ -6,6 +6,7 @@ import { dbExecuteSchema, dbQuerySchema, rowFilterSchema, rowUpdateSchema, table
 import { runExecute, runQuery } from '../../db/sql-executor.js'
 import { deleteTableRows, dropTable, exportTableRows, groupTableRows, listTables, purgeTable, readTableRows, updateTableRow } from '../../db/sqlStore.js'
 import { deleteTableViews, deleteView, listViews, saveView } from '../../db/tableViews.js'
+import { lowerAscii } from '../../db/sql-values.js'
 import { lookupPaidSources } from '../../db/repos/paid-sources.js'
 import type { RowWrite, TablePolicy } from '../../db/sharedDb.js'
 import { HttpError } from '../../lib/errors.js'
@@ -57,7 +58,7 @@ export function createDataRouter(getClient: (c: Context) => Promise<Client>, dbF
         const tables = await listTables(client, hidden)
         if (!access) return c.json({ tables })
         const policies = await access.policies(client)
-        return c.json({ tables: tables.map(table => ({ ...table, rowWrite: policies.get(table.name.toLowerCase())?.rowWrite ?? null, owner: policies.get(table.name.toLowerCase())?.owner ?? null })) })
+        return c.json({ tables: tables.map(table => ({ ...table, rowWrite: policies.get(lowerAscii(table.name))?.rowWrite ?? null, owner: policies.get(lowerAscii(table.name))?.owner ?? null })) })
     })
 
     if (access) {

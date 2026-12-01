@@ -47,7 +47,7 @@ const MAIN_DATABASE = 0
 
 const extension = extname(fileURLToPath(import.meta.url))
 const { authorizerFor, isInternalName } = (await import(`./sql-authorizer${extension}`)) as typeof import('./sql-authorizer.js')
-const { quoteIdent, serializeRow } = (await import(`./sql-values${extension}`)) as typeof import('./sql-values.js')
+const { lowerAscii, quoteIdent, serializeRow } = (await import(`./sql-values${extension}`)) as typeof import('./sql-values.js')
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as unknown as { DatabaseSync: new (path: string, options: DatabaseOptions) => Database }
 
 const context: AuthorizerContext = { txnStep: false, schemaChange: false }
@@ -136,13 +136,13 @@ function assertNoNewGuardedObjects(before: ReturnType<typeof guardedObjects>, af
 function loadOwnership(db: Database, table: string, agentName: string): Ownership {
     const tables = new Map<string, TableAccess>()
     for (const r of db.prepare(`SELECT table_name, created_by, row_write FROM ${table}`).all()) {
-        tables.set(String(r.table_name).toLowerCase(), { owner: String(r.created_by), rowWrite: r.row_write === 'shared' ? 'shared' : 'owner' })
+        tables.set(lowerAscii(String(r.table_name)), { owner: String(r.created_by), rowWrite: r.row_write === 'shared' ? 'shared' : 'owner' })
     }
     return { agentName, tables, appendOnly: new Set() }
 }
 
 function tableNames(db: Database): Map<string, string> {
-    return new Map(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND lower(name) NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all().map(r => [String(r.name).toLowerCase(), String(r.name)]))
+    return new Map(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND lower(name) NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all().map(r => [lowerAscii(String(r.name)), String(r.name)]))
 }
 
 function recordOwnership(db: Database, table: string, agentName: string, before: Map<string, string>, after: Map<string, string>): void {
