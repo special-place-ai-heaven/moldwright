@@ -62,6 +62,7 @@ const probeLauncher = (name: string, body: string): string => {
 }
 const passthroughLauncher = probeLauncher('launcher-passthrough', 'unset MW_SBX_SPEC\nexec "$@"')
 const leakingLauncher = probeLauncher('launcher-leaking', 'unset MW_SBX_SPEC\nPROBE_LEAK_TOKEN=1 exec "$@"')
+const verifiedLauncher = (count: string): string => probeLauncher(`launcher-verified-${count}`, `unset MW_SBX_SPEC\nMW_SBX_VERIFIED='${count}' exec "$@"`)
 const refusingLauncher = probeLauncher('launcher-refusing', `echo 'mw-sbx: refused: spec: bind is shadowed by a later bind: /x' >&2\nexit 125`)
 const SECRETS_REASON = 'a data-dir secret is visible in the sandbox'
 
@@ -309,6 +310,16 @@ describe('computeSandboxStatus', () => {
 
         it('passes with the default child env builder: no planted secret name or value reaches the probe env (P9)', async () => {
             expect(await runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath })).toEqual({ passed: true, output: [] })
+        })
+
+        it.each(['env', 'environ:/proc/self/environ'])('passes the %s case when the launcher adds the verifier marker as a canonical bind count', async target => {
+            expect(await runSecretProbe({ targets: [target], launcher: verifiedLauncher('3'), node: process.execPath })).toEqual({ passed: true, output: [] })
+        })
+
+        it.each(['x9', '65', '03', ''])('reports secrets_visible when the verifier marker carries %j instead of a canonical bind count', async count => {
+            await writeRecord(validRecord())
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: verifiedLauncher(count), node: process.execPath })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
         it('reports secrets_visible when the child env builder lets the planted MY_SETTING value through under a benign name (P9)', async () => {
