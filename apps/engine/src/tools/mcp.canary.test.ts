@@ -19,7 +19,8 @@ const { writeAgentEnv, readAgentEnv } = await import('../agents/env.js')
 const { writeSharedEnv } = await import('../agents/shared-env.js')
 const { readAgentConfig } = await import('../agents/loader.js')
 const { getAgent } = await import('../agents/registry.js')
-const { agentDir } = await import('../config/paths.js')
+const { agentDir, configPath } = await import('../config/paths.js')
+const { writeFileAtomic } = await import('../lib/atomic-write.js')
 const { saveToken } = await import('./mcp-auth.js')
 const { probeMcp } = await import('./mcp.js')
 const { agentMcpSpawn } = await import('./mcp-pool.js')
@@ -110,9 +111,13 @@ beforeAll(async () => {
     expect(keys.status).toBe(200)
 })
 
+async function seedConfig(mcpServers: ReturnType<typeof entry>[]): Promise<void> {
+    const config = agentConfigSchema.parse({ name: 'canary', selfImprovement: { allowToolInstall: true }, mcpServers })
+    await writeFileAtomic(configPath(id), JSON.stringify(config, null, 4), { mode: 0o600 })
+}
+
 beforeEach(async () => {
-    const mcpServers = [entry('svc', `${originA}/mcp`), entry('hdr', `${originA}/mcp`, hdrHeaders)]
-    await writeAgentConfig(id, agentConfigSchema.parse({ name: 'canary', selfImprovement: { allowToolInstall: true }, mcpServers }))
+    await seedConfig([entry('svc', `${originA}/mcp`)])
     await saveTokenForA()
     seenA.length = 0
     seenB.length = 0
@@ -162,6 +167,10 @@ describe('the token bound to origin A', () => {
 })
 
 describe('header values of the shared env and the agent keys', () => {
+    beforeEach(async () => {
+        await seedConfig([entry('svc', `${originA}/mcp`), entry('hdr', `${originA}/mcp`, hdrHeaders)])
+    })
+
     describe('when mcp_register targets B', () => {
         let reply: unknown
         beforeEach(async () => {
