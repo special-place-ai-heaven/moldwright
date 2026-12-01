@@ -78,7 +78,7 @@ export class SandboxUnavailableError extends Error {
 }
 
 type SandboxRequest = {
-    agent: { id: string; hubAgentId?: string; config: AgentConfig }
+    agent: { id: string; hubAgentId?: string; config: AgentConfig; env: Record<string, string> }
     kind: SandboxKind
     lineage?: RunLineage
     mcpServer?: McpServer
@@ -187,8 +187,9 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
             const ownEnv = kindEnv(request)
             const env = sandboxChildEnv(request.kind, base, ownEnv)
             const envLines = envSpecLines(env)
+            const coworkerNames = new Set([...Object.keys(request.agent.env), ...Object.keys(request.mcpServer?.env ?? {})])
             const engineNames = new Set([...Object.keys(SANDBOX_ENV), ...Object.keys(ownEnv)])
-            const coworkerLines = envLines.map(line => line.slice(ENV_LINE_PREFIX.length)).filter(name => !engineNames.has(name) && !name.startsWith(ENGINE_ENV_PREFIX))
+            const coworkerLines = envLines.map(line => line.slice(ENV_LINE_PREFIX.length)).filter(name => coworkerNames.has(name) && !engineNames.has(name) && !name.startsWith(ENGINE_ENV_PREFIX))
             if (coworkerLines.length > MAX_COWORKER_ENV_LINES || envLines.length > MAX_ENV_LINES) throw new SandboxUnavailableError('launcher_refused')
             return { ...env, MW_SBX_SPEC: [...binds, `ro ${dir}`, ...envLines, `cwd ${cwd}`].join('\n') }
         },
