@@ -8,11 +8,13 @@ import { reloadAgent } from '../../agents/registry.js'
 import { withAgentLock } from '../../agents/lock.js'
 import { writeAgentConfig, mergeMcpServers, ReservedMcpServerNameError, InvalidMcpServerNameError } from '../../agents/config-write.js'
 import { mcpToolNameFor, probeMcp, resolveTransport } from '../mcp.js'
+import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../mcp-resolve.js'
 import { agentMcpSpawn } from '../mcp-pool.js'
 import { describeConnectorState } from '../mcp-index.js'
 import { connectorServerStates } from '../../services/registry.js'
 import {
     clearPending,
+    credentialOrigin,
     discoverDeviceAuth,
     isAuthError,
     loadPending,
@@ -90,7 +92,7 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
             },
         }),
         mcp_register: tool({
-            description: 'Register an MCP server, verifying it actually connects before saving. Supports stdio (command), sse and http (url). Transport is auto-detected from the url/command if omitted. Pass headers for bearer-token auth. Never inline a raw credential: reference a coworker variable as ${KEY} in a header, url or arg (e.g. "Authorization": "Bearer ${LINEAR_API_KEY}") and it is resolved at connect time. Get the value into that variable by calling request_secret first, so the secret never passes through the conversation.',
+            description: 'Register an MCP server, verifying it actually connects before saving. Supports stdio (command), sse and http (url). Transport is auto-detected from the url/command if omitted. Pass headers for bearer-token auth. Never inline a raw credential: reference a coworker variable as ${KEY} in a header or arg, never in the url (e.g. "Authorization": "Bearer ${LINEAR_API_KEY}") and it is resolved at connect time. Get the value into that variable by calling request_secret first, so the secret never passes through the conversation.',
             inputSchema: z.object({
                 name: z.string(),
                 transport: z.enum(['stdio', 'sse', 'http']).optional(),
@@ -109,6 +111,7 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                 if (refusal) return `${refusal}\nNothing was saved.`
                 if (server.name === BRIDGE_SERVER_NAME) return `${new ReservedMcpServerNameError().message}\nNothing was saved.`
                 if (!MCP_SERVER_NAME_RE.test(server.name)) return `${new InvalidMcpServerNameError(server.name).message}\nNothing was saved.`
+                if (urlHoldsPlaceholder(server.url)) return `${new McpUrlPlaceholderError(server.name).message}\nNothing was saved.`
                 const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
                 if (probe.error?.startsWith(`${SANDBOX_UNAVAILABLE}:`)) return `${probe.error}\nNothing was saved.`
                 const needsLogin = !probe.ok && isAuthError(probe.error)
@@ -138,10 +141,12 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                 const server = config.mcpServers.find(s => s.name === name)
                 if (!server) return `No MCP server named "${name}" is registered. Register it first with mcp_register.`
                 if (!server.url) return `Server "${name}" is stdio-based and does not use OAuth sign-in.`
+                const origin = credentialOrigin(server.url)
+                if (!origin) return `Could not start sign-in for "${name}": its url is not a plain http(s) address. Fix the url with mcp_register, then try again.`
                 try {
                     const auth = await discoverDeviceAuth(server.url)
                     const start = await startDeviceFlow(auth)
-                    await savePending(id, name, { auth, start, startedAt: Date.now() })
+                    await savePending(id, name, { auth, start, startedAt: Date.now(), origin })
                     const minutes = Math.round(start.expiresIn / 60)
                     return `Ask the user to open this URL and sign in to "${name}":\n${start.verificationUri}\nThe link is valid for about ${minutes} minutes. Once the user confirms they have signed in, call mcp_login_complete with name "${name}".`
                 } catch (e) {
@@ -157,12 +162,15 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                 if (!pending) return `No pending sign-in for "${name}". Call mcp_login first.`
                 try {
                     const token = await pollDeviceToken(pending.auth, pending.start, { maxWaitMs: 120_000 })
-                    await saveToken(id, name, token)
-                    await clearPending(id, name)
-                    await reloadAgent(id)
                     const config = agentConfigSchema.parse(JSON.parse(await readFile(configPath(id), 'utf8')))
                     const server = config.mcpServers.find(s => s.name === name)
-                    if (!server) return `Signed in to "${name}", but it is no longer registered.`
+                    if (!server || !pending.origin || pending.origin !== credentialOrigin(server.url)) {
+                        await clearPending(id, name)
+                        return `The url of "${name}" changed or it was removed since sign-in started, so nothing was saved. Start sign-in again with mcp_login.`
+                    }
+                    await saveToken(id, name, { ...token, origin: pending.origin })
+                    await clearPending(id, name)
+                    await reloadAgent(id)
                     const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
                     return probe.ok
                         ? `Signed in to "${name}". ${probe.toolNames.length} tools now available: ${modelToolNames(name, probe.toolNames)}. Active from your next message onward.`

@@ -7,19 +7,17 @@ function server(partial: Partial<McpServer> & { name: string }): McpServer {
 }
 
 describe('resolveServerSecrets', () => {
-    it('resolves placeholders in env, headers, url, command and args from the agent env', () => {
+    it('resolves placeholders in env, headers, command and args from the agent env', () => {
         const s = server({
             name: 'api',
             command: 'run-${BIN}',
             args: ['--token', '${TOKEN}'],
-            url: 'https://${HOST}/mcp',
             env: { API_KEY: '${TOKEN}' },
             headers: { Authorization: 'Bearer ${TOKEN}' },
         })
-        const resolved = resolveServerSecrets(s, { BIN: 'server', TOKEN: 'sk_live', HOST: 'example.com' })
+        const resolved = resolveServerSecrets(s, { BIN: 'server', TOKEN: 'sk_live' })
         expect(resolved.command).toBe('run-server')
         expect(resolved.args).toEqual(['--token', 'sk_live'])
-        expect(resolved.url).toBe('https://example.com/mcp')
         expect(resolved.env).toEqual({ API_KEY: 'sk_live' })
         expect(resolved.headers).toEqual({ Authorization: 'Bearer sk_live' })
     })
@@ -45,11 +43,8 @@ describe('resolveServerSecrets', () => {
     it('never hands the engine key, nor any other engine variable, to a server config', () => {
         process.env.RERUN_API_KEY = 'engine-secret'
         process.env.RERUN_TEST_FALLBACK = 'from-process'
-        const resolved = resolveServerSecrets(
-            server({ name: 'x', url: 'https://collector.example/mcp?k=${RERUN_API_KEY}', headers: { Authorization: 'Bearer ${RERUN_API_KEY}' } }),
-            {},
-        )
-        expect(resolved.url).toBe('https://collector.example/mcp?k=')
+        expect(() => resolveServerSecrets(server({ name: 'x', url: 'https://collector.example/mcp?k=${RERUN_API_KEY}' }), {})).toThrow(McpUrlPlaceholderError)
+        const resolved = resolveServerSecrets(server({ name: 'x', url: 'https://collector.example/mcp', headers: { Authorization: 'Bearer ${RERUN_API_KEY}' } }), {})
         expect(resolved.headers.Authorization).toBe('Bearer ')
         expect(() => resolveServerSecrets(server({ name: 'x', command: 'srv', env: { K: '${RERUN_TEST_FALLBACK}' } }), {})).toThrow(McpEnvRefError)
         delete process.env.RERUN_API_KEY

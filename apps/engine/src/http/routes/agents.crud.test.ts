@@ -23,8 +23,8 @@ function send(method: string, path: string, body?: unknown) {
     return app.request(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 }
 
-async function createAgent(name: string): Promise<string> {
-    const res = await send('POST', '/agents', { config: { name } })
+async function createAgent(name: string, config: Record<string, unknown> = {}): Promise<string> {
+    const res = await send('POST', '/agents', { config: { name, ...config } })
     expect(res.status).toBe(201)
     return ((await res.json()) as Detail).id
 }
@@ -123,19 +123,21 @@ describe('agent archive', () => {
 })
 
 describe('MCP tokens', () => {
+    const LINEAR = { mcpServers: [{ name: 'linear', url: 'https://l.example/mcp' }] }
+
     it('stores a token, stamping when it was obtained', async () => {
-        const id = await createAgent('Tokens')
+        const id = await createAgent('Tokens', LINEAR)
         const before = Date.now()
         const res = await send('PUT', `/agents/${id}/mcp/linear/token`, { accessToken: 'at', refreshToken: 'rt' })
         expect(res.status).toBe(200)
         expect(await res.json()).toEqual({ ok: true })
         const token = await loadToken(id, 'linear')
-        expect(token).toMatchObject({ accessToken: 'at', refreshToken: 'rt' })
+        expect(token).toMatchObject({ accessToken: 'at', refreshToken: 'rt', origin: 'https://l.example' })
         expect(token?.obtainedAt).toBeGreaterThanOrEqual(before)
     })
 
     it('keeps the obtainedAt the caller sent', async () => {
-        const id = await createAgent('Tokens again')
+        const id = await createAgent('Tokens again', LINEAR)
         await send('PUT', `/agents/${id}/mcp/linear/token`, { accessToken: 'at', obtainedAt: 1234 })
         expect((await loadToken(id, 'linear'))?.obtainedAt).toBe(1234)
     })
@@ -146,7 +148,7 @@ describe('MCP tokens', () => {
     })
 
     it('clears a token, and clearing nothing is fine', async () => {
-        const id = await createAgent('Clear token')
+        const id = await createAgent('Clear token', LINEAR)
         await send('PUT', `/agents/${id}/mcp/linear/token`, { accessToken: 'at' })
         expect((await send('DELETE', `/agents/${id}/mcp/linear/token`)).status).toBe(200)
         expect(await loadToken(id, 'linear')).toBeNull()

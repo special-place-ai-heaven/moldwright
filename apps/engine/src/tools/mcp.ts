@@ -165,11 +165,11 @@ export async function prepareMcpServer(agentId: string, server: McpServer, env: 
     }
     const inputs = await mcpInputs(agentId, server, env, hubAgentId)
     const resolvable = inputs.resolvable
-    const known = withKnownEnvRefs(await withAuth(agentId, inputs.server), resolvable)
+    const known = withKnownEnvRefs(inputs.server, resolvable)
     const declared = { ...known, env: spawnSafeEnv(known.env) }
     const refused = templateRefusedEnvKeys(known.env)
     if (refused.length) throw new McpEnvRefError(server.name, unsetEnvRefs([...refused.map(key => known.env[key]!), ...Object.values(declared.env)], resolvable), refused)
-    const prepared = await withInstalledPackage(withHubHeaders(resolveServerSecrets(declared, resolvable), hubAgentId))
+    const prepared = await withInstalledPackage(withHubHeaders(await withAuth(agentId, resolveServerSecrets(declared, resolvable)), hubAgentId))
     const allowed = Object.fromEntries(Object.entries(prepared.env).filter(([key]) => Object.hasOwn(declared.env, key)))
     return { ...prepared, env: outsideAgentDir(allowed, agentDir(agentId)) }
 }

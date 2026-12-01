@@ -36,7 +36,7 @@ describe('buildMcpIndex', () => {
     })
 
     it('lists every server with its transport and how it authenticates', async () => {
-        await saveToken('idx-agent', 'oauthed', { accessToken: 't', obtainedAt: 1 })
+        await saveToken('idx-agent', 'oauthed', { accessToken: 't', obtainedAt: 1, origin: 'https://o.example' })
         const index = await buildMcpIndex(
             agentWith('idx-agent', [
                 { name: 'headered', url: 'https://h.example/mcp', headers: { Authorization: 'Bearer x' } },
