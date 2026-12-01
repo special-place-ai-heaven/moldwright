@@ -45,7 +45,27 @@ jobs:
         run: |
           set -o pipefail
           python3 -I -m unittest discover -s . -p "test_*.py" -v 2>&1 | tee "$RUNNER_TEMP/ut.log"
-          if grep -Eq '^(OK|FAILED) \(.*skipped=[0-9]+' "$RUNNER_TEMP/ut.log"; then
-            echo '::error::unit tests skipped'
-            exit 1
-          fi
+          awk '
+            /^Ran [0-9]+ tests? in / { ran=NR }
+            { line[NR]=$0 }
+            END {
+              if (!ran) {
+                print "::error::unit tests missing Ran N tests summary"
+                exit 2
+              }
+              for (i = ran + 1; i <= NR; i++) {
+                if (line[i] ~ /[^[:space:]]/) {
+                  summary = line[i]
+                  break
+                }
+              }
+              if (summary == "") {
+                print "::error::unit tests missing OK/FAILED summary"
+                exit 2
+              }
+              if (summary ~ /^(OK|FAILED) \(.*skipped=[0-9]+/) {
+                print "::error::unit tests skipped"
+                exit 1
+              }
+            }
+          ' "$RUNNER_TEMP/ut.log"
