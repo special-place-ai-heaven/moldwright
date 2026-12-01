@@ -94,7 +94,7 @@ describe('shared database tools', () => {
         expect(await run(bob, 'shared_db_query', { sql: 'SELECT count(*) AS c FROM leads' })).toBe('1 row(s)\n[{"c":3}]')
 
         const { createClient } = await import('@libsql/client')
-        const { SHARED_DB_MIGRATIONS } = await import('../../db/sharedDb.js')
+        const { SHARED_DB_MIGRATIONS, SHARED_DB_VERSION } = await import('../../db/sharedDb.js')
         const { migrateSqlite } = await import('../../db/ladder.js')
         const old = createClient({ url: ':memory:' })
         await SHARED_DB_MIGRATIONS[0]!.up(old)
@@ -109,7 +109,7 @@ describe('shared database tools', () => {
         await interrupted.execute('PRAGMA user_version = 1')
         await interrupted.execute("ALTER TABLE _rerun_shared_tables ADD COLUMN row_write TEXT NOT NULL DEFAULT 'owner'")
         await migrateSqlite(interrupted, SHARED_DB_MIGRATIONS, ':memory:')
-        expect(Number((await interrupted.execute('PRAGMA user_version')).rows[0]!.user_version)).toBe(3)
+        expect(Number((await interrupted.execute('PRAGMA user_version')).rows[0]!.user_version)).toBe(SHARED_DB_VERSION)
     })
 
     it('blocks another coworker from dropping an owned table, forgets the owner when its creator drops it, and hides its own bookkeeping', async () => {
