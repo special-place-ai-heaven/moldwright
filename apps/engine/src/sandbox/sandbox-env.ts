@@ -7,6 +7,7 @@ const ENGINE_LOCALE_NAMES = ['LANG', 'TERM', 'TZ']
 const LAUNCHER_KEPT_NAMES = ['PATH', 'HOME', ...ENGINE_LOCALE_NAMES]
 const LAUNCHER_SET_NAME = 'TMPDIR'
 const LOCALE_PREFIX = 'LC_'
+const ENGINE_PRIVATE_DB_NAME = 'RERUN_AGENT_DB'
 const ENV_LINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const LAUNCHER_DENIED_ENV_RE = /^(?:LD_|MALLOC_|MW_SBX_|GIT_CONFIG)|^(?:GCONV_PATH|GLIBC_TUNABLES|LOCPATH|HOSTALIASES|RES_OPTIONS|LOCALDOMAIN|NLSPATH|TMPDIR|GETCONF_DIR|NIS_PATH|RESOLV_HOST_CONF|TZDIR)$/
 const SECRET_ENV_NAME_RE = /^(?:AWS_|OPENAI_|ANTHROPIC_|GIT_SSH|GIT_CREDENTIAL_|GIT_CONFIG|MW_SBX_)|^(?:GIT_ASKPASS|SSH_ASKPASS)$|_(?:TOKEN|KEY|SECRET)$|API_KEY|PASSWORD/
@@ -33,7 +34,7 @@ export const SANDBOX_ENV = {
 
 export const isSecretEnvName = (name: string): boolean => SECRET_ENV_NAME_RE.test(name.toUpperCase())
 
-const mayReachSandbox = (name: string): boolean => ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name)
+const mayReachSandbox = (name: string): boolean => ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && name !== ENGINE_PRIVATE_DB_NAME
 
 const launcherKeeps = (name: string): boolean => LAUNCHER_KEPT_NAMES.includes(name) || name.startsWith(LOCALE_PREFIX)
 
