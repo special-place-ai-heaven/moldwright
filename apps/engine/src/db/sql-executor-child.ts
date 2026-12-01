@@ -41,6 +41,9 @@ const FILE_CAP_BYTES = 1024 * 1024 * 1024
 const BUSY_TIMEOUT_MS = 5000
 const LIMITS = { attach: 0, length: 4 * 1024 * 1024, sqlLength: 1024 * 1024 }
 const SQLITE_AUTOINDEX = /^sqlite_autoindex_/i
+const EXPLAIN_STATEMENT = /^\s*explain\b/i
+const BTREE_OPENS = new Set(['OpenRead', 'OpenWrite', 'ReopenIdx'])
+const MAIN_DATABASE = 0
 
 const extension = extname(fileURLToPath(import.meta.url))
 const { authorizerFor, isInternalName } = (await import(`./sql-authorizer${extension}`)) as typeof import('./sql-authorizer.js')
@@ -79,8 +82,29 @@ function connection(file: string, profile: SqlProfile): Database {
     return db
 }
 
-function query(db: Database, sql: string, params: SqlValue[], limit: number): QueryReply {
+function internalRootPages(db: Database): Set<number> {
+    const objects = db.prepare('SELECT tbl_name, rootpage FROM sqlite_schema WHERE rootpage > 0').all()
+    return new Set(objects.filter(r => isInternalName(String(r.tbl_name))).map(r => Number(r.rootpage)))
+}
+
+function assertNoInternalBtrees(db: Database, sql: string): void {
+    if (EXPLAIN_STATEMENT.test(sql)) return
+    const internal = engineStep(() => internalRootPages(db))
+    if (internal.size === 0) return
+    const program = db.prepare(`EXPLAIN ${sql}`).all()
+    if (program.some(op => BTREE_OPENS.has(String(op.opcode)) && Number(op.p3) === MAIN_DATABASE && internal.has(Number(op.p2)))) {
+        throw new Error('This SQL uses an engine-internal table, so it was not run.')
+    }
+}
+
+function prepareClientSql(db: Database, sql: string): Statement {
     const statement = db.prepare(sql)
+    assertNoInternalBtrees(db, sql)
+    return statement
+}
+
+function query(db: Database, sql: string, params: SqlValue[], limit: number): QueryReply {
+    const statement = prepareClientSql(db, sql)
     statement.setReadBigInts(true)
     const columns = statement.columns().map(c => c.name)
     const rows: Row[] = []
@@ -158,7 +182,7 @@ function execute(db: Database, request: Extract<ExecutorRequest, { op: 'execute'
         for (const { sql, params } of request.statements) {
             context.ownership?.appendOnly.clear()
             context.schemaChange = false
-            const statement = db.prepare(sql)
+            const statement = prepareClientSql(db, sql)
             const appendOnly = engineStep(() => rowCounts(db, context.ownership?.appendOnly ?? new Set()))
             const tablesBefore = owner && context.schemaChange ? engineStep(() => tableNames(db)) : null
             const changedBefore = totalChanges.get()?.n
