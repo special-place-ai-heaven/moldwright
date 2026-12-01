@@ -15,6 +15,7 @@ const { writeAgentEnv } = await import('../../agents/env.js')
 const { readAgentConfig, loadAgentFromDisk } = await import('../../agents/loader.js')
 const { allowAgent } = await import('../../agents/everos-allowlist.js')
 const { preparedMcpServers } = await import('../../tools/mcp-pool.js')
+const { loadToken, saveToken } = await import('../../tools/mcp-auth.js')
 const { agentDir } = await import('../../config/paths.js')
 
 const id = 'mcpwriteagent'
@@ -59,7 +60,32 @@ describe('MCP config writers refuse a server whose launch would carry a secret',
         expect(body.error).toContain('url')
         expect(body.error).not.toContain('"good"')
         expect(JSON.stringify(body)).not.toContain(SECRET)
-        expect(await storedNames()).toEqual(['good', 'later'])
+        expect(await storedNames()).toEqual(['gone', 'good', 'later'])
+    })
+
+    it('PATCH renaming a working server to a refused entry keeps the old server and its sign-in', async () => {
+        await seed([{ name: 'linear', url: 'https://example.com/mcp' }])
+        await saveToken(id, 'linear', { accessToken: 'linear-access', obtainedAt: 1, origin: 'https://example.com' })
+
+        const res = await patch({ remove: ['linear'], upsert: [{ name: 'linear2', url: `https://example.com/mcp?q=${SECRET}` }] })
+
+        expect(res.status).toBe(HTTP_BAD_REQUEST)
+        const body = (await res.json()) as { error: string; code?: string }
+        expect(body.code).toBe('launch_refused_secret')
+        expect(body.error).toContain('"linear2"')
+        expect(body.error).toContain('url')
+        expect(JSON.stringify(body)).not.toContain(SECRET)
+        expect((await readAgentConfig(id)).mcpServers).toMatchObject([{ name: 'linear', url: 'https://example.com/mcp' }])
+        expect(await loadToken(id, 'linear')).not.toBeNull()
+    })
+
+    it('PATCH renaming a server to an accepted entry removes the old name', async () => {
+        await seed([{ name: 'gone', command: '/bin/true' }])
+
+        const res = await patch({ remove: ['gone'], upsert: [good] })
+
+        expect(res.status).toBe(HTTP_OK)
+        expect(await storedNames()).toEqual(['good'])
     })
 
     it('PATCH of a good server succeeds while a bad server is already stored, and the stored row stays', async () => {
