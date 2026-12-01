@@ -144,9 +144,16 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     const hub = options.hubBaseUrl ? new URL(options.hubBaseUrl) : undefined
     const hubHost = hub && normalHost(hub.hostname)
     const hubPort = hub && effectivePort(hub)
-    const hubResolved = hubHost ? await addressesOf(hubHost, lookup).catch(() => []) : []
     const hubAddresses = new BlockList()
-    hubResolved.forEach(({ address }) => hubAddresses.addAddress(address, ipFamily(address)))
+    let hubKnown = false
+    async function learnHubAddresses(): Promise<boolean> {
+        if (hubKnown || !hubHost) return true
+        const resolved = await addressesOf(hubHost, lookup).catch(() => [])
+        resolved.forEach(({ address }) => hubAddresses.addAddress(address, ipFamily(address)))
+        hubKnown = resolved.length > 0
+        return hubKnown
+    }
+    await learnHubAddresses()
     const pin = options.pinnedOrigin ? new URL(options.pinnedOrigin) : undefined
     const sockets = new Set<Socket>()
     const overLimit = new WeakSet<Socket>()
@@ -162,6 +169,7 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     }
 
     async function upstreamOf(url: URL, port: number, tunnel: boolean): Promise<Upstream | null> {
+        if (!(await learnHubAddresses())) return null
         if (normalHost(url.hostname) === hubHost && port === hubPort) return null
         const addresses = (await allowedAddressesOf(url, port, tunnel)) ?? []
         if (addresses.length === 0 || addresses.some(({ address }) => hubAddresses.check(address, ipFamily(address)))) return null
