@@ -113,10 +113,17 @@ A gitlink `.git` (a file pointing elsewhere, not a directory) stays refused. The
 The engine builds the child environment from a keep-list, never from its own environment minus a
 deny-list: `LANG`, `TERM`, `TZ` and `LC_*` from the engine; the coworker's own configured variables
 that pass `isSpawnRefusedEnvKey` (`isMcpRefusedEnv` for a stdio MCP server, which also admits the
-`MCP_ONLY_ENV_VALUES` pairs); per kind, the git credential helper for `shell` (`engineGitEnv`, only when
-the coworker has `GH_TOKEN`) and `CODEX_HOME` for `codex`; then the fixed `PATH`
+`MCP_ONLY_ENV_VALUES` pairs); `CODEX_HOME` for `codex`; then the fixed `PATH`
 (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`), `HOME=/tmp/home`, `TMPDIR=/tmp`, the
-caches under `/tmp`, every proxy variable pointing at `127.0.0.1:3128`, and the `MW_SBX_*` names. The
+caches under `/tmp`, every proxy variable pointing at `127.0.0.1:3128`, `GIT_TERMINAL_PROMPT=0`, and the
+`MW_SBX_*` names.
+
+No git credential reaches a sandboxed child (GROVE-afb3): the engine's GitHub credential helper
+(`engineGitEnv`) stays on unsandboxed engine spawns only, and the coworker's `GH_TOKEN`,
+`GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `SSH_ASKPASS`, `GIT_ASKPASS`, `GIT_SSH`, `GIT_SSH_COMMAND`,
+`GIT_CREDENTIAL_*` and every `GIT_CONFIG*` name are dropped, for a stdio MCP server too. So a GitHub
+MCP server inside the sandbox gets its token only as `GITHUB_PERSONAL_ACCESS_TOKEN`. No `GIT_CONFIG*`
+name is set either, not even `GIT_CONFIG_NOSYSTEM`, so that name prefix never appears in the sandbox. The
 stdio MCP path spawns the launcher itself instead of through the SDK transport, which would merge
 `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the engine.
 

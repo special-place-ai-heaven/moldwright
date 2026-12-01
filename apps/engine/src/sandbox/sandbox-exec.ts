@@ -9,7 +9,7 @@ import { env as engineEnv } from '../config/env.js'
 import { mcpCwdDir, mcpPackagesDir, sbxHomeRoot, sharedDir, toolsDir, workspaceDir } from '../config/paths.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
 import { containsPath, prepareSandboxRoot } from '../datadir/permissions.js'
-import { engineGitEnv, isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
+import { isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
 import type { RunLineage } from '../runtime/context.js'
 import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
@@ -50,7 +50,9 @@ const SANDBOX_ENV = {
     no_proxy: '127.0.0.1,localhost',
     npm_config_proxy: PROXY_URL,
     npm_config_https_proxy: PROXY_URL,
+    GIT_TERMINAL_PROMPT: '0',
 }
+const GIT_CREDENTIAL_ENV_RE = /^(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|SSH_ASKPASS|GIT_ASKPASS|GIT_SSH|GIT_SSH_COMMAND|GIT_CREDENTIAL_\w*|GIT_CONFIG\w*)$/
 
 const PRELUDE = [
     `for p in ${EGRESS_PORT} $MW_SBX_BRIDGE_PORTS; do`,
@@ -165,16 +167,15 @@ async function bindLines(request: SandboxRequest): Promise<{ binds: string[]; cw
 const engineLocaleEnv = (): Record<string, string> =>
     Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && (ENGINE_LOCALE_NAMES.includes(entry[0]) || entry[0].startsWith(ENGINE_LOCALE_PREFIX))))
 
-function kindEnv({ kind, codexHome }: SandboxRequest, own: Record<string, string>): Record<string, string> {
-    if (kind === 'shell') return engineGitEnv(own)
+function kindEnv({ kind, codexHome }: SandboxRequest): Record<string, string> {
     if (kind === 'codex' && codexHome) return { CODEX_HOME: codexHome }
     return {}
 }
 
 function sandboxEnv(request: SandboxRequest, base: Record<string, string>, overlay: Record<string, string>): Record<string, string> {
-    const refused = (name: string, value: string): boolean => (request.kind === 'mcp' ? isMcpRefusedEnv(name, value) : isSpawnRefusedEnvKey(name))
+    const refused = (name: string, value: string): boolean => GIT_CREDENTIAL_ENV_RE.test(name.toUpperCase()) || (request.kind === 'mcp' ? isMcpRefusedEnv(name, value) : isSpawnRefusedEnvKey(name))
     const own = Object.fromEntries(Object.entries(base).filter(([name, value]) => !refused(name, value)))
-    return { ...engineLocaleEnv(), ...own, ...kindEnv(request, own), ...SANDBOX_ENV, ...overlay }
+    return { ...engineLocaleEnv(), ...own, ...kindEnv(request), ...SANDBOX_ENV, ...overlay }
 }
 
 type Closable = { close: () => Promise<void> }

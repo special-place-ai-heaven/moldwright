@@ -79,7 +79,7 @@ export function outsideAgentDir(env: Record<string, string>, root: string): Reco
 const GIT_HELPER_KEY = 'credential.https://github.com.helper'
 const GIT_HELPER = '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=$GH_TOKEN"; fi; }; f'
 
-export function engineGitEnv(env: Record<string, string>): Record<string, string> {
+function engineGitEnv(env: Record<string, string>): Record<string, string> {
     if (!env.GH_TOKEN) return {}
     return { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: GIT_HELPER_KEY, GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: GIT_HELPER_KEY, GIT_CONFIG_VALUE_1: GIT_HELPER }
 }
