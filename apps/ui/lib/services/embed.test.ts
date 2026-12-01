@@ -1,4 +1,5 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
+import { OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { embed } from 'ai'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { embedText } from './embed'
@@ -32,7 +33,7 @@ describe('embedText', () => {
         expect(createOpenAICompatible).toHaveBeenCalledWith({
             name: 'openrouter',
             apiKey: 'embedding-key',
-            baseURL: 'https://openrouter.ai/api/v1',
+            baseURL: OPENROUTER_DEFAULT_BASE_URL,
         })
     })
 

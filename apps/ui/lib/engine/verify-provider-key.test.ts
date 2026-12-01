@@ -1,3 +1,4 @@
+import { OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
@@ -25,7 +26,7 @@ describe('providerKeyProblem', () => {
         ['anthropic', 'ANTHROPIC_API_KEY', 'https://api.anthropic.com/v1/models?limit=1', 'Anthropic'],
         ['openai', 'OPENAI_API_KEY', 'https://api.openai.com/v1/models', 'OpenAI'],
         ['google', 'GOOGLE_GENERATIVE_AI_API_KEY', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', 'Google'],
-        ['openrouter', 'OPENROUTER_API_KEY', 'https://openrouter.ai/api/v1/key', 'OpenRouter'],
+        ['openrouter', 'OPENROUTER_API_KEY', `${OPENROUTER_DEFAULT_BASE_URL}/key`, 'OpenRouter'],
     ] as const)('asks %s about the key and reports a refusal', async (provider, envKey, url, name) => {
         answer(401)
         expect(await providerKeyProblem(provider, { [envKey]: ' bad-key ' })).toEqual({ code: 'providerKeyRejected', params: { provider: name } })

@@ -1,9 +1,9 @@
 import { RERUN_MODELS, RERUN_TIERS, moldwrightTierOf, withAnthropicCacheBreakpoints, type MoldwrightUpstreamModels } from '@moldwright/contracts'
 
 import { authenticateEngineToken } from '@/app/api/_services/workspace-engine.service'
+import { openrouterUrl } from '@/lib/ai/openrouter'
 import { RERUN_TIER_REASONING, RERUN_UPSTREAM_MODELS } from '@/lib/engine/constants'
 
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 const ANTHROPIC_PROVIDER = { provider: { order: ['anthropic'] } }
 
 async function knownBox(req: Request): Promise<boolean> {
@@ -27,7 +27,7 @@ export async function moldwrightChatCompletions(req: Request): Promise<Response>
     const tier = moldwrightTierOf(body.model)
     const model = RERUN_UPSTREAM_MODELS[tier]
     const reasoning = RERUN_TIER_REASONING[tier]
-    const upstream = await fetch(OPENROUTER_URL, {
+    const upstream = await fetch(openrouterUrl('/chat/completions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify({ ...(model.startsWith('anthropic/') ? { ...withAnthropicCacheBreakpoints(body), ...ANTHROPIC_PROVIDER } : body), model, ...(reasoning ? { reasoning } : {}) }),

@@ -1,7 +1,7 @@
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { RewindHighlight } from '@moldwright/contracts'
 import { generateText } from 'ai'
 import { z } from 'zod'
+import { hasOpenRouterKey, openrouter } from '@/lib/ai/openrouter'
 import type { ReportedAgent } from './merge'
 
 const HIGHLIGHTS_MODEL = process.env.RERUN_REWIND_MODEL ?? 'google/gemini-2.5-flash'
@@ -21,9 +21,7 @@ const highlightsSchema = z.object({
 })
 
 function highlightsModel() {
-    const apiKey = process.env.OPENROUTER_API_KEY
-    if (!apiKey) return null
-    return createOpenAICompatible({ name: 'openrouter', apiKey, baseURL: 'https://openrouter.ai/api/v1' })(HIGHLIGHTS_MODEL)
+    return hasOpenRouterKey() ? openrouter(HIGHLIGHTS_MODEL) : null
 }
 
 function extractJson(text: string): unknown {

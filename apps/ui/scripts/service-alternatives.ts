@@ -1,10 +1,10 @@
 import { writeFileSync } from 'node:fs'
 import type { Database } from '@/app/api/database.types'
+import { openrouterDecisionsUrl } from '../lib/ai/openrouter'
 import { ALTERNATIVE_THRESHOLD, MANUAL_ALTERNATIVE_MODEL } from '../lib/services/alternatives'
 import { createServiceRoleClient } from '../supabase/serviceRole'
 import { selectAll, selectMany } from '../supabase/supabase-helpers'
 
-const DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions'
 const MODEL = 'typesafe/jev-1.13'
 const STORED_FLOOR = 0.3
 const PARALLEL_SERVICES = 6
@@ -45,7 +45,7 @@ function describe(service: CatalogService) {
 }
 
 async function decide(state: unknown, questions: Record<string, unknown>, attempt = 1): Promise<DecisionsResponse> {
-    const response = await fetch(DECISIONS_URL, {
+    const response = await fetch(openrouterDecisionsUrl(), {
         method: 'POST',
         headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: MODEL, state, questions }),
