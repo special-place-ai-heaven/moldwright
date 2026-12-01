@@ -8,7 +8,7 @@ import { COWORKER_GID } from '../datadir/coworker-user.js'
 import { writeFileAtomic } from '../lib/atomic-write.js'
 import { codexCommand } from '../runtime/codex-cli.js'
 import { projectCodexHome, writeBackCodexHome } from '../sandbox/codex-home.js'
-import { launcherFailure, openSandbox, type OpenSandbox } from '../sandbox/sandbox-exec.js'
+import { launcherFailure, openSandbox, PRELUDE_ARGV, type OpenSandbox } from '../sandbox/sandbox-exec.js'
 import { BRIDGE_SERVER_NAME, type LoadedAgent } from './types.js'
 
 type LanguageModelV3 = Parameters<typeof wrapLanguageModel>[0]['model']
@@ -28,7 +28,7 @@ type CodexSpawn = { settings: { codexPath: string; env: Record<string, string>; 
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`
 
-function wrapperScript(launcher: string, argv: string[]): string {
+function wrapperScript(launcher: string, cmd: string, args: string[]): string {
     return [
         '#!/bin/sh',
         'set -euf',
@@ -37,7 +37,7 @@ function wrapperScript(launcher: string, argv: string[]): string {
         '  case $name in [!A-Za-z_]*|*[!A-Za-z0-9_]*) echo "mw-sbx: refused: wrapper: an environment name is not usable" >&2; exit 125;; esac',
         '  eval "set -- \\"\\$@\\" \\"$name=\\${$name-}\\""',
         'done',
-        `set -- "$@" ${[launcher, ...argv].map(shellQuote).join(' ')}`,
+        `set -- "$@" ${[launcher, ...PRELUDE_ARGV].map(shellQuote).join(' ')} "$SBX_RUN_DIR" "$SBX_BRIDGE_PORTS" ${[cmd, ...args].map(shellQuote).join(' ')}`,
         'copy=',
         'while [ "$n" -gt 0 ]; do',
         '  a=$1; shift; n=$((n-1))',
@@ -72,9 +72,9 @@ async function openCodexSpawn(agent: LoadedAgent, base: Record<string, string>, 
     }
     try {
         const { cmd, args } = codexCommand()
-        const codexPath = await ensureWrapper(wrapperScript(sandbox.command, sandbox.argv(cmd, args)))
+        const codexPath = await ensureWrapper(wrapperScript(sandbox.command, cmd, args))
         const env = sandbox.env(base)
-        return { settings: { codexPath, cwd: sandbox.cwd, env: { ...env, MW_SBX_KEEP: Object.keys(env).join(' ') } }, close }
+        return { settings: { codexPath, cwd: sandbox.cwd, env: { ...env, MW_SBX_KEEP: Object.keys(env).join(' '), SBX_RUN_DIR: sandbox.runDir, SBX_BRIDGE_PORTS: sandbox.bridgePorts } }, close }
     } catch (err) {
         await close()
         throw err

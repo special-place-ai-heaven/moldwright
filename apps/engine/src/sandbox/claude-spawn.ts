@@ -51,7 +51,14 @@ class SandboxedProcess extends EventEmitter {
             void this.closeThenFinish(sandbox, null, 'SIGTERM')
             return
         }
-        const child = spawn(sandbox.command, sandbox.argv(command, args), { cwd: sandbox.cwd, env: sandbox.env(base), stdio: 'pipe' })
+        let env: Record<string, string>
+        try {
+            env = sandbox.env(base)
+        } catch (err) {
+            void this.closeThenFinish(sandbox, null, null, err as Error)
+            return
+        }
+        const child = spawn(sandbox.command, sandbox.argv(command, args), { cwd: sandbox.cwd, env, stdio: 'pipe' })
         this.stop = signal => child.kill(signal)
         let stderr = ''
         let spawnError: string | undefined

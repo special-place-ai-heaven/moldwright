@@ -7,7 +7,8 @@ import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, engineUid } from '../datadir/coworker-user.js'
 import { childProcessEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
-import { envNames, isCanonical, isDenied, isSecretEnvName, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
+import { envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
+import { envSpecLines, isSecretEnvName, sandboxChildEnv } from './sandbox-env.js'
 
 type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed' | 'secrets_visible'
 
@@ -52,6 +53,7 @@ const LAUNCHER_REFUSED_EXIT_CODE = 125
 const REFUSAL_PREFIX = 'mw-sbx: refused: '
 const PROBE_FAIL_PREFIX = 'mw-sbx-probe: FAIL '
 const EGRESS_ROOT = '/run/mw-sbx'
+const PLANTED_PROBE_ENV = { GH_TOKEN: 'probe-dummy', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'probe-dummy', OPENAI_API_KEY: 'probe-dummy' }
 const EGRESS_SOCKET_NAME = 'egress.sock'
 const EGRESS_DIR_MODE = 0o750
 const EGRESS_SOCKET_MODE = 0o660
@@ -428,7 +430,10 @@ const caseDenied = (result: string): boolean => {
     return names ? !names.some(isSecretEnvName) : isDenied(result)
 }
 
-export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN }: { targets: string[]; launcher?: string; node?: string }): Promise<SelftestResult> {
+type ChildEnv = (base: Record<string, string>) => Record<string, string>
+
+export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv = base => sandboxChildEnv('shell', base) }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
+    const env = childEnv({ ...childProcessEnv(PLANTED_PROBE_ENV), ...PLANTED_PROBE_ENV })
     const step: Step = {
         name: 'the secret probe',
         prefix: 'secrets',
@@ -436,7 +441,7 @@ export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node =
         args: ['--', node, '-e', PROBE_SCRIPT, ...targets],
         stdio: ['ignore', 'pipe', 'pipe'],
         passLine: '',
-        env: { ...childProcessEnv({}), MW_SBX_SPEC: await probeSpec() },
+        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...envSpecLines(env)].join('\n') },
     }
     const result = await runStep(step)
     if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }

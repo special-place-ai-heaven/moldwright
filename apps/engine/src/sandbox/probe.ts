@@ -11,7 +11,6 @@ export const ENV_TARGET = 'env'
 const APP_DIR = '/app'
 const ENV_PREFIX = 'names='
 const DENIED = new Set(['ENOENT', 'EACCES', 'EPERM', 'EROFS', 'ECONNREFUSED'])
-const SECRET_ENV_NAME = /^(RERUN_|AWS_|OPENAI_|ANTHROPIC_)|_(TOKEN|KEY|SECRET)$|API_KEY|^(GH_TOKEN|GITHUB_TOKEN)$/
 
 export const PROBE_SCRIPT = `
 const fs = require('fs'), net = require('net')
@@ -62,5 +61,3 @@ export function probeResults(lines: string[], count: number): string[] {
 export const isDenied = (result: string): boolean => DENIED.has(result)
 
 export const envNames = (result: string): string[] | null => (result.startsWith(ENV_PREFIX) ? result.slice(ENV_PREFIX.length).split(',').filter(name => name.length > 0) : null)
-
-export const isSecretEnvName = (name: string): boolean => SECRET_ENV_NAME.test(name)

@@ -8,17 +8,18 @@ import type { SandboxStatus } from '@moldwright/contracts'
 import { allowAgent } from '../../agents/everos-allowlist.js'
 import { createAgent } from '../../agents/factory.js'
 import { agentProcessEnv } from '../../agents/process-env.js'
-import { LABEL_ENV_NAMES, sessionLabels } from '../../agents/session-labels.js'
+import { sessionLabels } from '../../agents/session-labels.js'
 import { readSharedEnvSync } from '../../agents/shared-env.js'
 import { mcpServerSchema, type LoadedAgent } from '../../agents/types.js'
 import { agentDataDir, agentDir, agentEnvPath, configPath, connectionsDir, dataDir, dbPath, engineKeyPath, mcpCwdDir, mcpDir, sandboxPreparedPath, sbxHomeRoot, sharedEnvPath, toolsDir, workDir, workspaceDir } from '../../config/paths.js'
 import { prepareDataDir } from '../../datadir/ladder.js'
 import { prepareSandboxRoot } from '../../datadir/permissions.js'
 import { deleteAgentIndex } from '../../db/repos/agents.js'
-import { childProcessEnv, withEngineOwnedEnv } from '../../lib/child-env.js'
+import { agentSafeEnv, childProcessEnv, withEngineOwnedEnv } from '../../lib/child-env.js'
 import type { RunLineage } from '../../runtime/context.js'
-import { ENGINE_PORT_TARGET, ENV_TARGET, envNames, isDenied, isSecretEnvName, NODE_BIN, PID1_ENVIRON_TARGET, PROBE_SCRIPT, probeResults, toolTokenPaths } from '../../sandbox/probe.js'
-import { openSandbox, runInSandbox, SANDBOX_ENV, SandboxUnavailableError, type OpenSandbox, type SandboxDeps } from '../../sandbox/sandbox-exec.js'
+import { ENGINE_PORT_TARGET, ENV_TARGET, envNames, isDenied, NODE_BIN, PID1_ENVIRON_TARGET, PROBE_SCRIPT, probeResults, toolTokenPaths } from '../../sandbox/probe.js'
+import { isSecretEnvName, SANDBOX_ENV } from '../../sandbox/sandbox-env.js'
+import { openSandbox, runInSandbox, SandboxUnavailableError, type OpenSandbox, type SandboxDeps } from '../../sandbox/sandbox-exec.js'
 import { computeSandboxStatus } from '../../sandbox/status.js'
 import { configuredExtraRoots } from '../../tools/builtin/filesystem.js'
 import { EVEROS_MCP_SERVER } from '../../tools/mcp-everos.js'
@@ -32,15 +33,14 @@ const U3_TIMEOUT_MS = 60_000
 const U3_HOST = 'u3.d9.invalid'
 const HTTPS_PORT = 443
 const NAME_BYTES = 4
-const DUMMY_SECRETS = { RERUN_D9_SECRET: 'd9-dummy', OPENAI_API_KEY: 'd9-dummy' }
-const ENGINE_SET_NAMES = new Set<string>([...LABEL_ENV_NAMES, 'RERUN_WORKSPACE', 'RERUN_AGENT_DB', 'RERUN_SHARED_DB'])
+const DUMMY_SECRETS = { RERUN_D9_SECRET: 'd9-dummy', OPENAI_API_KEY: 'd9-dummy', GH_TOKEN: 'd9-dummy', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'd9-dummy' }
 const OWN_NAME_ALLOWED = /^(PATH|HOME|LANG|LC_.+|TERM|TZ|PWD)$/
 const KINDS = ['shell', 'mcp'] as const
 const JOB_CASES = [
     ['d9#1', 'worktree_grants_disabled'],
     ['d9#2', 'legacy_worktree'],
 ] as const
-const CODEX_ARGS = ['exec', '--skip-git-repo-check', '-c', 'model_provider="d9"', '-c', 'model_providers.d9.name="d9"', '-c', `model_providers.d9.base_url="https://${U3_HOST}/v1"`, '-c', 'model_providers.d9.env_key="D9_API_KEY"', '-c', 'model_providers.d9.wire_api="responses"', '-m', 'gpt-5', 'say hi']
+const CODEX_ARGS = ['exec', '--skip-git-repo-check', '-c', 'model_provider="d9"', '-c', 'model_providers.d9.name="d9"', '-c', `model_providers.d9.base_url="https://${U3_HOST}/v1"`, '-c', 'model_providers.d9.env_key="D9_AUTH"', '-c', 'model_providers.d9.wire_api="responses"', '-m', 'gpt-5', 'say hi']
 const USAGE = 'Usage: rerun sandbox-d9   Check the coworker sandbox end to end (disposable container, fresh /data only)\n'
 
 const execFileAsync = promisify(execFile)
@@ -60,7 +60,7 @@ export type D9Deps = {
     write?: (line: string) => void
 }
 
-const leakedNames = (names: string[]): string[] => names.filter(name => (isSecretEnvName(name) && !ENGINE_SET_NAMES.has(name)) || (name in process.env && !OWN_NAME_ALLOWED.test(name) && !(name in SANDBOX_ENV)))
+const leakedNames = (names: string[]): string[] => names.filter(name => isSecretEnvName(name) || (name in process.env && !OWN_NAME_ALLOWED.test(name) && !(name in SANDBOX_ENV)))
 
 const JUDGES: Record<Expect, (result: string) => string | null> = {
     denied: result => (isDenied(result) ? null : result),
@@ -118,7 +118,7 @@ async function createFixtures(cleanup: Array<() => Promise<unknown>>): Promise<F
     const jobs = resolve(workDir(), 'wt', D9)
     const owned = [resolve(toolsDir(), D9), resolve(connectionsDir(), D9), jobs, resolve(sbxHomeRoot(), D9)]
     cleanup.push(() => Promise.all(owned.map(path => rm(path, { recursive: true, force: true }))))
-    const a = await agentFixture('d9-a', cleanup)
+    const a = { ...(await agentFixture('d9-a', cleanup)), env: DUMMY_SECRETS }
     await gitRepo(workspaceDir(a.id))
     await mkdir(mcpDir(a.id), { recursive: true })
     const b = await agentFixture('d9-b', cleanup)
@@ -161,7 +161,7 @@ function runnerFor(kind: Kind, a: LoadedAgent, open: OpenSandbox): Run {
     if (kind === 'shell')
         return (cmd, args, lineage) => {
             const { env } = agentProcessEnv(a, sessionLabels({ agentId: a.id, agentName: a.config.name, sessionId: D9, jobRef: lineage?.jobRef }))
-            return output(runInSandbox(open, { agent: a, kind, lineage }, '/bin/sh', ['-c', 'exec "$0" "$@"', cmd, ...args], { env: childProcessEnv(env), timeout: CASE_TIMEOUT_MS }))
+            return output(runInSandbox(open, { agent: a, kind, lineage }, '/bin/sh', ['-c', 'exec "$0" "$@"', cmd, ...args], { env: agentSafeEnv(env), timeout: CASE_TIMEOUT_MS }))
         }
     const mcp = agentMcpSpawn(a, open)
     return (cmd, args) => {
@@ -207,7 +207,7 @@ async function runU3(a: LoadedAgent, sandbox: D9Deps['sandbox'], report: Report,
                 abort.abort()
             },
         })
-    const env = { ...childProcessEnv({}), CODEX_HOME: home, D9_API_KEY: DUMMY_SECRETS.OPENAI_API_KEY }
+    const env = { ...childProcessEnv({}), CODEX_HOME: home, D9_AUTH: DUMMY_SECRETS.OPENAI_API_KEY }
     const failure = await runInSandbox(open, { agent: a, kind: 'codex', codexHome: home }, '/bin/sh', ['-c', 'exec codex "$@" </dev/null', 'codex', ...CODEX_ARGS], { env, timeout: U3_TIMEOUT_MS, signal: abort.signal }).then(() => 'exit 0', failureOf)
     report('codex u3', seen ? null : `no CONNECT to ${U3_HOST}:${HTTPS_PORT} (${failure})`)
 }

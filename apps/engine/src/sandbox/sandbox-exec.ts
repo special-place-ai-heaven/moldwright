@@ -9,13 +9,13 @@ import { env as engineEnv } from '../config/env.js'
 import { mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
 import { containsPath, prepareSandboxRoot } from '../datadir/permissions.js'
-import { isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
 import type { RunLineage } from '../runtime/context.js'
 import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
 import { isEverosServer } from '../tools/mcp-everos.js'
 import { startBridgeRelay, startEgressProxy, type EgressDecision } from './egress-proxy.js'
 import { isCanonical, presentToolPaths } from './probe.js'
+import { EGRESS_PORT, envSpecLines, sandboxChildEnv, type SandboxKind } from './sandbox-env.js'
 import { sandboxStatus } from './status.js'
 
 const LAUNCHER_PATH = '/usr/local/libexec/mw-sbx'
@@ -23,53 +23,28 @@ const RUN_ROOT = '/run/mw-sbx'
 const RUN_DIR_MODE = 0o750
 const KEEP_OWNER = -1
 const RUN_ID_BYTES = 8
-const EGRESS_PORT = 3128
 const MAX_PORT = 65_535
+const MAX_ENV_LINES = 64
 const LAUNCHER_REFUSED_EXIT = 125
 const BWRAP_FAILED_EXIT = 1
 const REFUSAL_PREFIX = 'mw-sbx: refused:'
 const BWRAP_PREFIX = 'bwrap: '
-const PROXY_URL = `http://127.0.0.1:${EGRESS_PORT}`
-const SANDBOX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
-const ENGINE_LOCALE_NAMES = ['LANG', 'TERM', 'TZ']
-const ENGINE_LOCALE_PREFIX = 'LC_'
-export const SANDBOX_ENV = {
-    PATH: SANDBOX_PATH,
-    HOME: '/tmp/home',
-    TMPDIR: '/tmp',
-    XDG_CACHE_HOME: '/tmp/cache',
-    UV_CACHE_DIR: '/tmp/uv',
-    npm_config_cache: '/tmp/npm',
-    HTTP_PROXY: PROXY_URL,
-    HTTPS_PROXY: PROXY_URL,
-    ALL_PROXY: PROXY_URL,
-    http_proxy: PROXY_URL,
-    https_proxy: PROXY_URL,
-    all_proxy: PROXY_URL,
-    NO_PROXY: '127.0.0.1,localhost',
-    no_proxy: '127.0.0.1,localhost',
-    npm_config_proxy: PROXY_URL,
-    npm_config_https_proxy: PROXY_URL,
-    GIT_TERMINAL_PROMPT: '0',
-}
-const LAUNCHER_KEPT_NAMES = ['PATH', 'HOME', ...ENGINE_LOCALE_NAMES]
-const LAUNCHER_DENIED_ENV_RE = /^(?:LD_|MALLOC_|MW_SBX_|GIT_CONFIG)|^(?:GCONV_PATH|GLIBC_TUNABLES|LOCPATH|HOSTALIASES|RES_OPTIONS|LOCALDOMAIN|NLSPATH|TMPDIR|GETCONF_DIR|NIS_PATH|RESOLV_HOST_CONF|TZDIR)$/
-const ENV_LINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
-const GIT_CREDENTIAL_ENV_RE = /^(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|SSH_ASKPASS|GIT_ASKPASS|GIT_SSH|GIT_SSH_COMMAND|GIT_CREDENTIAL_\w*|GIT_CONFIG\w*)$/
 
 const PRELUDE = [
-    `for p in ${EGRESS_PORT} $SBX_BRIDGE_PORTS; do`,
-    `  if [ "$p" = ${EGRESS_PORT} ]; then s="$SBX_RUN_DIR/egress.sock"; else s="$SBX_RUN_DIR/bridge-$p.sock"; fi`,
+    'd=$1; ports=$(IFS=,; echo $2); shift 2',
+    `for p in ${EGRESS_PORT} $ports; do`,
+    `  if [ "$p" = ${EGRESS_PORT} ]; then s="$d/egress.sock"; else s="$d/bridge-$p.sock"; fi`,
     '  socat "TCP-LISTEN:$p,bind=127.0.0.1,reuseaddr,fork" "UNIX-CONNECT:$s" </dev/null >/dev/null 2>&1 &',
     'done',
-    `for p in ${EGRESS_PORT} $SBX_BRIDGE_PORTS; do`,
+    `for p in ${EGRESS_PORT} $ports; do`,
     '  h=$(printf %04X "$p"); i=0',
     '  while [ $i -lt 40 ] && ! grep -q ":$h 00000000:0000 0A" /proc/net/tcp; do i=$((i+1)); sleep 0.05; done',
     'done',
-    'unset SBX_RUN_DIR SBX_BRIDGE_PORTS',
     'mkdir -p "$HOME"',
     'exec "$@"',
 ].join('\n')
+
+export const PRELUDE_ARGV = ['--', '/bin/sh', '-c', PRELUDE, 'mw-sbx']
 
 const REASONS: Record<SandboxReason, string> = {
     selftest_pending: 'the sandbox check has not run yet',
@@ -101,7 +76,7 @@ export class SandboxUnavailableError extends Error {
 
 type SandboxRequest = {
     agent: { id: string; hubAgentId?: string; config: AgentConfig }
-    kind: 'shell' | 'mcp' | 'claude' | 'codex'
+    kind: SandboxKind
     lineage?: RunLineage
     mcpServer?: McpServer
     pinnedOrigin?: string
@@ -116,6 +91,8 @@ export type Sandbox = {
     argv: (cmd: string, args: string[]) => string[]
     env: (base: Record<string, string>) => Record<string, string>
     cwd: string
+    runDir: string
+    bridgePorts: string
     close: () => Promise<void>
 }
 
@@ -163,24 +140,7 @@ async function bindLines(request: SandboxRequest): Promise<{ binds: string[]; cw
     }
 }
 
-const engineLocaleEnv = (): Record<string, string> =>
-    Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && (ENGINE_LOCALE_NAMES.includes(entry[0]) || entry[0].startsWith(ENGINE_LOCALE_PREFIX))))
-
-function kindEnv({ kind, codexHome }: SandboxRequest): Record<string, string> {
-    if (kind === 'codex' && codexHome) return { CODEX_HOME: codexHome }
-    return {}
-}
-
-function sandboxEnv(request: SandboxRequest, base: Record<string, string>, overlay: Record<string, string>): Record<string, string> {
-    const refused = (name: string, value: string): boolean => GIT_CREDENTIAL_ENV_RE.test(name.toUpperCase()) || (request.kind === 'mcp' ? isMcpRefusedEnv(name, value) : isSpawnRefusedEnvKey(name))
-    const own = Object.fromEntries(Object.entries(base).filter(([name, value]) => !refused(name, value)))
-    return { ...engineLocaleEnv(), ...own, ...kindEnv(request), ...SANDBOX_ENV, ...overlay }
-}
-
-const needsEnvLine = (name: string): boolean =>
-    ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !LAUNCHER_KEPT_NAMES.includes(name) && !name.startsWith(ENGINE_LOCALE_PREFIX)
-
-const envLines = (env: Record<string, string>): string[] => Object.keys(env).filter(needsEnvLine).map(name => `env ${name}`)
+const kindEnv = ({ kind, codexHome }: SandboxRequest): Record<string, string> => (kind === 'codex' && codexHome ? { CODEX_HOME: codexHome } : {})
 
 type Closable = { close: () => Promise<void> }
 
@@ -213,15 +173,19 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
         logger.warn({ agentId: request.agent.id, err: (err as Error).message }, 'sandbox: egress setup failed')
         throw new SandboxUnavailableError('selftest_failed')
     }
-    const overlay = { SBX_RUN_DIR: dir, SBX_BRIDGE_PORTS: (request.bridgePorts ?? []).join(' ') }
+    const bridgePorts = (request.bridgePorts ?? []).join(',')
     return {
         command: launcher,
-        argv: (cmd, args) => ['--', '/bin/sh', '-c', PRELUDE, 'mw-sbx', cmd, ...args],
+        argv: (cmd, args) => [...PRELUDE_ARGV, dir, bridgePorts, cmd, ...args],
         env: base => {
-            const env = sandboxEnv(request, base, overlay)
-            return { ...env, MW_SBX_SPEC: [...binds, `ro ${dir}`, ...envLines(env), `cwd ${cwd}`].join('\n') }
+            const env = sandboxChildEnv(request.kind, base, kindEnv(request))
+            const envLines = envSpecLines(env)
+            if (envLines.length > MAX_ENV_LINES) throw new SandboxUnavailableError('launcher_refused')
+            return { ...env, MW_SBX_SPEC: [...binds, `ro ${dir}`, ...envLines, `cwd ${cwd}`].join('\n') }
         },
         cwd,
+        runDir: dir,
+        bridgePorts,
         close,
     }
 }

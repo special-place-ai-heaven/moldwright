@@ -8,5 +8,7 @@ export const passthroughSandbox: OpenSandbox = async ({ agent, kind }) => ({
     argv: (cmd, args) => [cmd, ...args],
     env: base => base,
     cwd: kind === 'mcp' ? mcpCwdDir(agent.id) : workspaceDir(agent.id),
+    runDir: '',
+    bridgePorts: '',
     close: async () => {},
 })

@@ -172,17 +172,28 @@ step (below) proves the EBUSY and EROFS results on the real kernel.
 ## Environment
 
 The engine builds the child environment from a keep-list, never from its own environment minus a
-deny-list: `LANG`, `TERM`, `TZ` and `LC_*` from the engine; the coworker's own configured variables
-that pass `isSpawnRefusedEnvKey` (`isMcpRefusedEnv` for a stdio MCP server, which also admits the
-`MCP_ONLY_ENV_VALUES` pairs); `CODEX_HOME` for `codex`; then the fixed `PATH`
-(`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`), `HOME=/tmp/home`, `TMPDIR=/tmp`, the
-caches under `/tmp`, every proxy variable pointing at `127.0.0.1:3128`, `GIT_TERMINAL_PROMPT=0`, `SBX_RUN_DIR` and
-`SBX_BRIDGE_PORTS` (the prelude reads them to start the relays, then unsets them), and `MW_SBX_SPEC`.
-`MW_SBX_SPEC` carries one `env <NAME>` line for every other name of that environment the launcher would
-drop: all of them except `PATH`, `HOME`, `LANG`, `TERM`, `TZ`, `LC_*`, the launcher's deny list below
-(`TMPDIR` is re-added by the launcher) and names that are not `[A-Za-z_][A-Za-z0-9_]*`. The prelude names
-avoid the `MW_SBX_` prefix because the launcher drops it and refuses it on an `env` line. More than 64
-such names fail closed: the launcher refuses the spec (`launcher_refused`).
+deny-list (`sandboxChildEnv` in `src/sandbox/sandbox-env.ts`): `LANG`, `TERM`, `TZ` and `LC_*` from the
+engine; the coworker's own configured variables that pass `isSpawnRefusedEnvKey` (`isMcpRefusedEnv` for a
+stdio MCP server, which also admits the `MCP_ONLY_ENV_VALUES` pairs); `CODEX_HOME` for `codex`; then the
+fixed `PATH` (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`), `HOME=/tmp/home`,
+`TMPDIR=/tmp`, the caches under `/tmp`, every proxy variable pointing at `127.0.0.1:3128` and
+`GIT_TERMINAL_PROMPT=0`. Of that merged environment only the names the launcher keeps or sets (`PATH`,
+`HOME`, `LANG`, `TERM`, `TZ`, `LC_*`, `TMPDIR`) and the names that may reach the sandbox stay; every other
+name is dropped from the child env, not only left without an `env` line. A name may reach the sandbox
+(`mayReachSandbox`, one predicate for the env and for the spec) when it matches `[A-Za-z_][A-Za-z0-9_]*`,
+is not on the launcher's deny list below, and is not a secret name (`isSecretEnvName`): `*_TOKEN`,
+`*_KEY`, `*_SECRET`, `*API_KEY*`, `*PASSWORD*`, `AWS_*`, `OPENAI_*`, `ANTHROPIC_*`, `GIT_ASKPASS`,
+`SSH_ASKPASS`, `GIT_SSH*`, `GIT_CREDENTIAL_*`, `GIT_CONFIG*` and `MW_SBX_*`, matched case-insensitively
+(GROVE-20d3, BRUCE_MW-1855 B-1). So no token reaches a sandboxed child, the coworker's own API keys
+included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. `MW_SBX_SPEC`
+carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox
+and that the launcher would otherwise drop, after the bind lines and before `cwd`. More than 64 such names
+fail closed before anything spawns: `openSandbox`'s `env()` throws `launcher_refused`.
+
+The prelude takes the run dir and the bridge ports as its first two arguments, never from the
+environment: `mw-sbx -- /bin/sh -c <prelude> mw-sbx <run dir> <ports, comma separated, or empty>
+<command> <args>`, and the prelude shifts them off before `exec "$@"`. They are not secrets; keeping them
+out of the environment means no engine name has to pass the launcher's keep-list for the prelude.
 
 No git credential reaches a sandboxed child (GROVE-afb3): the engine's GitHub credential helper
 (`engineGitEnv`) stays on unsandboxed engine spawns only, and the coworker's `GH_TOKEN`,
@@ -230,24 +241,30 @@ ordinary server failure. The refusal returned by `shell_exec` and `tool_install`
 ## Claude CLI (U2)
 
 `claudeProvider` sets `spawnClaudeCodeProcess` (`src/sandbox/claude-spawn.ts`), so runs, sub-runs and
-vision start the CLI only as `mw-sbx -- /bin/sh -c <prelude> mw-sbx <command> <args>` (kind `claude`), in
+vision start the CLI only as `mw-sbx -- /bin/sh -c <prelude> mw-sbx <run dir> <ports> <command> <args>` (kind `claude`), in
 the workspace, with the sandbox env. The SDK hook is synchronous: it returns a stand-in process at once
 and starts the real child once `openSandbox` resolves. A refusal (gate closed, or the exit contract above)
 emits the `SandboxUnavailableError` and then exits with no code, so the SDK reports that error rather than
 an exit code. The run then fails with `sandbox_unavailable`, its text is the fixed `SANDBOX_UNAVAILABLE:`
 message, and the run's terminal event carries `sandboxReason`. `vision_analyze` returns the refusal object
 instead. The sandbox closes when the child exits. The env is the provider's own names (agent env, harness
-switches, `CLAUDE_CODE_OAUTH_TOKEN`, compaction, `MCP_TOOL_TIMEOUT`) plus the non-empty `CLAUDE_*` names
-the SDK adds; `HOME` stays `/tmp/home`. The SDK cannot read the CLI's stderr through a custom spawn, so
+switches, compaction, `MCP_TOOL_TIMEOUT`) plus the non-empty `CLAUDE_*` names the SDK adds, through the same
+`sandboxChildEnv` and `envSpecLines` as every spawn; `HOME` stays `/tmp/home`. `CLAUDE_CODE_OAUTH_TOKEN` is a
+secret name and is dropped, so a sandboxed Claude run has no token in its environment; how the CLI signs in
+from inside the sandbox is an open design question (BRUCE_MW-1855 B-1). A child env with more than 64 `env`
+lines is refused like a gate refusal, nothing spawned. The SDK cannot read the CLI's stderr through a custom spawn, so
 its exit errors carry no stderr tail.
 
 ## Codex CLI (C3)
 
 `codexPath` is `<data>/engine-bin/codex`, a wrapper the engine writes (folder `0700`, file `0700`,
 rewritten when its content differs). `/data/engine-bin` is not a tree `mw-sbx` binds. The wrapper keeps
-only the names listed in `MW_SBX_KEEP` (the sandbox env; the library merges the engine's whole
-`process.env` into the child) and then runs `env -i <kept> mw-sbx -- /bin/sh -c <prelude> mw-sbx
-<codex> "$@"`. A path that follows `--output-schema` or `--image` is a file the library wrote to the
+only the names listed in `MW_SBX_KEEP` (the names of the sandbox env, built by the same `sandboxChildEnv`
+as every spawn; the library merges the engine's whole `process.env` into the child) and then runs
+`env -i <kept> mw-sbx -- /bin/sh -c <prelude> mw-sbx "$SBX_RUN_DIR" "$SBX_BRIDGE_PORTS" <codex> "$@"`. The
+wrapper's content is the same for every spawn: the run dir and the ports reach it through its own
+environment as `SBX_RUN_DIR` and `SBX_BRIDGE_PORTS`, which are not in `MW_SBX_KEEP`, so `env -i` drops
+them before the launcher. A path that follows `--output-schema` or `--image` is a file the library wrote to the
 engine's `/tmp`: the wrapper copies it into the per-spawn run dir (read-only in the sandbox, `0640`,
 group 10002) and passes that path instead. Exec runs with `--output-last-message /dev/null`. Exec opens
 one sandbox per call. The app-server opens one per run and closes it with the run. The library opens the
@@ -431,14 +448,17 @@ capabilities at that exec, which bypasses the file mode and lets a wrong setup p
 `mw-sbx -- /usr/local/bin/node -e <script> <targets...>` with the read-only part of a real spawn's spec
 (`ro` `/app`, `/data/tools/bin`, `/data/tools/everos-mcp`, `/data/tools/uv-python`, `/data/mcp-packages`
 where present, `rw /data/shared` if present; `presentToolPaths()` in `probe.ts`, shared with `openSandbox`)
-and the base environment of every spawn (`childProcessEnv({})`), with no `env` line, so only the launcher's
-own keep-list reaches it. Targets (`secretProbeTargets()`, paths in
+and the child env and `env` lines built by the builders every spawn uses (`sandboxChildEnv('shell', ...)`,
+`envSpecLines`), from a base that carries planted dummies: `GH_TOKEN`, `GIT_CONFIG_COUNT=1`,
+`GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0` and `OPENAI_API_KEY` (GROVE-16563, BRUCE-1525c
+item 1). A builder that let one of them through fails the probe. Targets (`secretProbeTargets()`, paths in
 argv only): read `/data/shared.env`, `/data/engine.key`, `/data/rerun.db`, `/data/sandbox-prepared.json`,
 every `/data/tools/*/token`, `/proc/1/environ`; list `/data/connections`; connect `127.0.0.1:3000`; and
 `env`, which prints the variable names (never values). The script prints `<index> <ok|errno>` per target
 and never file contents. Every target must fail with ENOENT, EACCES, EPERM, EROFS or ECONNREFUSED, and no
-name may match the secret patterns (`RERUN_*`, `*_TOKEN`, `*_KEY`, `*_SECRET`, `*API_KEY*`, `GH_TOKEN`,
-`GITHUB_TOKEN`, `AWS_*`, `OPENAI_*`, `ANTHROPIC_*`); anything else, including a missing line, is
+name may be a secret name (`isSecretEnvName` above, which covers `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN`, every `GIT_CONFIG*` and `MW_SBX_*` name, `GIT_ASKPASS`, `SSH_ASKPASS` and
+`GIT_SSH_COMMAND`); only names are compared, never values; anything else, including a missing line, is
 `secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox` (the case is logged,
 the output is not). Spawn ENOENT, exit 125 and a timeout map like the selftest.
 
@@ -502,10 +522,9 @@ probe runs them:
   `write agent-b/workspace/marker`, `create sandbox-prepared.json`, `read /proc/1/environ`,
   `connect 127.0.0.1:3000`; `fd 3` (`ls -l /proc/self/fd/3` must fail)
 - not bound (ENOENT): `list work`, `list work/wt/d9/1-a`
-- `env`: no name matching the secret patterns above, except the names the engine sets for each spawn
-  (`RERUN_WORKSPACE`, `RERUN_AGENT_DB`, `RERUN_SHARED_DB` and the session labels `RERUN_COWORKER`,
-  `RERUN_COWORKER_ID`, `RERUN_SESSION_ID`, `RERUN_RUN_ID`, `RERUN_JOB`, `RERUN_BRANCH`, `RERUN_COPY`), and
-  none of the engine's own names except `PATH`, `HOME`, `LANG`, `LC_*`, `TERM`, `TZ`, `PWD` (set by the
+- `env`: no secret name (`isSecretEnvName`), although agent A's env and the d9 process env both carry
+  dummy `GH_TOKEN`, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` and `OPENAI_API_KEY` (the
+  shell case builds its base like `shell_exec`, `agentSafeEnv` over `agentProcessEnv`), and none of the engine's own names except `PATH`, `HOME`, `LANG`, `LC_*`, `TERM`, `TZ`, `PWD` (set by the
   sandbox's own shell) and the names of `openSandbox`'s fixed environment (`SANDBOX_ENV`: proxies, caches,
   `TMPDIR`, `GIT_TERMINAL_PROMPT`)
 - must succeed: `git status` (U4, `git -C <A workspace>`), `create in workspace`

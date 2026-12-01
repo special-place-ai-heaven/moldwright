@@ -203,7 +203,7 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
             expect(argv.slice(5, 7)).toEqual([dir, String(BRIDGE_PORT)])
             expect(Object.keys(env).filter(name => name.startsWith('SBX_'))).toEqual([])
             expect((await execFileAsync(sandbox.command, argv, { env, cwd: sandbox.cwd })).stdout).toBe('[][]\n')
-            expect(readFileSync(socatLog, 'utf8').split('\n').filter(Boolean).sort()).toEqual([`TCP-LISTEN:${BRIDGE_PORT},bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${dir}/bridge-${BRIDGE_PORT}.sock`, `TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${dir}/egress.sock`])
+            expect(readFileSync(socatLog, 'utf8').split('\n').filter(Boolean).sort()).toEqual([`TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${dir}/egress.sock`, `TCP-LISTEN:${BRIDGE_PORT},bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${dir}/bridge-${BRIDGE_PORT}.sock`])
         } finally {
             await sandbox.close()
         }
