@@ -15,6 +15,8 @@ const URL_ENV_NAME_SUFFIX = '_URL'
 const URL_USERINFO_RE = /:\/\/[^/?#]*@/
 const BARE_USERINFO_RE = /[^\s/?#@:]*:(?!\/\/)[^\s?#@]*@/
 const URL_IN_VALUE_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'`,;<>()[\]{}|]*/gi
+const URL_TO_SPACE_RE = /[a-z][a-z0-9+.-]*:\/\/\S*/gi
+const URL_START_RE = /^[a-z][a-z0-9+.-]*:\/\//i
 const PERCENT_ESCAPE_RE = /%[0-9a-f]{2}/i
 const SECRET_PARAM_NAME_RE = /token|key|secret|pass|pwd|auth|sig|credential/i
 
@@ -38,8 +40,21 @@ export const SANDBOX_ENV: Record<string, string> = {
     GIT_TERMINAL_PROMPT: '0',
 }
 
-export const holdsSecretValue = (value: string, secretValues: readonly string[]): boolean =>
-    secretValues.some(secret => (secret.length < SECRET_MIN_LENGTH ? value === secret : value.includes(secret)))
+const decodedOnce = (value: string): string | null => {
+    try {
+        return decodeURIComponent(value)
+    } catch {
+        return null
+    }
+}
+
+const textHoldsSecretValue = (text: string, secretValues: readonly string[]): boolean =>
+    secretValues.some(secret => (secret.length < SECRET_MIN_LENGTH ? text === secret : text.includes(secret)))
+
+export const holdsSecretValue = (value: string, secretValues: readonly string[]): boolean => {
+    const decoded = decodedOnce(value)
+    return textHoldsSecretValue(value, secretValues) || (decoded !== null && textHoldsSecretValue(decoded, secretValues))
+}
 
 export const launchSecretValues = (agent: SecretBearingAgent): string[] => [...agentSecretValues(agent), ...shortSecretValues(agent)]
 
@@ -51,32 +66,25 @@ const urlCarriesCredentials = (text: string): boolean => {
     return url.username !== '' || url.password !== '' || holdsSecretParam(url)
 }
 
-const holdsUrlCredentials = (name: string, value: string): boolean => {
+const holdsUrlCredentials = (value: string, wholeIsUrl: boolean): boolean => {
     if (URL_USERINFO_RE.test(value) || BARE_USERINFO_RE.test(value)) return true
-    const urls = [...(value.match(URL_IN_VALUE_RE) ?? []), ...(name.toUpperCase().endsWith(URL_ENV_NAME_SUFFIX) ? [value] : [])]
+    const urls = [...(value.match(URL_IN_VALUE_RE) ?? []), ...(value.match(URL_TO_SPACE_RE) ?? []), ...(wholeIsUrl ? [value] : [])]
     return urls.some(urlCarriesCredentials)
 }
 
-const decodedOnce = (value: string): string | null => {
-    try {
-        return decodeURIComponent(value)
-    } catch {
-        return null
-    }
-}
-
-const carriesUrlCredentials = (name: string, value: string): boolean => {
-    if (holdsUrlCredentials(name, value)) return true
+const carriesUrlCredentials = (value: string, wholeIsUrl: boolean): boolean => {
+    if (holdsUrlCredentials(value, wholeIsUrl)) return true
     if (!PERCENT_ESCAPE_RE.test(value)) return false
     const decoded = decodedOnce(value)
-    return decoded === null || holdsUrlCredentials(name, decoded)
+    return decoded === null || holdsUrlCredentials(decoded, wholeIsUrl)
 }
 
-const mayReachSandbox = (name: string, value: string): boolean => ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && !carriesUrlCredentials(name, value)
+const mayReachSandbox = (name: string, value: string): boolean =>
+    ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && !carriesUrlCredentials(value, name.toUpperCase().endsWith(URL_ENV_NAME_SUFFIX))
 
 const passesSecretChecks = (name: string, value: string, secretValues: readonly string[]): boolean => !holdsSecretValue(value, secretValues) && mayReachSandbox(name, value)
 
-export const valueCarriesUrlCredentials = (value: string): boolean => carriesUrlCredentials('', value)
+export const valueCarriesUrlCredentials = (value: string): boolean => carriesUrlCredentials(value, URL_START_RE.test(value))
 
 const launchable = Symbol('launchable')
 
@@ -101,7 +109,7 @@ function refusedLaunchField(server: McpServer, secretValues: readonly string[]):
     if (server.command !== undefined && refusesLaunchPart(server.command, secretValues)) return 'command'
     const arg = server.args.flatMap((part, at) => (refusesLaunchPart(part, secretValues) ? [at] : []))[0]
     if (arg !== undefined) return `arg ${arg}`
-    if (server.url !== undefined && refusesLaunchPart(server.url, secretValues)) return 'url'
+    if (server.url !== undefined && (holdsSecretValue(server.url, secretValues) || carriesUrlCredentials(server.url, true))) return 'url'
     const tool = (server.tools ?? []).flatMap((name, at) => (holdsSecretValue(name, secretValues) ? [at] : []))[0]
     return tool === undefined ? undefined : `tool ${tool}`
 }

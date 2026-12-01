@@ -1,3 +1,4 @@
+import type { McpServerStatus } from '@moldwright/contracts'
 import type { InputDef, InstallOutcome } from './manifest'
 
 export type AgentServiceStatus = 'active' | 'needs_config' | 'needs_auth' | 'error'
@@ -137,4 +138,4 @@ export type CustomMcpServer = {
 
 export type CustomMcpLiveStatus = 'connected' | 'needs_auth' | 'error' | 'config_error' | 'unknown' | 'disabled'
 
-export type CustomMcpStatus = { name: string; status: CustomMcpLiveStatus; toolCount: number; error?: string; code?: 'stdio_runtime_unpinned' | 'env_ref_unresolved' | 'launch_refused_secret'; missingEnv?: string[] }
+export type CustomMcpStatus = { name: string; status: CustomMcpLiveStatus; toolCount: number; error?: string; code?: McpServerStatus['code']; missingEnv?: string[] }

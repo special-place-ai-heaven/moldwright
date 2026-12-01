@@ -212,7 +212,10 @@ cannot be parsed, or has a query or fragment parameter whose name contains, case
 `X-Goog-Signature`, `#access_token=`). A URL found in a value ends at whitespace, a quote (`"`, `'`,
 `` ` ``), a comma, `;`, `<`, `>`, `(`, `)`, `[`, `]`, `{`, `}` or `|`, so each of two URLs with no space
 between them (`https://x,https://y/?token=t`, a JSON object of URLs) is judged on its own; a bracketed IPv6
-host is cut at `[` and fails closed. A value holding a `%XX` escape is decoded once with
+host is cut at `[` and fails closed. Each URL is also judged from its scheme to the next whitespace, an
+MCP `url` field and a launch part that starts with a scheme are judged whole, and the secret value match
+runs on the value as written and once decoded, so `https://x/?ids=1,2&access_token=t` and a
+percent-encoded stored secret are refused (B1, B2). A value holding a `%XX` escape is decoded once with
 `decodeURIComponent` and the decoded text is checked again with the same rules (not decoded a second
 time), so `https://x/?next=https%3A%2F%2Fu%3Apw%40h` is dropped; a value that fails to decode is dropped.
 A `_URL` name is also judged on its whole value, so a value that is
