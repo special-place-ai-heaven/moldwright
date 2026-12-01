@@ -44,6 +44,7 @@ const SQLITE_AUTOINDEX = /^sqlite_autoindex_/i
 const EXPLAIN_STATEMENT = /^\s*explain\b/i
 const BTREE_OPENS = new Set(['OpenRead', 'OpenWrite', 'ReopenIdx'])
 const MAIN_DATABASE = 0
+const OPFLAG_P2ISREG = 0x10
 
 const extension = extname(fileURLToPath(import.meta.url))
 const { authorizerFor, isInternalName } = (await import(`./sql-authorizer${extension}`)) as typeof import('./sql-authorizer.js')
@@ -92,7 +93,8 @@ function assertNoInternalBtrees(db: Database, sql: string): void {
     const internal = engineStep(() => internalRootPages(db))
     if (internal.size === 0) return
     const program = db.prepare(`EXPLAIN ${sql}`).all()
-    if (program.some(op => BTREE_OPENS.has(String(op.opcode)) && Number(op.p3) === MAIN_DATABASE && internal.has(Number(op.p2)))) {
+    const opensRootPage = (op: Row) => BTREE_OPENS.has(String(op.opcode)) && (Number(op.p5) & OPFLAG_P2ISREG) === 0
+    if (program.some(op => opensRootPage(op) && Number(op.p3) === MAIN_DATABASE && internal.has(Number(op.p2)))) {
         throw new Error('This SQL uses an engine-internal table, so it was not run.')
     }
 }
