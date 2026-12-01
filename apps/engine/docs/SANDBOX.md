@@ -123,6 +123,9 @@ it.
 - The image creates `/run/mw-sbx` as `rerun:rerun 0711`: the coworker can traverse it but not list it.
 - Per spawn the engine creates `<id>` with mode `0750`, group 10002, and the socket with mode `0660`,
   group 10002, then removes both after the spawn.
+- The engine holds `<id>` open (`O_DIRECTORY | O_NOFOLLOW`) for the spawn, sets its mode and group and binds each socket through
+  `/proc/self/fd/<fd>/<name>`, so the bound path stays under the 108-byte `sun_path` limit at any run root
+  depth and lands in the directory the engine created. It closes the fd after every relay has closed (F-370).
 - The engine must `lstat` `/run/mw-sbx` at boot (a directory, not a symlink, owned by rerun, mode
   `0711`) before using it: a tmpfs mounted on `/run` at run time would hide the image's directory.
 

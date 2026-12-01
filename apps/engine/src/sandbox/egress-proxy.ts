@@ -128,8 +128,13 @@ async function listenOnSocket(server: Server, socketPath: string, sockets: Set<S
             resolve()
         })
     })
-    if (group !== undefined) await chown(socketPath, KEEP_OWNER, group)
-    await chmod(socketPath, SOCKET_MODE)
+    try {
+        if (group !== undefined) await chown(socketPath, KEEP_OWNER, group)
+        await chmod(socketPath, SOCKET_MODE)
+    } catch (err) {
+        await new Promise<void>(resolve => server.close(() => resolve()))
+        throw err
+    }
     return {
         close: async () => {
             const closed = new Promise<void>(resolve => server.close(() => resolve()))

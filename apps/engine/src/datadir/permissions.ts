@@ -150,7 +150,7 @@ type AccessBatch = { args: string[]; handles: FileHandle[] }
 
 type AccessWalk = { uid: number; scope: string; actionOf: (rel: string) => AccessAction; batches: Map<string, AccessBatch>; queued: number; hardlinks: number; run: PermissionRun }
 
-const pinnedPath = (handle: FileHandle, name?: string): string => (name === undefined ? `/proc/self/fd/${handle.fd}` : `/proc/self/fd/${handle.fd}/${name}`)
+export const pinnedPath = (handle: FileHandle, name?: string): string => (name === undefined ? `/proc/self/fd/${handle.fd}` : `/proc/self/fd/${handle.fd}/${name}`)
 
 const grantArgs = (uid: number, dir: boolean): string[] => ['-m', dir ? `u:${uid}:rwX,u:${COWORKER_UID}:rwX,d:u:${uid}:rwX,d:u:${COWORKER_UID}:rwX` : `u:${uid}:rwX,u:${COWORKER_UID}:rwX`]
 
