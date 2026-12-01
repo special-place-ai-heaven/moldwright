@@ -12,7 +12,9 @@
         "list.needsSetup": "Badge of an app installed but not configured yet.",
         "suggestion.notNow": "Button that skips connecting this app for now.",
         "suggestion.skipped": "State of an app the user chose not to connect.",
-        "categories": "Filter chips over the catalog of apps a coworker can connect: the kind of app."
+        "categories": "Filter chips over the catalog of apps a coworker can connect: the kind of app.",
+        "customMcp.status.hints.fallback": "Shown above the error of a custom MCP server when the engine sends a status code this version does not know.",
+        "customMcp.status.hints.launch_refused_secret": "The engine refused to start the server because its definition holds the value of a stored secret."
     },
     "appAccount": {
         "addAccount": "Add account",
@@ -79,7 +81,12 @@
             "needsEnv": "Needs {names}",
             "unreachable": "Unreachable",
             "noAnswer": "The server did not answer.",
-            "checkedAt": "tested at {time}"
+            "checkedAt": "tested at {time}",
+            "hints": {
+                "fallback": "This server cannot start until its setup is fixed.",
+                "launch_refused_secret": "Save the secret as a key and refer to it by its name, not by its value.",
+                "env_ref_unresolved": "Add the missing keys, then test again."
+            }
         }
     },
     "requestApp": {

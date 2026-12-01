@@ -7,8 +7,7 @@ import {
     toolsListSchema,
     selfImprovementSchema,
     mcpServerSchema,
-    mcpServerStatusListSchema,
-    type McpServerStatus,
+    mcpServerStatusSchema,
     mcpSessionStateListSchema,
     mcpReconnectResultSchema,
     mcpServerToolListSchema,
@@ -100,7 +99,8 @@ export const engineToolFamilySchema = toolFamilySchema
 export const engineToolsListSchema = toolsListSchema
 export const engineSelfImprovementSchema = selfImprovementSchema
 export const engineMcpServerSchema = mcpServerSchema
-export const engineMcpServerStatusListSchema = mcpServerStatusListSchema
+const engineMcpServerStatusSchema = mcpServerStatusSchema.extend({ code: z.string().optional() })
+export const engineMcpServerStatusListSchema = z.object({ servers: z.array(engineMcpServerStatusSchema) })
 export const engineMcpSessionStateListSchema = mcpSessionStateListSchema
 export const engineMcpReconnectResultSchema = mcpReconnectResultSchema
 export const engineMcpServerToolListSchema = mcpServerToolListSchema
@@ -148,7 +148,7 @@ export type EngineToolDescriptor = ToolDescriptor
 export type EngineToolFamily = ToolFamily
 export type EngineSelfImprovement = SelfImprovement
 export type EngineMcpServer = McpServer
-export type EngineMcpServerStatus = McpServerStatus
+export type EngineMcpServerStatus = z.infer<typeof engineMcpServerStatusSchema>
 export type EngineMcpSessionState = McpSessionState
 export type EngineMcpReconnectResult = McpReconnectResult
 export type EngineMcpServerToolList = McpServerToolList

@@ -63,7 +63,12 @@
             "needsConfig": "Requiere configuración",
             "needsEnv": "Necesita {names}",
             "unreachable": "Inaccesible",
-            "noAnswer": "El servidor no respondió."
+            "noAnswer": "El servidor no respondió.",
+            "hints": {
+                "fallback": "Este servidor no puede iniciarse hasta que se corrija su configuración.",
+                "launch_refused_secret": "Guarda el secreto como clave y haz referencia a él por su nombre, no por su valor.",
+                "env_ref_unresolved": "Añade las claves que faltan y vuelve a probar."
+            }
         }
     },
     "requestApp": {

@@ -63,7 +63,12 @@
             "needsConfig": "Configuration requise",
             "needsEnv": "Requiert {names}",
             "unreachable": "Injoignable",
-            "noAnswer": "Le serveur n’a pas répondu."
+            "noAnswer": "Le serveur n’a pas répondu.",
+            "hints": {
+                "fallback": "Ce serveur ne peut pas démarrer tant que sa configuration n’est pas corrigée.",
+                "launch_refused_secret": "Enregistrez le secret comme clé et désignez-le par son nom, pas par sa valeur.",
+                "env_ref_unresolved": "Ajoutez les clés manquantes, puis relancez le test."
+            }
         }
     },
     "requestApp": {

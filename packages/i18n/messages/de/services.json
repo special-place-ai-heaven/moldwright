@@ -63,7 +63,12 @@
             "needsConfig": "Einrichtung nötig",
             "needsEnv": "Benötigt {names}",
             "unreachable": "Nicht erreichbar",
-            "noAnswer": "Der Server hat nicht geantwortet."
+            "noAnswer": "Der Server hat nicht geantwortet.",
+            "hints": {
+                "fallback": "Dieser Server kann erst starten, wenn seine Einrichtung korrigiert ist.",
+                "launch_refused_secret": "Speichere das Secret als Schlüssel und verweise mit seinem Namen darauf, nicht mit seinem Wert.",
+                "env_ref_unresolved": "Füge die fehlenden Schlüssel hinzu und teste dann erneut."
+            }
         }
     },
     "requestApp": {

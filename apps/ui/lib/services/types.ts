@@ -138,4 +138,4 @@ export type CustomMcpServer = {
 
 export type CustomMcpLiveStatus = 'connected' | 'needs_auth' | 'error' | 'config_error' | 'unknown' | 'disabled'
 
-export type CustomMcpStatus = { name: string; status: CustomMcpLiveStatus; toolCount: number; error?: string; code?: McpServerStatus['code']; missingEnv?: string[] }
+export type CustomMcpStatus = { name: string; status: CustomMcpLiveStatus; toolCount: number; error?: string; code?: McpServerStatus['code'] | (string & {}); missingEnv?: string[] }
