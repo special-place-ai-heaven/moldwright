@@ -14,7 +14,6 @@ vi.mock('@/app/api/_services/agent-setup.service', () => ({ declareService: vi.f
 vi.mock('@/app/api/_services/chat.service', () => ({ ensureSessionRow: vi.fn(), resolveAgentTarget: vi.fn() }))
 vi.mock('@/app/api/_services/services.service', () => ({ allocateServiceInstance: vi.fn(), listCatalogServices: vi.fn(), listInstalledServices: vi.fn(), loadManifest: vi.fn(), searchCatalogServices: vi.fn(), toAuthMethodSummaries: vi.fn(() => []), uninstallService: vi.fn() }))
 vi.mock('@/app/api/_services/mcp-shares.service', () => ({ dispatchShareTool: vi.fn() }))
-vi.mock('@/app/api/_services/engine-plan.service', () => ({ assertModelEntitled: vi.fn() }))
 
 const advertisedNames: string[] = ACCOUNT_TOOL_NAMES
 

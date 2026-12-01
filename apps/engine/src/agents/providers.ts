@@ -15,7 +15,6 @@ import {
 import type { ZodObject, ZodRawShape, ZodType } from 'zod'
 import type { ContextOccupancy, ContextSize, McpServer, Provider } from '@moldwright/contracts'
 import { env } from '../config/env.js'
-import { allowedModel } from '../connections/plan.js'
 import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY, OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { agentSafeEnv, childProcessEnv, envOverlay } from '../lib/child-env.js'
 import { sandboxedClaudeSpawn } from '../sandbox/claude-spawn.js'
@@ -383,7 +382,7 @@ export type ModelOverride = { connectionId?: string; provider?: Provider; model?
 
 function pairFor(agent: LoadedAgent, override?: ModelOverride): { provider: Provider; model: string } {
     const provider = agent.resolved.provider
-    return { provider, model: allowedModel(provider, override?.model ?? agent.resolved.model) }
+    return { provider, model: override?.model ?? agent.resolved.model }
 }
 
 export function modelFor(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: McpServer[], options?: CliModelOptions): LanguageModel {

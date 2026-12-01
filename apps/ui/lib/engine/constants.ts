@@ -10,10 +10,6 @@ export const RERUN_UPSTREAM_MODELS: Record<MoldwrightTier, string> = {
     smart: 'openai/gpt-6-sol',
 }
 
-export function servedMoldwrightTier(asked: MoldwrightTier, smartAllowed: boolean): MoldwrightTier {
-    return asked === 'smart' && !smartAllowed ? 'balanced' : asked
-}
-
 export const RERUN_TIER_REASONING: Partial<Record<MoldwrightTier, { effort: 'low' }>> = {
     fast: { effort: 'low' },
 }

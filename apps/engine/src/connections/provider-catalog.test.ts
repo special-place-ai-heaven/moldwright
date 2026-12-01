@@ -5,7 +5,6 @@ import { DEFAULT_CONNECTION_MODELS, connectionConfigSchema, type Provider } from
 import { forgetProviderCatalog, providerDiscoveredModels, refreshProviderCatalog, refreshStaleProviderCatalogs, resetProviderCatalogForTests } from './provider-catalog.js'
 import { toSummary } from './loader.js'
 import { servesModel } from './resolve.js'
-import { allowedModel } from './plan.js'
 import { runContextWindow } from '../runtime/compaction/compact.js'
 
 const fixture = (name: string): string => readFileSync(resolve(import.meta.dirname, '__fixtures__/provider-models', `${name}.json`), 'utf8')
@@ -220,7 +219,6 @@ describe('a model only the live OpenRouter list has', () => {
 
         const enabled = { ...cnx, config: connectionConfigSchema.parse({ ...cnx.config, models: [...cnx.config.models, 'google/gemini-4-carbon'] }) }
         expect(servesModel(enabled, 'google/gemini-4-carbon')).toBe(true)
-        expect(allowedModel('openrouter', 'google/gemini-4-carbon')).toBe('google/gemini-4-carbon')
         expect(runContextWindow('google/gemini-4-carbon', 'openrouter', enabled)).toBe(2_000_000)
     })
 })

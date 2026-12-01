@@ -30,7 +30,6 @@ import {
     agentDuplicateResultSchema,
     agentImportResultSchema,
     type AgentArchivePlan,
-    type BoxPlan,
     type AgentDuplicateResult,
     type AgentImportResult,
     type ForemanBrief,
@@ -213,10 +212,6 @@ export async function setBoxDefault(conn: EngineConnection, pick: BoxDefault | n
         return
     }
     await request(conn, '/connections/default', { method: 'PUT', body: JSON.stringify(pick) }, () => undefined)
-}
-
-export async function setBoxPlan(conn: EngineConnection, plan: BoxPlan): Promise<void> {
-    await request(conn, '/plan', { method: 'PUT', body: JSON.stringify(plan) }, () => undefined)
 }
 
 export async function createConnection(conn: EngineConnection, params: CreateBoxConnectionInput): Promise<BoxConnection> {
