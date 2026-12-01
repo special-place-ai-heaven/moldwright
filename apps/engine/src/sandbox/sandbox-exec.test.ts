@@ -66,6 +66,9 @@ const { agentMcpSpawn } = await import('../tools/mcp-pool.js')
 const { classifyProbe } = await import('../tools/mcp-status.js')
 const { EVEROS_MCP_SERVER } = await import('../tools/mcp-everos.js')
 const { openSandbox } = await import('./sandbox-exec.js')
+const { agentProcessEnv } = await import('../agents/process-env.js')
+const { sessionLabels } = await import('../agents/session-labels.js')
+const { withEngineOwnedEnv } = await import('../lib/child-env.js')
 const execFileAsync = promisify(execFile) as unknown as Runner
 
 type Status = NonNullable<NonNullable<Parameters<typeof openSandbox>[1]>['status']>
@@ -339,6 +342,30 @@ describe.skipIf(!aclTools)('environment', () => {
             expect(specLines(env)).not.toContain('env RERUN_AGENT_DB')
             expect(specLines(env)).not.toContain('env RERUN_SHARED_DB')
             expect(env.FOO).toBe('1')
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    const coworkerRerun = { RERUN_JOB: 'coworker-job', RERUN_FOO: 'coworker', RERUN_SHARED_DB: '/coworker.db', RERUN_API_KEY: 'coworker-key', RERUN_WORKSPACE: '/coworker-ws' }
+    const rerunServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: coworkerRerun } as never
+    const engineLabels = sessionLabels({ agentId: AGENT_ID, agentName: 'sbx', sessionId: 'engine-session' })
+    it.each([
+        { kind: 'shell', engine: engineLabels },
+        { kind: 'mcp', mcpServer: rerunServer, engine: {} },
+        { kind: 'claude', engine: engineLabels },
+        { kind: 'codex', engine: engineLabels },
+    ])('hands a sandboxed $kind only the RERUN_ values the engine set, never one from the coworker or an MCP server', async ({ engine, ...request }) => {
+        const coworker = { ...agent, env: coworkerRerun }
+        const { env: processEnv } = agentProcessEnv(coworker, engine)
+        const base = request.kind === 'mcp' ? withEngineOwnedEnv({ RERUN_WORKSPACE: processEnv.RERUN_WORKSPACE! }, coworkerRerun) : processEnv
+        const sandbox = await openSandbox({ agent: coworker, ...request } as never, { status: available, runRoot })
+        try {
+            const env = sandbox.env(base)
+            const coworkerOnly = ['RERUN_JOB', 'RERUN_FOO', 'RERUN_SHARED_DB', 'RERUN_API_KEY']
+            expect(coworkerOnly.filter(name => env[name] !== undefined || specLines(env).includes(`env ${name}`))).toEqual([])
+            expect(env).toMatchObject({ ...engine, RERUN_WORKSPACE: workspace })
+            expect(specLines(env)).toContain('env RERUN_WORKSPACE')
         } finally {
             await sandbox.close()
         }
