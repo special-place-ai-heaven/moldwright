@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { embed } from 'ai'
+import { configuredUrl } from '@/lib/ai/openrouter'
 import type { ServiceManifest } from './manifest'
 
 const EMBED_MODEL = process.env.RERUN_EMBED_MODEL ?? 'openai/text-embedding-3-small'
@@ -8,7 +9,7 @@ const EMBED_MODEL = process.env.RERUN_EMBED_MODEL ?? 'openai/text-embedding-3-sm
 function embedModel() {
     const apiKey = process.env.RERUN_EMBED_API_KEY
     if (!apiKey) return null
-    return createOpenAICompatible({ name: 'openrouter', apiKey, baseURL: process.env.RERUN_EMBED_BASE_URL ?? OPENROUTER_DEFAULT_BASE_URL }).textEmbeddingModel(EMBED_MODEL)
+    return createOpenAICompatible({ name: 'openrouter', apiKey, baseURL: configuredUrl(process.env.RERUN_EMBED_BASE_URL, OPENROUTER_DEFAULT_BASE_URL) }).textEmbeddingModel(EMBED_MODEL)
 }
 
 const EMBED_MAX_CHARS = 16_000

@@ -59,8 +59,8 @@ export function toSummary(connection: LoadedConnection): ConnectionSummary {
 
 type DiscoveredList = Pick<ConnectionSummary, 'discoveredModels' | 'discoveredModelsSource' | 'listsOwnModels'>
 
-function listedBy(models: DiscoveredModel[] | null, source: NonNullable<ConnectionSummary['discoveredModelsSource']>): DiscoveredList {
-    return { discoveredModels: models, discoveredModelsSource: models ? source : null }
+function listedBy(models: DiscoveredModel[] | null, source: NonNullable<ConnectionSummary['discoveredModelsSource']>, listsOwnModels: boolean): DiscoveredList {
+    return { discoveredModels: models, discoveredModelsSource: models ? source : null, listsOwnModels }
 }
 
 function labelledModels(ids: string[]): DiscoveredModel[] {
@@ -69,10 +69,11 @@ function labelledModels(ids: string[]): DiscoveredModel[] {
 
 function discoveredModelsOf(connection: LoadedConnection): DiscoveredList {
     const { provider } = connection.config
-    if (provider === 'custom') return listedBy(customDiscoveredModels(connection.id), 'provider')
+    const listsOwnModels = provider === 'custom' || provider === 'opencode' || provider === 'codex' || listsProviderModels(provider)
+    if (provider === 'custom') return listedBy(customDiscoveredModels(connection.id), 'provider', listsOwnModels)
     const discovered = providerDiscoveredModels(connection.id)
-    if (provider === 'opencode' || discovered?.length) return listedBy(discovered, 'provider')
+    if (provider === 'opencode' || discovered?.length) return listedBy(discovered, 'provider', listsOwnModels)
     const cliModels = provider === 'codex' ? readCliModels(connection.id)?.models : undefined
-    if (cliModels?.length) return listedBy(labelledModels(cliModels), 'cli')
-    return { ...listedBy(labelledModels(DEFAULT_CONNECTION_MODELS[provider]), 'engine_defaults'), listsOwnModels: provider === 'codex' || listsProviderModels(provider) }
+    if (cliModels?.length) return listedBy(labelledModels(cliModels), 'cli', listsOwnModels)
+    return listedBy(labelledModels(DEFAULT_CONNECTION_MODELS[provider]), 'engine_defaults', listsOwnModels)
 }
