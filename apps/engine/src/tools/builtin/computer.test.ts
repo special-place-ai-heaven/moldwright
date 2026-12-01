@@ -535,19 +535,16 @@ describe('computer_open_app', () => {
         expect(schema.safeParse({ app: 'browser', url: 'javascript:alert(1)' }).success).toBe(false)
     })
 
-    it('opens the files and the terminal without holding a browser', async () => {
-        const built = build(ctxWith())
-        await settled(openApp(built, { app: 'files' }))
-        await settled(openApp(built, { app: 'terminal' }))
-        expect(state.apps).toEqual(['files', 'terminal'])
-        expect(state.browserHolds).toBe(0)
-    })
-
-    it('keeps the terminal and the files behind the switches that already govern them', async () => {
-        expect(await settled(openApp(build(ctxWith('a1', { shell: false })), { app: 'terminal' }))).toMatchObject({ status: 'refused', reason: expect.stringContaining('shell tool is disabled') })
-        expect(await settled(openApp(build(ctxWith('a2', { filesystem: false })), { app: 'files' }))).toMatchObject({ status: 'refused', reason: expect.stringContaining('filesystem tool is disabled') })
-        expect(await settled(openApp(build(ctxWith('a3', { shell: true }, { taintedByUntrustedInput: true })), { app: 'terminal' }))).toMatchObject({ status: 'refused', reason: expect.stringMatching(/untrusted/i) })
+    it('refuses the terminal and the file manager for every agent while the coworker sandbox is in force, opening nothing', async () => {
+        for (const ctx of [ctxWith(), ctxWith('a1', { shell: true, filesystem: true })]) {
+            const built = build(ctx)
+            for (const app of ['terminal', 'files']) {
+                expect(await settled(openApp(built, { app }))).toMatchObject({ status: 'refused', reason: expect.stringContaining('desktop terminal and file manager are off while the coworker sandbox is in force') })
+            }
+            built.release()
+        }
         expect(state.apps).toEqual([])
+        expect(state.browserHolds).toBe(0)
     })
 })
 
