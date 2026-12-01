@@ -329,13 +329,15 @@ describe.skipIf(!aclTools)('environment', () => {
         }
     })
 
-    const declaringServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: { RERUN_AGENT_DB: '/declared.db' } } as never
-    it.each([{ kind: 'shell' }, { kind: 'mcp', mcpServer: declaringServer }, { kind: 'claude' }, { kind: 'codex' }])('never hands the private database path to a sandboxed $kind, even one the coworker set itself', async request => {
-        const sandbox = await openSandbox({ agent: { ...agent, env: { RERUN_AGENT_DB: '/own.db' } }, ...request } as never, { status: available, runRoot })
+    const declaringServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: { RERUN_AGENT_DB: '/declared.db', RERUN_SHARED_DB: '/declared-shared.db' } } as never
+    it.each([{ kind: 'shell' }, { kind: 'mcp', mcpServer: declaringServer }, { kind: 'claude' }, { kind: 'codex' }])('never hands either database path to a sandboxed $kind, even one the coworker set itself', async request => {
+        const sandbox = await openSandbox({ agent: { ...agent, env: { RERUN_AGENT_DB: '/own.db', RERUN_SHARED_DB: '/own-shared.db' } }, ...request } as never, { status: available, runRoot })
         try {
-            const env = sandbox.env({ RERUN_AGENT_DB: resolve(dataDir, 'agents', AGENT_ID, 'data', 'agent.db'), FOO: '1' })
+            const env = sandbox.env({ RERUN_AGENT_DB: resolve(dataDir, 'agents', AGENT_ID, 'data', 'agent.db'), RERUN_SHARED_DB: resolve(dataDir, 'shared-db', 'shared.db'), FOO: '1' })
             expect(env.RERUN_AGENT_DB).toBeUndefined()
+            expect(env.RERUN_SHARED_DB).toBeUndefined()
             expect(specLines(env)).not.toContain('env RERUN_AGENT_DB')
+            expect(specLines(env)).not.toContain('env RERUN_SHARED_DB')
             expect(env.FOO).toBe('1')
         } finally {
             await sandbox.close()
