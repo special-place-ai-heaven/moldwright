@@ -32,8 +32,14 @@ def exempt(body):
     return m.group(1).strip(" :.-") or "no reason given"
 
 
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+GIT_SAFE = ["--attr-source=" + EMPTY_TREE, "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false",
+            "-c", "core.attributesFile=" + os.devnull, "-c", "diff.external=", "-c", "core.pager=cat"]
+
+
 def git(root, *args):
-    return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return subprocess.run(["git", "-C", root] + GIT_SAFE + list(args), capture_output=True, text=True, encoding="utf-8", check=True, env=env).stdout
 
 
 def split_changes(name_status):

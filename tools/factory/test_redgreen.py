@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import redgreen as RG
 
@@ -92,6 +93,19 @@ class Prove(unittest.TestCase):
         ok, why, _ = RG.prove(root, base, ["true"])
         self.assertFalse(ok)
         self.assertIn("only test files", why)
+
+    def test_restore_ignores_pr_git_filters_and_global_config(self):
+        marker = os.path.join(tempfile.mkdtemp(), "ran")
+        root, base = self.repo({"lib.txt": "new\n", ".gitattributes": "* filter=evil\n"})
+        sh(root, "git", "config", "filter.evil.smudge", "touch %s; cat" % marker)
+        sh(root, "git", "config", "filter.evil.clean", "touch %s; cat" % marker)
+        cfg = os.path.join(tempfile.mkdtemp(), "gitconfig")
+        with open(cfg, "w") as f:
+            f.write("[core]\n\thooksPath = /nonexistent\n[filter \"evil\"]\n\tsmudge = touch %s; cat\n" % marker)
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": cfg}):
+            ok, why, _ = RG.prove(root, base, ["grep -q new lib.txt"])
+        self.assertTrue(ok, why)
+        self.assertFalse(os.path.exists(marker))
 
     def test_prepare_runs_before_each_phase(self):
         root, base = self.repo({"lib.txt": "new\n", "test_lib.py": "pass\n"})
