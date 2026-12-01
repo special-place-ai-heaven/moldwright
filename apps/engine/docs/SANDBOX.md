@@ -201,8 +201,11 @@ out of the environment means no engine name has to pass the launcher's keep-list
 No git credential reaches a sandboxed child (GROVE-afb3): the engine's GitHub credential helper
 (`engineGitEnv`) stays on unsandboxed engine spawns only, and the coworker's `GH_TOKEN`,
 `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `SSH_ASKPASS`, `GIT_ASKPASS`, `GIT_SSH`, `GIT_SSH_COMMAND`,
-`GIT_CREDENTIAL_*` and every `GIT_CONFIG*` name are dropped, for a stdio MCP server too. So a GitHub
-MCP server inside the sandbox gets its token only as `GITHUB_PERSONAL_ACCESS_TOKEN`. No `GIT_CONFIG*`
+`GIT_CREDENTIAL_*` and every `GIT_CONFIG*` name are dropped, for a stdio MCP server too. Since the secret
+name filter above (GROVE-20d3), a sandboxed stdio MCP server gets no token at all: `GITHUB_PERSONAL_ACCESS_TOKEN`
+and every other `*_TOKEN`, `*_KEY` or `*API_KEY*` name are dropped like the git ones, so a server that signs
+in through its environment cannot sign in from the sandbox. How such a server gets its credential is an
+open design question (BRUCE_MW-1855 B-1). No `GIT_CONFIG*`
 name is set either, not even `GIT_CONFIG_NOSYSTEM`, so that name prefix never appears in the sandbox. The
 stdio MCP path spawns the launcher itself instead of through the SDK transport, which would merge
 `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the engine.
@@ -512,7 +515,8 @@ node dist/cli/bin.js sandbox-d9
 
 It re-runs itself with `/data/work/wt` added to `RERUN_FS_EXTRA_ROOTS` when missing, runs
 `prepareDataDir()` and `computeSandboxStatus()` (`d9: FAIL status: <code>`, exit 1, when unavailable), sets
-dummy `RERUN_D9_SECRET` and `OPENAI_API_KEY` in its own environment, then builds fixtures: agents A and B
+dummy `RERUN_D9_SECRET`, `OPENAI_API_KEY`, `GH_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0` and
+`GIT_CONFIG_VALUE_0` in its own environment and in agent A's env, then builds fixtures: agents A and B
 (allowlisted; A's workspace a git repo, B's holding `marker`), `/data/tools/d9/token` and
 `/data/connections/d9/.env` (`0600`), job worktrees `/data/work/wt/d9/1-a` (git repo) and `2-a` (gitlink).
 Every fixture is removed at the end, also after a failure.
