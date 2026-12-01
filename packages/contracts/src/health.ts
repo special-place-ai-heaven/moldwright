@@ -35,6 +35,8 @@ export const ENGINE_CAPABILITY_OPENCODE = 'connections.opencode'
 
 export const ENGINE_CAPABILITY_CUSTOM = 'connections.custom'
 
+export const ENGINE_CAPABILITY_DEFAULT_MODELS = 'connections.default-models'
+
 export const engineLastUpdateSchema = z.object({
     status: z.enum(['running', 'error', 'restarting', 'success']),
     commit: z.string().nullable(),

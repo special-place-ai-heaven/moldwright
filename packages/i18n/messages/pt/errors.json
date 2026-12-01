@@ -160,6 +160,7 @@
     "customNeedsUpdate": "Os endpoints personalizados chegam com a próxima atualização desta máquina. Tente de novo daqui a pouco.",
     "opencodeNotAvailable": "O OpenCode ainda não está disponível.",
     "opencodeNeedsUpdate": "O OpenCode chega com a próxima atualização desta máquina. Tente de novo daqui a pouco.",
+    "defaultModelsNeedsUpdate": "Adicionar um provedor chega com a próxima atualização desta máquina. Tente de novo daqui a pouco.",
     "claudePlanTokenAsApiKey": "Este é um token de plano do Claude. Adicione em Claude Pro ou Max.",
     "providerKeyRejected": "{provider} recusou esta chave. Verifique se ela foi copiada inteira e se ainda está ativa.",
     "signInOtherProvider": "Este login pertence a outro provedor.",

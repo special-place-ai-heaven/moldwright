@@ -31,7 +31,7 @@ function ConnectedOffer({ onClose }: { onClose: () => void }) {
 
     const connect = (provider: AddableProvider, keys: Record<string, string>) => {
         const takenNames = connections.map(connection => connection.name)
-        return create({ name: suggestName(provider, takenNames), provider, models: [], extraModels: [], keys }, 'subscription_offer')
+        return create({ name: suggestName(provider, takenNames), provider, extraModels: [], keys }, 'subscription_offer')
     }
 
     return <SubscriptionOffer onPick={provider => track('connection_cta_clicked', { source: `onboarding_offer_${provider}` })} onKeys={connect} onSkip={onClose} onDone={onClose} opencodeOffered={opencodeOffered} />

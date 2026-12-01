@@ -48,7 +48,7 @@ export function AddProviderPage({ provider, onBack, onCreate, onOpen, onRename, 
         if (!trimmed) return { success: false, error: t('errors.nameRequired') }
         setBusy(true)
         try {
-            const result = await onCreate({ name: trimmed, provider, models: [], extraModels: [], keys })
+            const result = await onCreate({ name: trimmed, provider, extraModels: [], keys })
             setNeedsPlan(!result.success && result.reason === 'no_plan')
             setError(result.success ? null : errorText(result, t('errors.createFailed')))
             if (result.success && isPlan) setCreated(result.connection)

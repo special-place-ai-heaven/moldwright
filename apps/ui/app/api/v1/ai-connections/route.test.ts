@@ -62,6 +62,7 @@ vi.mock('@moldwright/cloud/edition', () => ({
 const engine = {
     supportsOpencode: vi.fn(),
     supportsCustomProvider: vi.fn(),
+    supportsDefaultModels: vi.fn(),
     probeCustomEndpoint: vi.fn(),
     listConnections: vi.fn(),
     createConnection: vi.fn(),
@@ -76,6 +77,7 @@ vi.mock('@/lib/engine/client', async importOriginal => ({
     listConnections: (...args: unknown[]) => engine.listConnections(...args),
     supportsOpencode: (...args: unknown[]) => engine.supportsOpencode(...args),
     supportsCustomProvider: (...args: unknown[]) => engine.supportsCustomProvider(...args),
+    supportsDefaultModels: (...args: unknown[]) => engine.supportsDefaultModels(...args),
     probeCustomEndpoint: (...args: unknown[]) => engine.probeCustomEndpoint(...args),
     createConnection: (...args: unknown[]) => engine.createConnection(...args),
     patchConnection: (...args: unknown[]) => engine.patchConnection(...args),
@@ -127,6 +129,7 @@ beforeEach(() => {
     opencodeEnabled = false
     engine.supportsOpencode.mockResolvedValue(true)
     engine.supportsCustomProvider.mockResolvedValue(false)
+    engine.supportsDefaultModels.mockResolvedValue(true)
     cloud = true
     vi.unstubAllEnvs()
     vi.stubEnv('MOBILE_OAUTH_TICKET_SECRET', 'test-secret')
@@ -183,7 +186,8 @@ describe('OpenCode', () => {
         expect((await (await create()).json()).error).toContain('next update of this machine')
         engine.supportsOpencode.mockResolvedValue(true)
         expect(await (await create()).json()).toEqual({ connectionId: 'cnx-new' })
-        expect(engine.createConnection).toHaveBeenLastCalledWith(conn, expect.objectContaining({ provider: 'opencode', keys: { OPENCODE_API_KEY: 'oc_sk_key' }, models: [] }))
+        expect(engine.createConnection).toHaveBeenLastCalledWith(conn, expect.objectContaining({ provider: 'opencode', keys: { OPENCODE_API_KEY: 'oc_sk_key' } }))
+        expect(engine.createConnection.mock.lastCall?.[1]).not.toHaveProperty('models')
     })
 
     it('stays out of the list an older iOS build reads, or one that sends no header', async () => {
@@ -247,9 +251,18 @@ describe('POST /api/v1/ai-connections', () => {
         expect((await send(list.GET, 'GET', '')).status).toBe(200)
     })
 
-    it('stores the key under the provider’s own env var, with an empty model list and a name not taken yet', async () => {
+    it('stores the key under the provider’s own env var, leaves the models to the machine, and takes a name not taken yet', async () => {
         expect(await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: ' sk-ant-oat01-token ' })).json()).toEqual({ connectionId: 'cnx-new' })
-        expect(engine.createConnection).toHaveBeenCalledWith(conn, expect.objectContaining({ name: 'Claude 2', provider: 'claude', keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-token' }, models: [] }))
+        expect(engine.createConnection).toHaveBeenCalledWith(conn, expect.objectContaining({ name: 'Claude 2', provider: 'claude', keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-token' } }))
+        expect(engine.createConnection.mock.calls[0][1]).not.toHaveProperty('models')
+    })
+
+    it('refuses a create that leaves the models to a machine too old to fill them, without telling it to create', async () => {
+        engine.supportsDefaultModels.mockResolvedValue(false)
+        expect((await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'sk-ant-oat01-token' })).json()).error).toContain('next update of this machine')
+        expect(engine.createConnection).not.toHaveBeenCalled()
+        expect(await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'sk-ant-oat01-token', models: [] })).json()).toEqual({ connectionId: 'cnx-new' })
+        expect(engine.createConnection.mock.calls[0][1]).toMatchObject({ models: [] })
     })
 
     it('refuses the code Claude shows in place of a token, and a key its provider turns down', async () => {

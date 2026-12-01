@@ -38,6 +38,7 @@ import {
     getConnectionUsage as engineGetConnectionUsage,
     probeCustomEndpoint as engineProbeCustomEndpoint,
     supportsCustomProvider,
+    supportsDefaultModels,
     supportsOpencode,
     listConnections as engineListConnections,
     patchConnection as enginePatchConnection,
@@ -142,6 +143,7 @@ export async function createAiConnection(workspaceId: number, params: CreateBoxC
     await assertPublicBaseUrl(params.baseUrl)
     const conn = await connectionForCreate(workspaceId)
     await assertProviderOffered(params.provider, conn)
+    if (params.models === undefined && !(await supportsDefaultModels(conn))) throw new ConnectionInputError('defaultModelsNeedsUpdate')
     const keyProblem = await providerKeyProblem(params.provider, params.keys, params.baseUrl)
     if (keyProblem) throw new ConnectionInputError(keyProblem.code, keyProblem.params)
     return engineCreateConnection(conn, params)
@@ -201,7 +203,7 @@ export async function codexKeysWhenApproved(deviceAuthId: string, userCode: stri
 
 export async function addAiConnection(workspaceId: number, provider: AddableProvider, keys: Record<string, string>, options: { name?: string; baseUrl?: string; models?: string[] } = {}): Promise<string> {
     const name = options.name ?? suggestName(provider, await takenNames(workspaceId))
-    const created = await createAiConnection(workspaceId, { name, provider, models: options.models ?? [], extraModels: [], baseUrl: options.baseUrl, keys })
+    const created = await createAiConnection(workspaceId, { name, provider, ...(options.models && { models: options.models }), extraModels: [], baseUrl: options.baseUrl, keys })
     return created.id
 }
 
