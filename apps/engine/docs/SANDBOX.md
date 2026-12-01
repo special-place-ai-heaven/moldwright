@@ -205,8 +205,9 @@ is not on the launcher's deny list below, and is not a secret name (`isSecretEnv
 `SSH_ASKPASS`, `GIT_SSH*`, `GIT_CREDENTIAL_*`, `GIT_CONFIG*` and `MW_SBX_*`, matched case-insensitively
 (GROVE-20d3, BRUCE_MW-1855 B-1). So no token reaches a sandboxed child, the coworker's own API keys
 included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. `RERUN_AGENT_DB`
-never reaches one either, even when the coworker or an MCP server sets it: `agent.db` stays engine-private
-in `data/`, which no sandbox mounts, and its data goes through the `db_*` tools. `MW_SBX_SPEC`
+and `RERUN_SHARED_DB` never reach one either, even when the coworker or an MCP server sets them: `agent.db`
+stays engine-private in `data/` and `shared.db` in `shared-db/`, which no sandbox mounts, and their data
+goes through the `db_*` and `shared_db_*` tools. `MW_SBX_SPEC`
 carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox
 and that the launcher would otherwise drop, after the bind lines and before `cwd`. Only the coworker's own
 names count against its 64: the engine's (the `SANDBOX_ENV` defaults, the kind's own such as `CODEX_HOME`,
