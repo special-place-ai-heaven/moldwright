@@ -156,6 +156,10 @@ describe('sqlite ladders', () => {
               3,
               "quarantine-triggers",
             ],
+            [
+              4,
+              "owner-per-table-ignoring-case",
+            ],
           ]
         `)
         expect(AGENT_DB_MIGRATIONS.map(s => [s.version, s.id])).toMatchInlineSnapshot(`
