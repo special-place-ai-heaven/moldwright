@@ -499,8 +499,9 @@ the sandbox's own init, whose environment is the already filtered sandbox env, s
 design; the `environ` op reads the NUL-separated `NAME=value` entries of the file and prints them the same
 way as `env`, names and digests only. Both are judged by content with the same rules: no name may be a
 planted name or a secret name (`isSecretEnvName` above), and no digest may be the digest of a planted
-secret value. Anything else, including a missing line or an `environ` read that fails, is
-`secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox`. Every failing
+secret value. An `environ` read that fails with ENOENT, EACCES, EPERM, EROFS or ECONNREFUSED counts as
+refused and passes, like a read target. Anything else, including a missing line or an `environ` read that
+fails with any other code, is `secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox`. Every failing
 case is logged by its target label, one warning each; the output is not. Spawn ENOENT, exit 125 and a
 timeout map like the selftest.
 
