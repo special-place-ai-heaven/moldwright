@@ -45,5 +45,17 @@ describe('picked tools in provider configs', () => {
         }
     })
 
-
+    it('reports a failed relay call to codex as a failed call, not as a result', async () => {
+        const failing = { ...echoRelay([]), call: async () => ({ isError: true, content: [{ type: 'text', text: 'quota exceeded' }] }) }
+        const sdk = codexMcpConfig(undefined, [{ ...stdio(), ...relayedWith(failing) }]).x as unknown as { _start(): Promise<{ url: string; bearerToken: string }>; _stop(): Promise<void> }
+        const { url, bearerToken } = await sdk._start()
+        try {
+            const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearerToken}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'a', arguments: {} } }) })
+            const body = (await res.json()) as { result?: unknown; error?: { message: string } }
+            expect(body.result).toBeUndefined()
+            expect(body.error?.message).toBe('quota exceeded')
+        } finally {
+            await sdk._stop()
+        }
+    })
 })
