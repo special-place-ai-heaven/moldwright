@@ -88,4 +88,25 @@ describe('shared database', () => {
         expect((await earlier.execute('SELECT v FROM _rerun_views')).rows.map(r => r.v)).toEqual(['orig'])
         expect(SHARED_HIDDEN_TABLES).toContain('_rerun_quarantined_triggers')
     })
+
+    it('keeps only the first owner of a table recorded under several spellings by the previous version', async () => {
+        const { createClient } = await import('@libsql/client')
+        const { SHARED_DB_MIGRATIONS } = await import('./sharedDb.js')
+        const { migrateSqlite } = await import('./ladder.js')
+        const earlier = createClient({ url: ':memory:' })
+        for (const step of SHARED_DB_MIGRATIONS.filter(s => s.version <= 3)) await step.up(earlier, ':memory:')
+        await earlier.execute('PRAGMA user_version = 3')
+        await earlier.execute('CREATE TABLE owned (x)')
+        const record = 'INSERT INTO _rerun_shared_tables (table_name, created_by, created_at) VALUES (?, ?, ?)'
+        await earlier.execute({ sql: record, args: ['OWNED', 'bob', '2026-11-02T00:00:00.000Z'] })
+        await earlier.execute({ sql: record, args: ['owned', 'alice', '2026-11-01T00:00:00.000Z'] })
+        await earlier.execute({ sql: record, args: ['Owned', 'carol', '2026-11-03T00:00:00.000Z'] })
+        await earlier.execute({ sql: record, args: ['other', 'dave', '2026-11-04T00:00:00.000Z'] })
+
+        await migrateSqlite(earlier, SHARED_DB_MIGRATIONS, ':memory:', { atomic: true })
+
+        const rows = await earlier.execute('SELECT table_name, created_by FROM _rerun_shared_tables ORDER BY table_name')
+        expect(rows.rows.map(r => [r.table_name, r.created_by])).toEqual([['other', 'dave'], ['owned', 'alice']])
+        expect((await earlier.execute('PRAGMA user_version')).rows[0]!.user_version).toBe(4)
+    })
 })

@@ -375,4 +375,15 @@ describe('shared table ownership on the restricted connection', () => {
         await expect(asBob('DROP TABLE bob_counter')).resolves.toMatchObject({ statements: 1 })
         await expect(asAlice('DROP TABLE alice_counter')).resolves.toMatchObject({ statements: 1 })
     })
+
+    it('a coworker cannot become owner of an existing shared table by recreating it', async () => {
+        const { runExecute } = await import('./sql-executor.js')
+        const asBob = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'bob' } })
+        await expect(asBob('CREATE TABLE IF NOT EXISTS OWNED (x)')).resolves.toMatchObject({ statements: 1 })
+        await expect(asBob('CREATE TABLE IF NOT EXISTS Owned (x)')).resolves.toMatchObject({ statements: 1 })
+        const recorded = await (await getSharedDb()).execute("SELECT table_name, created_by FROM _rerun_shared_tables WHERE lower(table_name) = 'owned'")
+        expect(recorded.rows.map(r => [r.table_name, r.created_by])).toEqual([['owned', 'alice']])
+        expect((await tablePolicies(await getSharedDb())).get('owned')).toEqual({ owner: 'alice', rowWrite: 'owner' })
+        await expect(asBob('UPDATE owned SET score = 0')).rejects.toThrow()
+    })
 })
