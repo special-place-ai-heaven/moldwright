@@ -28,6 +28,7 @@ class TwoReviews(Base):
     def setUp(self):
         super().setUp()
         self.w.issues[0]["body"] = GATE
+        self.gate_changed = ["tools/factory/proof.py"]
 
     def reasons(self):
         return [r[0] for r in self.w.rows("SELECT reason FROM transitions WHERE job=5 ORDER BY id")]
@@ -78,8 +79,27 @@ class TwoReviews(Base):
 
     def test_a_job_with_no_gate_file_needs_one_accept_as_before(self):
         self.w.issues[0]["body"] = ready()
+        self.gate_changed = []
         self.to_checks()
         self.assertEqual(self.state(), "checks")
+        self.assertEqual(self.gate_calls[-1], ("o/r", ("d" * 40,), self.w.head))
+
+    def test_the_base_diff_not_the_declared_files_decides(self):
+        self.w.issues[0]["body"] = ready()
+        self.gate_changed = ["tools/factory/gate.py"]
+        self.to_review()
+        self.accept("r1")
+        self.assertEqual(self.state(), "review_wait")
+        self.assertTrue(any("second reviewer" in r for r in self.reasons()), self.reasons())
+
+    def test_no_base_tip_fails_closed_to_a_second_reviewer(self):
+        self.w.issues[0]["body"] = ready()
+        self.gate_changed = []
+        self.w.branches.pop("dev")
+        self.to_review()
+        self.accept("r1")
+        self.assertEqual(self.state(), "review_wait")
+        self.assertEqual(self.gate_calls, [])
 
     def test_with_one_reviewer_in_the_pool_the_job_waits_and_says_why(self):
         self.cfg["reviewers"] = [{"id": "r1", "name": "R1"}]

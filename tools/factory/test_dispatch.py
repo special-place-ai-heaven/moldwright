@@ -327,8 +327,14 @@ class Base(unittest.TestCase):
                     "builders": [{"id": b, "name": b.upper()} for b in self.builders],
                     "reviewers": [{"id": r, "name": r.upper()} for r in ("r1", "r2")]}
         self.w.ledger = self.cfg["ledger_file"]
+        self.w.branches.setdefault("dev", "d" * 40)
         self.out = io.StringIO()
         self.addCleanup(self.close)
+        import gate
+        self.gate_changed, self.gate_calls = [], []
+        patch = unittest.mock.patch.object(gate, "changed_gatefiles", lambda full, bases, h, files=None: self.gate_calls.append((full, bases, h)) or list(self.gate_changed))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def close(self):
         if getattr(self, "d", None):
