@@ -20,6 +20,8 @@ EXTRAS = (
     "scripts/strip-comments/strip-ts.mjs",
     "tools/factory/gatefiles.json",
     "tools/factory/test_gatefiles.py",
+    "tools/factory/launch.py",
+    "tools/factory/reviewpacket.py",
     ".github/workflows/factory-tools.yml",
     ".github/workflows/red-green.yml",
     ".github/workflows/no-stubs.yml",

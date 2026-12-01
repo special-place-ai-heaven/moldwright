@@ -39,6 +39,8 @@ class GateCover(unittest.TestCase):
             os.remove(os.path.join(td, "scripts/strip-comments/strip-ts.mjs"))
             self.assertIn("scripts/strip-comments/strip-ts.mjs: listed in gatefiles.json but missing", gatecover.check(td))
         self.fails({}, "tools/factory/ledger.py: in the gate closure but not in gatefiles.json", unlisted=("tools/factory/ledger.py",))
+        self.fails({}, "tools/factory/launch.py: in the gate closure but not in gatefiles.json", unlisted=("tools/factory/launch.py", "tools/factory/reviewpacket.py"))
+        self.fails({}, "tools/factory/reviewpacket.py: in the gate closure but not in gatefiles.json", unlisted=("tools/factory/launch.py", "tools/factory/reviewpacket.py"))
         with tempfile.TemporaryDirectory() as td:
             tree(td, {})
             path = os.path.join(td, "tools/factory/gatefiles.json")
