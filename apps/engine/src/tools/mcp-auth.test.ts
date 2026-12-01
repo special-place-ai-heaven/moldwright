@@ -211,7 +211,7 @@ describe('pollDeviceToken', () => {
 })
 
 describe('token and pending storage', () => {
-    const token = { accessToken: 'a', refreshToken: 'r', obtainedAt: 1 }
+    const token = { accessToken: 'a', refreshToken: 'r', obtainedAt: 1, origin: 'https://mcp.example.com' }
 
     it('saves, loads and clears a token', async () => {
         await auth.saveToken('store-agent', 'srv', token)
@@ -296,20 +296,20 @@ describe('withAuth', () => {
 
     it('adds the bearer of a token without expiry', async () => {
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'live', obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'live', obtainedAt: 1, origin: 'https://mcp.example.com' })
         expect((await auth.withAuth(id, server({ headers: { 'x-extra': '1' } }))).headers).toEqual({ Authorization: 'Bearer live', 'x-extra': '1' })
     })
 
     it('lets an Authorization header set by the user win over the stored token', async () => {
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'stored', obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'stored', obtainedAt: 1, origin: 'https://mcp.example.com' })
         expect((await auth.withAuth(id, server({ headers: { Authorization: 'Bearer mine' } }))).headers.Authorization).toBe('Bearer mine')
     })
 
     it('keeps a token that expires exactly 60 s from now without refreshing it', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'edge', refreshToken: 'r', tokenEndpoint: 'https://a.x/token', expiresAt: NOW + 60_000, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'edge', refreshToken: 'r', tokenEndpoint: 'https://a.x/token', expiresAt: NOW + 60_000, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch()
         expect((await auth.withAuth(id, server())).headers.Authorization).toBe('Bearer edge')
         expect(calls).toHaveLength(0)
@@ -318,7 +318,7 @@ describe('withAuth', () => {
     it('refreshes against the stored token endpoint with a form body and the client credentials', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', clientId: 'cid', clientSecret: 'sec', expiresAt: NOW + 59_999, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', clientId: 'cid', clientSecret: 'sec', expiresAt: NOW + 59_999, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ access_token: 'new', expires_in: 3600 }))
 
         expect((await auth.withAuth(id, server())).headers.Authorization).toBe('Bearer new')
@@ -326,13 +326,13 @@ describe('withAuth', () => {
         expect(calls[0].url).toBe('https://a.x/token')
         expect((calls[0].init?.headers as Record<string, string>)['Content-Type']).toBe('application/x-www-form-urlencoded')
         expect(Object.fromEntries(new URLSearchParams(String(calls[0].init?.body)))).toEqual({ grant_type: 'refresh_token', refresh_token: 'r1', client_id: 'cid', client_secret: 'sec' })
-        expect(await auth.loadToken(id, 'linear')).toEqual({ accessToken: 'new', refreshToken: 'r1', expiresAt: NOW + 3_600_000, obtainedAt: NOW, tokenEndpoint: 'https://a.x/token', clientId: 'cid', clientSecret: 'sec' })
+        expect(await auth.loadToken(id, 'linear')).toEqual({ accessToken: 'new', refreshToken: 'r1', expiresAt: NOW + 3_600_000, obtainedAt: NOW, tokenEndpoint: 'https://a.x/token', clientId: 'cid', clientSecret: 'sec', origin: 'https://mcp.example.com' })
     })
 
     it('leaves the client fields out of the form when the token has none', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ access_token: 'new', refresh_token: 'r2' }))
         await auth.withAuth(id, server())
         expect(Object.fromEntries(new URLSearchParams(String(calls[0].init?.body)))).toEqual({ grant_type: 'refresh_token', refresh_token: 'r1' })
@@ -342,7 +342,7 @@ describe('withAuth', () => {
     it('refreshes once when two runs ask for the same expired token together', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ access_token: 'new', refresh_token: 'r2', expires_in: 3600 }))
 
         const [first, second] = await Promise.all([auth.withAuth(id, server()), auth.withAuth(id, server())])
@@ -356,7 +356,7 @@ describe('withAuth', () => {
     it('reads the refreshed token back once the refresh is over, without refreshing again', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ access_token: 'new', refresh_token: 'r2', expires_in: 3600 }))
         await auth.withAuth(id, server())
 
@@ -368,8 +368,8 @@ describe('withAuth', () => {
     it('refreshes each server of the same agent on its own', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'old-l', refreshToken: 'rl', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1 })
-        await auth.saveToken(id, 'notion', { accessToken: 'old-n', refreshToken: 'rn', tokenEndpoint: 'https://b.x/token', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'old-l', refreshToken: 'rl', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
+        await auth.saveToken(id, 'notion', { accessToken: 'old-n', refreshToken: 'rn', tokenEndpoint: 'https://b.x/token', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ access_token: 'new-l' }), json({ access_token: 'new-n' }))
 
         const [linear, notion] = await Promise.all([auth.withAuth(id, server()), auth.withAuth(id, server({ name: 'notion' }))])
@@ -381,7 +381,7 @@ describe('withAuth', () => {
     it('refreshes a device-code token by rediscovering the token endpoint and posting JSON', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', expiresAt: NOW - 1, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', expiresAt: NOW - 1, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ authorization_servers: ['https://auth.example.com/device/'] }), json({ access_token: 'new', refresh_token: 'r2' }))
 
         expect((await auth.withAuth(id, server())).headers.Authorization).toBe('Bearer new')
@@ -395,7 +395,7 @@ describe('withAuth', () => {
     it('keeps the old refresh token when the device refresh answer carries none', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'old', refreshToken: 'r1', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ authorization_servers: ['https://auth.example.com/device'] }), json({ access_token: 'new' }))
         await auth.withAuth(id, server())
         expect(await auth.loadToken(id, 'linear')).toMatchObject({ accessToken: 'new', refreshToken: 'r1' })
@@ -404,13 +404,13 @@ describe('withAuth', () => {
     it('sends the stale token when there is no refresh token to use', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'stale', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'stale', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch()
         expect((await auth.withAuth(id, server())).headers.Authorization).toBe('Bearer stale')
         expect(calls).toHaveLength(0)
 
         const device = freshAgent()
-        await auth.saveToken(device, 'linear', { accessToken: 'stale2', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(device, 'linear', { accessToken: 'stale2', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(json({ authorization_servers: ['https://auth.example.com/device'] }))
         expect((await auth.withAuth(device, server())).headers.Authorization).toBe('Bearer stale2')
         expect(calls).toHaveLength(1)
@@ -423,7 +423,7 @@ describe('withAuth', () => {
     ])('sends the stale token when %s', async (_, response) => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'stale', refreshToken: 'r', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'stale', refreshToken: 'r', tokenEndpoint: 'https://a.x/token', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(response())
         expect((await auth.withAuth(id, server())).headers.Authorization).toBe('Bearer stale')
         expect((await auth.loadToken(id, 'linear'))?.accessToken).toBe('stale')
@@ -432,7 +432,7 @@ describe('withAuth', () => {
     it('sends the stale token when rediscovery fails or the device refresh is refused', async () => {
         frozenClock()
         const id = freshAgent()
-        await auth.saveToken(id, 'linear', { accessToken: 'stale', refreshToken: 'r', expiresAt: NOW, obtainedAt: 1 })
+        await auth.saveToken(id, 'linear', { accessToken: 'stale', refreshToken: 'r', expiresAt: NOW, obtainedAt: 1, origin: 'https://mcp.example.com' })
         mockFetch(new Response('', { status: 404 }))
         expect((await auth.withAuth(id, server())).headers.Authorization).toBe('Bearer stale')
 
@@ -441,6 +441,21 @@ describe('withAuth', () => {
 
         mockFetch(json({ authorization_servers: ['https://auth.example.com/device'] }), json({ error: 'invalid_grant' }))
         expect((await auth.withAuth(id, server())).headers.Authorization).toBe('Bearer stale')
+    })
+})
+
+describe('origin of a stored token', () => {
+    it('sends the token only to the origin it was obtained for', async () => {
+        await auth.saveToken('origin-agent', 'linear', { accessToken: 'bound', obtainedAt: 1, origin: 'https://a.example' })
+        expect((await auth.withAuth('origin-agent', server({ url: 'https://b.example/mcp' }))).headers.Authorization).toBeUndefined()
+        expect((await auth.withAuth('origin-agent', server({ url: 'https://a.example/other' }))).headers.Authorization).toBe('Bearer bound')
+    })
+
+    it('drops a token stored without an origin instead of sending it', async () => {
+        await mkdir(mcpDir('legacy-token-agent'), { recursive: true })
+        await writeFile(mcpTokenPath('legacy-token-agent', 'linear'), JSON.stringify({ accessToken: 'legacy', obtainedAt: 1 }), 'utf8')
+        expect((await auth.withAuth('legacy-token-agent', server())).headers.Authorization).toBeUndefined()
+        expect(await auth.loadToken('legacy-token-agent', 'linear')).toBeNull()
     })
 })
 

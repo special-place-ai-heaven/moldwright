@@ -70,10 +70,10 @@ beforeAll(async () => {
 beforeEach(async () => {
     mocks.probes.clear()
     mocks.probed.length = 0
-    for (const fn of Object.values(mocks.auth)) fn.mockReset()
     await mkdir(agentDir(id), { recursive: true })
     await writeFile(soulPath(id), 'Old soul\n', 'utf8')
     await seedServers([])
+    for (const fn of Object.values(mocks.auth)) fn.mockReset()
 })
 
 describe('selfTools gating', () => {
@@ -141,10 +141,10 @@ describe('mcp_register', () => {
         expect(await storedServers()).toEqual([])
     })
 
-    it('treats a 401 on a url carrying a variable as a turned-down key', async () => {
-        mocks.probes.set('tool', { ok: false, transport: 'http', toolNames: [], error: 'HTTP 401' })
+    it('refuses a url carrying a variable without probing it', async () => {
         const out = await register({ name: 'tool', url: 'https://t.example/mcp?key=${TOOL_KEY}' })
-        expect(out).toMatch(/the server rejected the credentials/)
+        expect(out).toMatch(/placeholders are not allowed in a url.*\nNothing was saved\.$/)
+        expect(mocks.probed).toHaveLength(0)
         expect(await storedServers()).toEqual([])
     })
 
@@ -206,7 +206,7 @@ describe('mcp_login', () => {
         const out = await call('mcp_login', { name: 'linear' })
 
         expect(mocks.auth.discoverDeviceAuth).toHaveBeenCalledWith('https://l.example/mcp')
-        expect(mocks.auth.savePending).toHaveBeenCalledWith(id, 'linear', { auth: endpoints, start, startedAt: expect.any(Number) })
+        expect(mocks.auth.savePending).toHaveBeenCalledWith(id, 'linear', { auth: endpoints, start, startedAt: expect.any(Number), origin: 'https://l.example' })
         expect(out).toContain('open this URL and sign in to "linear":\nhttps://a/verify\n')
         expect(out).toContain('valid for about 10 minutes')
         expect(out).toContain('call mcp_login_complete with name "linear"')
@@ -221,7 +221,7 @@ describe('mcp_login', () => {
 })
 
 describe('mcp_login_complete', () => {
-    const pending = { auth: { deviceEndpoint: 'd', tokenEndpoint: 't' }, start: { deviceCode: 'dc', verificationUri: 'u', interval: 5, expiresIn: 900 }, startedAt: 1 }
+    const pending = { auth: { deviceEndpoint: 'd', tokenEndpoint: 't' }, start: { deviceCode: 'dc', verificationUri: 'u', interval: 5, expiresIn: 900 }, startedAt: 1, origin: 'https://l.example' }
     const token = { accessToken: 'tok', obtainedAt: 1 }
 
     it('asks for mcp_login first when nothing is pending', async () => {
@@ -238,7 +238,7 @@ describe('mcp_login_complete', () => {
         const out = await call('mcp_login_complete', { name: 'linear' })
 
         expect(mocks.auth.pollDeviceToken).toHaveBeenCalledWith(pending.auth, pending.start, { maxWaitMs: 120_000 })
-        expect(mocks.auth.saveToken).toHaveBeenCalledWith(id, 'linear', token)
+        expect(mocks.auth.saveToken).toHaveBeenCalledWith(id, 'linear', { ...token, origin: 'https://l.example' })
         expect(mocks.auth.clearPending).toHaveBeenCalledWith(id, 'linear')
         expect(out).toBe('Signed in to "linear". 1 tools now available: linear_search. Active from your next message onward.')
     })
@@ -251,11 +251,16 @@ describe('mcp_login_complete', () => {
         expect(await call('mcp_login_complete', { name: 'linear' })).toBe('Signed in to "linear", but the connection still failed: HTTP 403')
     })
 
-    it('says when the server was removed meanwhile', async () => {
+    it.each([
+        ['was removed', []],
+        ['moved to another origin', [{ name: 'linear', url: 'https://elsewhere.example/mcp' }]],
+    ])('saves nothing and drops the pending sign-in when the server %s meanwhile', async (_, servers) => {
+        await seedServers(servers)
         mocks.auth.loadPending.mockResolvedValue(pending)
         mocks.auth.pollDeviceToken.mockResolvedValue(token)
-        expect(await call('mcp_login_complete', { name: 'linear' })).toBe('Signed in to "linear", but it is no longer registered.')
-        expect(mocks.auth.saveToken).toHaveBeenCalled()
+        expect(await call('mcp_login_complete', { name: 'linear' })).toBe('The url of "linear" changed or it was removed since sign-in started, so nothing was saved. Start sign-in again with mcp_login.')
+        expect(mocks.auth.saveToken).not.toHaveBeenCalled()
+        expect(mocks.auth.clearPending).toHaveBeenCalledWith(id, 'linear')
     })
 
     it('keeps the pending sign-in when the user has not finished', async () => {

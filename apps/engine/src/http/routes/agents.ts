@@ -4,7 +4,8 @@ import { rm, writeFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { createAgentSchema, duplicateAgentSchema, enableMcpServerSchema, mcpTokenSchema, updateAgentKeysSchema, updateAgentMcpServersSchema } from '@moldwright/contracts'
-import { clearToken, saveToken } from '../../tools/mcp-auth.js'
+import { clearToken, credentialOrigin, saveToken } from '../../tools/mcp-auth.js'
+import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../../tools/mcp-resolve.js'
 import { MCP_STATUS_TIMEOUT_MS, probeMcpStatuses } from '../../tools/mcp-status.js'
 import { McpProbeTimeoutError, modelReadyMcpTool, isEnabledMcpServer, openMcpClient, prepareMcpServer } from '../../tools/mcp.js'
 import { COMPACTION_CHARS_PER_TOKEN } from '../../runtime/compaction/config.js'
@@ -172,6 +173,8 @@ agentRoutes.patch('/:id/mcp-servers', async c => {
     if (upsert?.some(server => server.name === BRIDGE_SERVER_NAME)) return c.json({ error: new ReservedMcpServerNameError().message }, 400)
     const invalid = upsert?.find(server => !MCP_SERVER_NAME_RE.test(server.name))
     if (invalid) return c.json({ error: new InvalidMcpServerNameError(invalid.name).message }, 400)
+    const placeheld = upsert?.find(server => urlHoldsPlaceholder(server.url))
+    if (placeheld) return c.json({ error: new McpUrlPlaceholderError(placeheld.name).message }, 400)
     const agent = await withAgentLock(id, async () => {
         const current = agentConfigSchema.parse(JSON.parse(await readFile(configPath(id), 'utf8')))
         current.mcpServers = mergeMcpServers(current.mcpServers, { upsert, remove })
@@ -296,8 +299,11 @@ agentRoutes.get('/:id/mcp-servers/:name/tools', async c => {
 agentRoutes.put('/:id/mcp/:name/token', async c => {
     const id = c.req.param('id')
     if (!agentExists(id)) return c.json({ error: 'agent not found' }, 404)
+    const name = c.req.param('name')
     const token = mcpTokenSchema.parse(await c.req.json())
-    await saveToken(id, c.req.param('name'), { ...token, obtainedAt: token.obtainedAt ?? Date.now() })
+    const origin = credentialOrigin((await readAgentConfig(id)).mcpServers.find(server => server.name === name)?.url)
+    if (!origin) return c.json({ error: `server "${name}" has no configured http(s) url to bind this sign-in to`, code: 'needs_origin_approval' }, 409)
+    await saveToken(id, name, { ...token, obtainedAt: token.obtainedAt ?? Date.now(), origin })
     return c.json({ ok: true })
 })
 

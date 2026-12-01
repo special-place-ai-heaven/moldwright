@@ -45,16 +45,16 @@ describe('prepareMcpServer', () => {
         await rm(resolve(dataDir(), 'shared.env'), { force: true })
     })
 
-    it('adds the OAuth bearer, then resolves the variables, then stamps the hub headers', async () => {
+    it('resolves the variables, then adds the OAuth bearer for the resolved url, then stamps the hub headers', async () => {
         const prepared = await prepareMcpServer('agent-1', { name: 'x', url: 'https://${HOST}/api/mcp/x', args: [], env: {}, headers: {} }, { HOST: 'hub.example' })
-        expect(steps).toEqual(['auth:agent-1:https://${HOST}/api/mcp/x', 'secrets:Bearer oauth:HOST,RERUN_WORKSPACE', 'hub:https://hub.example/api/mcp/x:agent-1'])
+        expect(steps).toEqual(['secrets:undefined:HOST,RERUN_WORKSPACE', 'auth:agent-1:https://hub.example/api/mcp/x', 'hub:https://hub.example/api/mcp/x:agent-1'])
         expect(prepared).toMatchObject({ url: 'https://hub.example/api/mcp/x', headers: { Authorization: 'Bearer oauth', 'x-rerun-agent': 'agent-1' } })
     })
 
     it('stamps the hub headers with the coworker a delegate acts for, keeping its own auth and workspace', async () => {
         steps.length = 0
         await prepareMcpServer('delegate-1', { name: 'gmail', url: 'https://hub.example/api/mcp/composio/gmail', args: [], env: {}, headers: {} }, {}, 'boss')
-        expect(steps[0]).toBe('auth:delegate-1:https://hub.example/api/mcp/composio/gmail')
+        expect(steps[1]).toBe('auth:delegate-1:https://hub.example/api/mcp/composio/gmail')
         expect(steps.at(-1)).toBe('hub:https://hub.example/api/mcp/composio/gmail:boss')
         expect(resolvedWith.at(-1)?.RERUN_WORKSPACE).toBe(workspaceDir('delegate-1'))
     })
