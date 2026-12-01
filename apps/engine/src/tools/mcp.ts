@@ -176,6 +176,17 @@ export async function prepareMcpServer(agent: SecretBearingAgent, server: McpSer
     return mcpLaunchCheck(launchSecretValues(agent), { ...prepared, env: outsideAgentDir(allowed, agentDir(agentId)) })
 }
 
+export async function mcpWriteRefusal(agent: SecretBearingAgent, server: McpServer): Promise<McpLaunchRefusedError | null> {
+    const inputs = await mcpInputs(agent.id, server, agent.env)
+    try {
+        mcpLaunchCheck(launchSecretValues(agent), resolveServerSecrets({ ...inputs.server, env: {} }, inputs.resolvable))
+        return null
+    } catch (e) {
+        if (e instanceof McpLaunchRefusedError) return e
+        throw e
+    }
+}
+
 export class McpProbeTimeoutError extends Error {
     constructor(timeoutMs: number) {
         super(`no answer within ${Math.round(timeoutMs / 1000)}s`)

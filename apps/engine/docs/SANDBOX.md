@@ -268,6 +268,7 @@ name itself is the field.
   not start.
 - The tool-list route answers 409.
 - A run leaves the server out with a warning that carries the same name and field.
+- The config writers (`mcp_register`, `PATCH /agents/:id/mcp-servers` for its upserts, the Enable route, `rerun mcp set-all` per coworker) run the same check on the entry being written through `mcpWriteRefusal` (`src/tools/mcp.ts`) and do not write it; rows already stored stay and are refused at launch.
 
 The returned server is frozen, along with its `args`, `env`, `headers` and `tools`. A spread copy keeps
 the brand type, so `nativeMcpEntry` and `codexNativeMcpEntry`, the two functions that turn a server into

@@ -7,7 +7,8 @@ import { agentConfigSchema, mcpServerSchema, verbositySchema, BRIDGE_SERVER_NAME
 import { reloadAgent } from '../../agents/registry.js'
 import { withAgentLock } from '../../agents/lock.js'
 import { writeAgentConfig, mergeMcpServers, ReservedMcpServerNameError, InvalidMcpServerNameError } from '../../agents/config-write.js'
-import { mcpToolNameFor, probeMcp, resolveTransport } from '../mcp.js'
+import { mcpToolNameFor, mcpWriteRefusal, probeMcp, resolveTransport } from '../mcp.js'
+import { MCP_STATUS_TIMEOUT_MS } from '../mcp-status.js'
 import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../mcp-resolve.js'
 import { agentMcpSpawn } from '../mcp-pool.js'
 import { describeConnectorState } from '../mcp-index.js'
@@ -112,7 +113,9 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                 if (server.name === BRIDGE_SERVER_NAME) return `${new ReservedMcpServerNameError().message}\nNothing was saved.`
                 if (!MCP_SERVER_NAME_RE.test(server.name)) return `${new InvalidMcpServerNameError(server.name).message}\nNothing was saved.`
                 if (urlHoldsPlaceholder(server.url)) return `${new McpUrlPlaceholderError(server.name).message}\nNothing was saved.`
-                const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open) })
+                const launchRefusal = await mcpWriteRefusal(ctx.agent, server)
+                if (launchRefusal) return `${launchRefusal.message}\nNothing was saved.`
+                const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open), timeoutMs: MCP_STATUS_TIMEOUT_MS })
                 if (probe.error?.startsWith(`${SANDBOX_UNAVAILABLE}:`)) return `${probe.error}\nNothing was saved.`
                 const needsLogin = !probe.ok && isAuthError(probe.error)
                 if (needsLogin && serverCarriesCredential(server)) {

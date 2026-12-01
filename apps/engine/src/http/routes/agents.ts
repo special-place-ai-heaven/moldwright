@@ -7,7 +7,7 @@ import { createAgentSchema, duplicateAgentSchema, enableMcpServerSchema, mcpToke
 import { clearToken, credentialOrigin, saveToken } from '../../tools/mcp-auth.js'
 import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../../tools/mcp-resolve.js'
 import { MCP_STATUS_TIMEOUT_MS, probeMcpStatuses } from '../../tools/mcp-status.js'
-import { McpProbeTimeoutError, modelReadyMcpTool, isEnabledMcpServer, openMcpClient, prepareMcpServer } from '../../tools/mcp.js'
+import { McpProbeTimeoutError, modelReadyMcpTool, isEnabledMcpServer, mcpWriteRefusal, openMcpClient, prepareMcpServer } from '../../tools/mcp.js'
 import { COMPACTION_CHARS_PER_TOKEN } from '../../runtime/compaction/config.js'
 import { buildSystemPrompt, systemPromptText } from '../../agents/systemPrompt.js'
 import { McpVersionUnresolvedError, mcpLaunchLine, pinStdioLaunch } from '../../tools/mcp-pin.js'
@@ -176,12 +176,17 @@ agentRoutes.patch('/:id/mcp-servers', async c => {
     if (invalid) return c.json({ error: new InvalidMcpServerNameError(invalid.name).message }, 400)
     const placeheld = upsert?.find(server => urlHoldsPlaceholder(server.url))
     if (placeheld) return c.json({ error: new McpUrlPlaceholderError(placeheld.name).message }, 400)
+    const owner = await loadAgentFromDisk(id)
+    const checked = await Promise.all((upsert ?? []).map(async server => ({ server, refusal: await mcpWriteRefusal(owner, server) })))
+    const refusals = checked.flatMap(({ refusal }) => (refusal ? [refusal] : []))
+    const accepted = checked.flatMap(({ server, refusal }) => (refusal ? [] : [server]))
     const agent = await withAgentLock(id, async () => {
         const current = agentConfigSchema.parse(JSON.parse(await readFile(configPath(id), 'utf8')))
-        current.mcpServers = mergeMcpServers(current.mcpServers, { upsert, remove })
+        current.mcpServers = mergeMcpServers(current.mcpServers, { upsert: accepted, remove })
         await writeAgentConfig(id, current)
         return reloadAgent(id)
     })
+    if (refusals.length) return c.json({ error: refusals.map(refusal => refusal.message).join('; '), code: refusals[0]!.code }, 400)
     return c.json(publicView(id, agent.config, agent.soul, agent.install, agent.resolved))
 })
 
@@ -203,6 +208,8 @@ agentRoutes.post('/:id/mcp-servers/:name/enable', async c => {
         if (e instanceof McpVersionUnresolvedError) return c.json({ error: e.message, code: e.code, name, spec: e.spec }, 502)
         throw e
     }
+    const refusal = await mcpWriteRefusal(await loadAgentFromDisk(id), { ...server, ...(pin.pinned ? { command: pin.command, args: pin.args } : {}) })
+    if (refusal) return c.json({ error: refusal.message, code: refusal.code }, 400)
     const command = mcpLaunchLine(server)
     if (!pin.pinned && !acceptUnpinned) return c.json({ error: `${name} runs a command that cannot be pinned to a release; confirm to enable it as written`, code: 'mcp_enable_needs_ack', name, command }, 409)
     const agent = await withAgentLock(id, async () => {
