@@ -64,7 +64,7 @@ describe('engine client, box unreachable', () => {
             throw new TypeError('fetch failed')
         })
         expect(await supportsDefaultModels(capsConn)).toBeNull()
-        expect(await supportsOpencode(capsConn)).toBe(false)
+        expect(await supportsOpencode(capsConn)).toBeNull()
 
         stubFetch(async () => health([ENGINE_CAPABILITY_DEFAULT_MODELS, ENGINE_CAPABILITY_OPENCODE]))
         expect(await supportsOpencode(capsConn)).toBe(true)

@@ -184,6 +184,11 @@ describe('OpenCode', () => {
         opencodeEnabled = true
         engine.supportsOpencode.mockResolvedValue(false)
         expect((await (await create()).json()).error).toContain('next update of this machine')
+        engine.supportsOpencode.mockResolvedValue(null)
+        const unreachable = (await (await create()).json()).error
+        expect(unreachable).toContain('Could not reach the machine')
+        expect(unreachable).not.toContain('next update')
+        expect(engine.createConnection).not.toHaveBeenCalled()
         engine.supportsOpencode.mockResolvedValue(true)
         expect(await (await create()).json()).toEqual({ connectionId: 'cnx-new' })
         expect(engine.createConnection).toHaveBeenLastCalledWith(conn, expect.objectContaining({ provider: 'opencode', keys: { OPENCODE_API_KEY: 'oc_sk_key' } }))
@@ -229,6 +234,10 @@ describe('custom endpoints', () => {
         expect((await create({})).status).toBe(400)
         engine.supportsCustomProvider.mockResolvedValue(false)
         expect((await (await create({ baseUrl: 'https://llm.acme.com/v1' })).json()).error).toContain('next update of this machine')
+        engine.supportsCustomProvider.mockResolvedValue(null)
+        const unreachable = (await (await create({ baseUrl: 'https://llm.acme.com/v1' })).json()).error
+        expect(unreachable).toContain('Could not reach the machine')
+        expect(unreachable).not.toContain('next update')
         expect(engine.createConnection).not.toHaveBeenCalled()
     })
 

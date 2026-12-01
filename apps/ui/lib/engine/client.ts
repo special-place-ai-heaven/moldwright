@@ -636,12 +636,12 @@ export async function supportsDesktop(conn: EngineConnection): Promise<boolean> 
     return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_DESKTOP) ?? false
 }
 
-export async function supportsOpencode(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_OPENCODE) ?? false
+export async function supportsOpencode(conn: EngineConnection): Promise<boolean | null> {
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_OPENCODE) ?? null
 }
 
-export async function supportsCustomProvider(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_CUSTOM) ?? false
+export async function supportsCustomProvider(conn: EngineConnection): Promise<boolean | null> {
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_CUSTOM) ?? null
 }
 
 export async function supportsDefaultModels(conn: EngineConnection, options: { fresh?: boolean } = {}): Promise<boolean | null> {

@@ -114,7 +114,7 @@ async function assertPublicBaseUrl(baseUrl: string | undefined): Promise<void> {
 }
 
 export async function isOpencodeOffered(conn: EngineConnection | null | undefined): Promise<boolean> {
-    return OPENCODE_ENABLED && !!conn && (await supportsOpencode(conn))
+    return OPENCODE_ENABLED && !!conn && (await supportsOpencode(conn)) === true
 }
 
 export async function isOpencodeOfferedTo(workspaceId: number): Promise<boolean> {
@@ -123,7 +123,7 @@ export async function isOpencodeOfferedTo(workspaceId: number): Promise<boolean>
 }
 
 export async function isCustomOffered(conn: EngineConnection | null | undefined): Promise<boolean> {
-    return !!conn && (await supportsCustomProvider(conn))
+    return !!conn && (await supportsCustomProvider(conn)) === true
 }
 
 export async function isCustomOfferedTo(workspaceId: number): Promise<boolean> {
@@ -131,17 +131,20 @@ export async function isCustomOfferedTo(workspaceId: number): Promise<boolean> {
 }
 
 
+function assertCapability(supported: boolean | null, needsUpdate: ErrorCode): void {
+    if (supported === null) throw new ConnectionInputError('workspaceMachineUnreachable')
+    if (!supported) throw new ConnectionInputError(needsUpdate)
+}
+
 async function assertProviderOffered(provider: CreateBoxConnectionInput['provider'], conn: EngineConnection): Promise<void> {
-    if (provider === 'custom' && !(await supportsCustomProvider(conn))) throw new ConnectionInputError('customNeedsUpdate')
+    if (provider === 'custom') assertCapability(await supportsCustomProvider(conn), 'customNeedsUpdate')
     if (provider !== 'opencode') return
     if (!OPENCODE_ENABLED) throw new ConnectionInputError('opencodeNotAvailable')
-    if (!(await supportsOpencode(conn))) throw new ConnectionInputError('opencodeNeedsUpdate')
+    assertCapability(await supportsOpencode(conn), 'opencodeNeedsUpdate')
 }
 
 async function assertDefaultModelsOffered(conn: EngineConnection): Promise<void> {
-    const supported = await supportsDefaultModels(conn, { fresh: true })
-    if (supported === null) throw new ConnectionInputError('workspaceMachineUnreachable')
-    if (!supported) throw new ConnectionInputError('defaultModelsNeedsUpdate')
+    assertCapability(await supportsDefaultModels(conn, { fresh: true }), 'defaultModelsNeedsUpdate')
 }
 
 export async function createAiConnection(workspaceId: number, params: CreateBoxConnectionInput): Promise<BoxConnection> {
@@ -158,7 +161,7 @@ export async function createAiConnection(workspaceId: number, params: CreateBoxC
 export async function probeCustomEndpoint(workspaceId: number, input: CustomProbeInput): Promise<CustomProbeResult> {
     await assertPublicBaseUrl(input.baseUrl)
     const conn = await connectionForCreate(workspaceId)
-    if (!(await supportsCustomProvider(conn))) throw new ConnectionInputError('customNeedsUpdate')
+    assertCapability(await supportsCustomProvider(conn), 'customNeedsUpdate')
     return engineProbeCustomEndpoint(conn, input)
 }
 
