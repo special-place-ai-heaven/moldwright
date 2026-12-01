@@ -209,22 +209,22 @@ function codexBridgedTools(tools: ToolSet): LocalTool[] {
     )
 }
 
-export function codexMcpConfig(tools?: ToolSet, mcpServers: RunMcpServer[] = []): Record<string, CodexMcpServerConfig> {
+export function codexMcpConfig(tools?: ToolSet, mcpServers: RunMcpServer[] = [], signal?: AbortSignal): Record<string, CodexMcpServerConfig> {
     const servers: Record<string, CodexMcpServerConfig> = {}
     const bridged = tools ? codexBridgedTools(tools) : []
     if (bridged.length) servers[BRIDGE_SERVER_NAME] = createSdkMcpServer({ name: BRIDGE_SERVER_NAME, tools: bridged })
     for (const server of mcpServers) {
         if (!server.relay || server.name === BRIDGE_SERVER_NAME) continue
-        servers[server.name] = codexRelayMcpServer(server.relay, BRIDGE_TOOL_TIMEOUT_SEC * 1000)
+        servers[server.name] = codexRelayMcpServer(server.relay, BRIDGE_TOOL_TIMEOUT_SEC * 1000, signal)
     }
     return servers
 }
 
 export type GoalOption = { goal: RunGoal; record: (v: GoalVerdict) => Promise<void>; hook?: ReturnType<typeof goalStopHook> }
 
-export type CliModelOptions = { system?: string; claudeTools?: readonly string[]; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint }
+export type CliModelOptions = { system?: string; claudeTools?: readonly string[]; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint; abortSignal?: AbortSignal }
 
-export type ResolveModelOptions = { system?: string; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint; onCompact?: CompactListener; handover?: HandoverTarget }
+export type ResolveModelOptions = { system?: string; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint; onCompact?: CompactListener; handover?: HandoverTarget; abortSignal?: AbortSignal }
 
 function oneShotSessionId(agent: LoadedAgent, options?: { sessionId?: string }): string {
     return options?.sessionId ?? `${agent.id}:one-shot`
@@ -341,7 +341,7 @@ function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet,
             ...CODEX_HARNESS_OVERRIDES,
             ...(agent.config.tools.web ? { web_search: 'live' } : {}),
         },
-        mcpServers: codexMcpConfig(tools, mcpServers),
+        mcpServers: codexMcpConfig(tools, mcpServers, options.abortSignal),
     }
     return sandboxedCodexAppServer(agent, model, settings, codexSpawnEnv(agent, options.labels), options.lineage)
 }
@@ -402,14 +402,19 @@ export type ResolvedModel = { model: ReturnType<typeof wrapLanguageModel>; close
 
 const noClose = async (): Promise<void> => {}
 
-export function resolveModel(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: RunMcpServer[], { system, screenshots, sessionId, labels, lineage, goal, compactAt, onCompact, handover }: ResolveModelOptions = {}): ResolvedModel {
+export function resolveModel(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: RunMcpServer[], { system, screenshots, sessionId, labels, lineage, goal, compactAt, onCompact, handover, abortSignal }: ResolveModelOptions = {}): ResolvedModel {
     const { provider, model } = override?.model ? pairFor(agent, override) : agent.resolved
     const replies = createQuickRepliesCapture()
     const cardTags = createCardTagGuard(agent.id, provider)
     const guard = createFakeToolCallGuard(agent.id)
     if (provider === 'codex') {
-        const codex = codexAppServerModel(agent, model, tools, mcpServers, { system, labels, lineage })
-        return { model: wrapLanguageModel({ model: codex.model, middleware: [codexConfirmGate(agent), codexMcpCompatibilityMiddleware, createCodexImageMiddleware(agent.id), replies.middleware, cardTags, guard] }), close: () => codex.close(), quickReplies: replies.read }
+        const closed = new AbortController()
+        const codex = codexAppServerModel(agent, model, tools, mcpServers, { system, labels, lineage, abortSignal: abortSignal ? AbortSignal.any([abortSignal, closed.signal]) : closed.signal })
+        const close = async (): Promise<void> => {
+            closed.abort()
+            await codex.close()
+        }
+        return { model: wrapLanguageModel({ model: codex.model, middleware: [codexConfirmGate(agent), codexMcpCompatibilityMiddleware, createCodexImageMiddleware(agent.id), replies.middleware, cardTags, guard] }), close, quickReplies: replies.read }
     }
     if (provider === 'claude') {
         const capture = claudeContextCapture(agent.resolved.connection ?? undefined, onCompact, handover)

@@ -28,7 +28,7 @@ function failureText(content: unknown): string {
     return text || JSON.stringify(content)
 }
 
-export function codexRelayMcpServer(relay: PooledMcp, toolTimeoutMs: number): CodexSdkMcpServer {
+export function codexRelayMcpServer(relay: PooledMcp, toolTimeoutMs: number, signal?: AbortSignal): CodexSdkMcpServer {
     const tools = relay.tools.map(tool => modelReadyMcpTool(relay.name, tool))
     return createSdkMcpServer({
         name: relay.name,
@@ -37,7 +37,7 @@ export function codexRelayMcpServer(relay: PooledMcp, toolTimeoutMs: number): Co
             description: tool.description ?? tool.name,
             inputSchema: tool.inputSchema,
             execute: async params => {
-                const result = await relay.call(tool.name, (params ?? {}) as Record<string, unknown>, { timeout: toolTimeoutMs })
+                const result = await relay.call(tool.name, (params ?? {}) as Record<string, unknown>, { signal, timeout: toolTimeoutMs })
                 if (result.isError) throw new Error(failureText(result.content))
                 return result.content
             },
