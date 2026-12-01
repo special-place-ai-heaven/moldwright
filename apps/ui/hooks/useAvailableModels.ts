@@ -15,7 +15,7 @@ export type { ConnectionGroup } from '@/lib/engine/model-groups'
 
 export function useAvailableModels(agentId: string) {
     const { context, loaded } = useAgentContext(agentId)
-    const { connections, boxDefault, loading: connectionsLoading, refresh: refreshConnections } = useWorkspaceConnections()
+    const { connections, boxDefault, loading: connectionsLoading, failed: connectionsFailed, refresh: refreshConnections } = useWorkspaceConnections()
     const { workspace } = useSession()
     const tConnections = useTranslations('connections')
     const premiumAllowed = !workspace || isPremiumModelEntitled(workspace)
@@ -69,6 +69,7 @@ export function useAvailableModels(agentId: string) {
         setDefault,
         followBoxDefault,
         refreshConnections,
+        connectionsFailed,
         loading,
     }
 }

@@ -283,7 +283,8 @@
         "hiddenEmpty": "Drag a model here to keep coworkers off it.",
         "search": "Search models",
         "matches": "{count, plural, one {# match} other {# matches}}",
-        "noMatch": "No model matches “{query}”."
+        "noMatch": "No model matches “{query}”.",
+        "noneListed": "This source has not listed any models yet. They show here once it answers."
     },
     "opencode": {
         "goTitle": "Included in OpenCode Go",
@@ -342,7 +343,9 @@
             "change": "Change"
         },
         "addSubscription": "Add subscription",
-        "addApiKey": "Add API key"
+        "addApiKey": "Add API key",
+        "loadFailed": "The machine of this workspace is not answering, so its AI providers did not load.",
+        "retry": "Try again"
     },
     "chatgpt": {
         "allowStep": "Allow sign-in by code in ChatGPT",

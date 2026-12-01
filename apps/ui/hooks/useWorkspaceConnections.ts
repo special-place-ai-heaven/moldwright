@@ -8,9 +8,9 @@ import type { AiConnectionSurface } from '@moldwright/analytics'
 import { track } from '@moldwright/analytics/client'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
-type ConnectionsState = { connections: BoxConnection[]; boxDefault: BoxDefault | null; opencodeOffered: boolean; customOffered: boolean; loaded: boolean }
+type ConnectionsState = { connections: BoxConnection[]; boxDefault: BoxDefault | null; opencodeOffered: boolean; customOffered: boolean; loaded: boolean; failed: boolean }
 
-const EMPTY: ConnectionsState = { connections: [], boxDefault: null, opencodeOffered: false, customOffered: false, loaded: false }
+const EMPTY: ConnectionsState = { connections: [], boxDefault: null, opencodeOffered: false, customOffered: false, loaded: false, failed: false }
 
 let snapshot: ConnectionsState = EMPTY
 const listeners = new Set<() => void>()
@@ -31,8 +31,8 @@ function subscribe(listener: () => void) {
 function fetchList(): Promise<void> {
     if (inflight) return inflight
     inflight = listAiConnectionsAction()
-        .then(list => setState({ connections: list.connections, boxDefault: list.default, opencodeOffered: list.opencodeOffered, customOffered: list.customOffered, loaded: true }))
-        .catch(() => {})
+        .then(list => setState(list ? { connections: list.connections, boxDefault: list.default, opencodeOffered: list.opencodeOffered, customOffered: list.customOffered, loaded: true, failed: false } : { failed: true }))
+        .catch(() => setState({ failed: true }))
         .finally(() => {
             inflight = null
         })
@@ -46,7 +46,7 @@ export function refreshWorkspaceConnections(): Promise<void> {
     refreshing = (async () => {
         if (inflight) await inflight
         const list = await refreshAiConnectionsAction()
-        if (list) setState({ connections: list.connections, boxDefault: list.default, opencodeOffered: list.opencodeOffered, customOffered: list.customOffered, loaded: true })
+        if (list) setState({ connections: list.connections, boxDefault: list.default, opencodeOffered: list.opencodeOffered, customOffered: list.customOffered, loaded: true, failed: false })
     })().finally(() => {
         refreshing = null
     })
@@ -138,5 +138,5 @@ export function useWorkspaceConnections({ revalidate = false }: { revalidate?: b
         return result
     }, [])
 
-    return { connections: state.connections, boxDefault: state.boxDefault, opencodeOffered: state.opencodeOffered, customOffered: state.customOffered, loading: !state.loaded, refresh, create, update, updateKeys, remove, setDefault }
+    return { connections: state.connections, boxDefault: state.boxDefault, opencodeOffered: state.opencodeOffered, customOffered: state.customOffered, loading: !state.loaded && !state.failed, failed: state.failed, refresh, create, update, updateKeys, remove, setDefault }
 }

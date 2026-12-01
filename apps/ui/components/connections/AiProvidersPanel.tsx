@@ -70,7 +70,7 @@ export function AiProvidersPanel({
 }) {
     const t = useTranslations('connections')
     const errorText = useErrorText()
-    const { connections, boxDefault, opencodeOffered, customOffered, loading, create, update, updateKeys, remove, setDefault } = useWorkspaceConnections({ revalidate: true })
+    const { connections, boxDefault, opencodeOffered, customOffered, loading, failed, refresh, create, update, updateKeys, remove, setDefault } = useWorkspaceConnections({ revalidate: true })
     const credit = useMoldwrightCredit()
     const factory = useFactoryProviders()
     const needsPlan = useNeedsPlanToConnect()
@@ -133,6 +133,17 @@ export function AiProvidersPanel({
                 />
             ) : loading ? (
                 <ConnectionsSkeleton />
+            ) : failed && connections.length === 0 ? (
+                <div className="p-4">
+                    <EmptyPitch
+                        text={t('panel.loadFailed')}
+                        actions={
+                            <Button variant="outline" onClick={() => void refresh()}>
+                                {t('panel.retry')}
+                            </Button>
+                        }
+                    />
+                </div>
             ) : (
                 <PanelScroller className="space-y-6 p-4">
                     {factory && <FactoryProvidersNote factory={factory} />}

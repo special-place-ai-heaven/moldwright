@@ -42,7 +42,7 @@ export function ModelSelector({ agentId, onReadyChange, onOwnConnectionChange, o
     const creditDetail = useMoldwrightCreditDetail()
     const windowsSummary = usePlanWindowsSummary()
     const [open, setOpen] = useState(false)
-    const { availableGroups, connectionOf, pinnedModel, pinnedConnectionId, resolvedModel, resolvedConnectionId, followsBoxDefault, supportsBoxDefault, boxDefaultPick, setDefault, followBoxDefault, refreshConnections, loading } =
+    const { availableGroups, connectionOf, pinnedModel, pinnedConnectionId, resolvedModel, resolvedConnectionId, followsBoxDefault, supportsBoxDefault, boxDefaultPick, setDefault, followBoxDefault, refreshConnections, connectionsFailed, loading } =
         useAvailableModels(agentId)
     const { selection, select } = useAgentModel(agentId)
     const canManageCoworker = useCanManageAgent(agentId)
@@ -158,6 +158,18 @@ export function ModelSelector({ agentId, onReadyChange, onOwnConnectionChange, o
                 {t('loading')}
                 <ChevronDownIcon className="size-3" />
             </div>
+        )
+    }
+
+    if (!hasAvailable && connectionsFailed) {
+        return (
+            <button
+                type="button"
+                onClick={() => void refreshConnections()}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive"
+            >
+                {t('loadFailed')}
+            </button>
         )
     }
 

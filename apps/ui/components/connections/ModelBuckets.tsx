@@ -135,6 +135,14 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
     const shownHidden = hidden.filter(m => matchesWords(m, words))
     const noMatch = t('noMatch', { query: query.trim() })
 
+    if (offered.length === 0 && connection.id !== RERUN_CONNECTION_ID) {
+        return (
+            <DetailBlock title={t('title')}>
+                <p className="text-[11px] text-muted-foreground">{t('noneListed')}</p>
+            </DetailBlock>
+        )
+    }
+
     if (connection.id === RERUN_CONNECTION_ID || offered.length <= 1) {
         if (available.length === 0 || (available.length === 1 && connection.provider !== 'custom')) return null
         return (

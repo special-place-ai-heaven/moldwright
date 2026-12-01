@@ -49,11 +49,11 @@ async function readAiConnections(): Promise<AiConnectionsList> {
     return { ...list, opencodeOffered, customOffered }
 }
 
-export async function listAiConnectionsAction(): Promise<AiConnectionsList> {
+export async function listAiConnectionsAction(): Promise<AiConnectionsList | null> {
     try {
         return await readAiConnections()
     } catch {
-        return { connections: [], default: null, opencodeOffered: false, customOffered: false }
+        return null
     }
 }
 

@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { PanelScroller } from '@/components/ui/panel-list'
 import { connectMethod, providerGuide, providerPitch, suggestName, type AddableProvider, type GuidedProvider } from '@/lib/engine/ai-sources'
 import type { BoxConnection, CreateBoxConnectionInput } from '@/lib/engine/types'
-import { CONNECTION_TOKEN_KEY, DEFAULT_CONNECTION_MODELS } from '@moldwright/contracts'
+import { CONNECTION_TOKEN_KEY } from '@moldwright/contracts'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 
@@ -48,7 +48,7 @@ export function AddProviderPage({ provider, onBack, onCreate, onOpen, onRename, 
         if (!trimmed) return { success: false, error: t('errors.nameRequired') }
         setBusy(true)
         try {
-            const result = await onCreate({ name: trimmed, provider, models: DEFAULT_CONNECTION_MODELS[provider], extraModels: [], keys })
+            const result = await onCreate({ name: trimmed, provider, models: [], extraModels: [], keys })
             setNeedsPlan(!result.success && result.reason === 'no_plan')
             setError(result.success ? null : errorText(result, t('errors.createFailed')))
             if (result.success && isPlan) setCreated(result.connection)

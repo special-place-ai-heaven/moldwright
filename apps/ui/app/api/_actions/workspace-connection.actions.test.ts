@@ -4,6 +4,7 @@ import { NoPlanError } from '@/app/api/_services/capacity.service'
 import { ensureWorkspaceEngine, findWorkspaceEngine, getWorkspaceConnection } from '@/app/api/_services/workspace-engine.service'
 import * as engine from '@/lib/engine/client'
 import { providerKeyProblem } from '@/lib/engine/verify-provider-key'
+import { DEFAULT_CONNECTION_MODELS } from '@moldwright/contracts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAiConnectionAction, updateAiConnectionKeysAction } from './workspace-connection.actions'
 
@@ -54,7 +55,7 @@ describe('createAiConnectionAction', () => {
         vi.mocked(findWorkspaceEngine).mockResolvedValue({ instanceId: 'i', conn, managed: true })
         await expect(createAiConnectionAction(params)).resolves.toEqual({ success: true, connection: created })
         expect(ensureWorkspaceEngine).not.toHaveBeenCalled()
-        expect(engine.createConnection).toHaveBeenCalledWith(conn, params)
+        expect(engine.createConnection).toHaveBeenCalledWith(conn, { ...params, models: DEFAULT_CONNECTION_MODELS.anthropic })
     })
 
     it('claims the machine of a workspace on a plan that never needed one yet', async () => {
@@ -63,7 +64,7 @@ describe('createAiConnectionAction', () => {
         vi.mocked(getWorkspaceConnection).mockResolvedValue(conn)
         await expect(createAiConnectionAction(params)).resolves.toMatchObject({ success: true })
         expect(ensureWorkspaceEngine).toHaveBeenCalledWith(7)
-        expect(engine.createConnection).toHaveBeenCalledWith(conn, params)
+        expect(engine.createConnection).toHaveBeenCalledWith(conn, { ...params, models: DEFAULT_CONNECTION_MODELS.anthropic })
     })
 
     it('offers the trial to a workspace with no plan, instead of a machine error', async () => {

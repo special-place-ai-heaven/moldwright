@@ -144,7 +144,7 @@ export async function createAiConnection(workspaceId: number, params: CreateBoxC
     await assertProviderOffered(params.provider, conn)
     const keyProblem = await providerKeyProblem(params.provider, params.keys, params.baseUrl)
     if (keyProblem) throw new ConnectionInputError(keyProblem.code, keyProblem.params)
-    return engineCreateConnection(conn, params)
+    return engineCreateConnection(conn, { ...params, models: params.models.length ? params.models : DEFAULT_CONNECTION_MODELS[params.provider] })
 }
 
 export async function probeCustomEndpoint(workspaceId: number, input: CustomProbeInput): Promise<CustomProbeResult> {
@@ -201,7 +201,7 @@ export async function codexKeysWhenApproved(deviceAuthId: string, userCode: stri
 
 export async function addAiConnection(workspaceId: number, provider: AddableProvider, keys: Record<string, string>, options: { name?: string; baseUrl?: string; models?: string[] } = {}): Promise<string> {
     const name = options.name ?? suggestName(provider, await takenNames(workspaceId))
-    const created = await createAiConnection(workspaceId, { name, provider, models: options.models ?? DEFAULT_CONNECTION_MODELS[provider], extraModels: [], baseUrl: options.baseUrl, keys })
+    const created = await createAiConnection(workspaceId, { name, provider, models: options.models ?? [], extraModels: [], baseUrl: options.baseUrl, keys })
     return created.id
 }
 
