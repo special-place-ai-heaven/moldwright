@@ -198,6 +198,24 @@ describe('startEgressProxy', () => {
         expect(statusOf(await exchange(connectRequest('twin.test:443')))).toBe('403')
     })
 
+    it('refuses every upstream while the hub address is unknown, and blocks only the hub once a later lookup answers', async () => {
+        let hubLookupFails = true
+        const decisions: { host: string; allowed: boolean }[] = []
+        const flakyHub = (host: string) => (hubLookupFails && host === 'hub.test' ? Promise.reject(new Error('EAI_AGAIN hub.test')) : lookup(host))
+        await proxy({ hubBaseUrl: 'https://hub.test', lookup: flakyHub, connectTimeoutMs: SHORT_CONNECT_TIMEOUT_MS, onDecision: ({ host, allowed }) => decisions.push({ host, allowed }) })
+
+        expect(statusOf(await exchange(connectRequest('blackhole.test:443')))).toBe('403')
+        hubLookupFails = false
+        await exchange(connectRequest('blackhole.test:443'))
+        expect(statusOf(await exchange(connectRequest('twin.test:443')))).toBe('403')
+
+        expect(decisions).toEqual([
+            { host: 'blackhole.test', allowed: false },
+            { host: 'blackhole.test', allowed: true },
+            { host: 'twin.test', allowed: false },
+        ])
+    })
+
     it('refuses a plain request to a private address without a pin', async () => {
         await proxy()
 
