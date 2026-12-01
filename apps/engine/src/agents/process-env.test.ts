@@ -8,7 +8,7 @@ const { afterEach, describe, expect, it } = await import('vitest')
 const { rm } = await import('node:fs/promises')
 const { agentConfigSchema } = await import('@moldwright/contracts')
 const { agentProcessEnv } = await import('./process-env.js')
-const { agentDataDbPath, dataDir, sharedDbPath, workspaceDir } = await import('../config/paths.js')
+const { agentDataDbPath, dataDir, workspaceDir } = await import('../config/paths.js')
 const { writeSharedEnv } = await import('./shared-env.js')
 const { childProcessEnv } = await import('../lib/child-env.js')
 const { execFileSync } = await import('node:child_process')
@@ -23,17 +23,18 @@ describe('agentProcessEnv', () => {
         await rm(resolve(dataDir(), 'shared.env'), { force: true })
     })
 
-    it('names the workspace and the private database, and creates them', () => {
+    it('names the workspace and creates it, but never the private database, which stays engine-private', () => {
         const { cwd, env } = agentProcessEnv(agent({ sharedDb: false }))
         expect(cwd).toBe(workspaceDir('env-agent'))
         expect(env.RERUN_WORKSPACE).toBe(cwd)
-        expect(env.RERUN_AGENT_DB).toBe(agentDataDbPath('env-agent'))
+        expect(env.RERUN_AGENT_DB).toBeUndefined()
+        expect(Object.values(env)).not.toContain(agentDataDbPath('env-agent'))
         expect(existsSync(cwd)).toBe(true)
     })
 
-    it('names the shared database only when the agent can reach it', () => {
+    it('never names the shared database, which a sandboxed process reaches only through the engine', () => {
         expect(agentProcessEnv(agent({ sharedDb: false })).env.RERUN_SHARED_DB).toBeUndefined()
-        expect(agentProcessEnv(agent({ sharedDb: true })).env.RERUN_SHARED_DB).toBe(sharedDbPath())
+        expect(agentProcessEnv(agent({ sharedDb: true })).env.RERUN_SHARED_DB).toBeUndefined()
     })
 
     it('carries the agent .env underneath the Rerun paths, which it cannot override', () => {
@@ -52,10 +53,9 @@ describe('agentProcessEnv', () => {
         expect(env.A).toBe('label')
     })
 
-    it('does not let a label move the workspace or the private database', () => {
-        const { env } = agentProcessEnv(agent({ sharedDb: false }), { RERUN_WORKSPACE: '/x', RERUN_AGENT_DB: '/y' })
+    it('does not let a label move the workspace', () => {
+        const { env } = agentProcessEnv(agent({ sharedDb: false }), { RERUN_WORKSPACE: '/x' })
         expect(env.RERUN_WORKSPACE).toBe(workspaceDir('env-agent'))
-        expect(env.RERUN_AGENT_DB).toBe(agentDataDbPath('env-agent'))
     })
 
     it('gives the old result when labels are omitted', () => {

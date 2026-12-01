@@ -15,7 +15,7 @@ import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
 import { isEverosServer } from '../tools/mcp-everos.js'
 import { startBridgeRelay, startEgressProxy, type EgressDecision } from './egress-proxy.js'
 import { isCanonical, presentToolPaths } from './probe.js'
-import { EGRESS_PORT, envSpecLines, sandboxChildEnv, type SandboxKind } from './sandbox-env.js'
+import { EGRESS_PORT, envSpecLines, SANDBOX_ENV, sandboxChildEnv, type SandboxKind } from './sandbox-env.js'
 import { sandboxStatus } from './status.js'
 
 const LAUNCHER_PATH = '/usr/local/libexec/mw-sbx'
@@ -24,7 +24,10 @@ const RUN_DIR_MODE = 0o750
 const KEEP_OWNER = -1
 const RUN_ID_BYTES = 8
 const MAX_PORT = 65_535
-const MAX_ENV_LINES = 64
+const MAX_ENV_LINES = 128
+const MAX_COWORKER_ENV_LINES = 64
+const ENV_LINE_PREFIX = 'env '
+const ENGINE_ENV_PREFIX = 'RERUN_'
 const LAUNCHER_REFUSED_EXIT = 125
 const BWRAP_FAILED_EXIT = 1
 const REFUSAL_PREFIX = 'mw-sbx: refused:'
@@ -75,7 +78,7 @@ export class SandboxUnavailableError extends Error {
 }
 
 type SandboxRequest = {
-    agent: { id: string; hubAgentId?: string; config: AgentConfig }
+    agent: { id: string; hubAgentId?: string; config: AgentConfig; env: Record<string, string> }
     kind: SandboxKind
     lineage?: RunLineage
     mcpServer?: McpServer
@@ -178,9 +181,13 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
         command: launcher,
         argv: (cmd, args) => [...PRELUDE_ARGV, dir, bridgePorts, cmd, ...args],
         env: base => {
-            const env = sandboxChildEnv(request.kind, base, kindEnv(request))
+            const ownEnv = kindEnv(request)
+            const env = sandboxChildEnv(request.kind, base, ownEnv)
             const envLines = envSpecLines(env)
-            if (envLines.length > MAX_ENV_LINES) throw new SandboxUnavailableError('launcher_refused')
+            const coworkerNames = new Set([...Object.keys(request.agent.env), ...Object.keys(request.mcpServer?.env ?? {})])
+            const engineNames = new Set([...Object.keys(SANDBOX_ENV), ...Object.keys(ownEnv)])
+            const coworkerLines = envLines.map(line => line.slice(ENV_LINE_PREFIX.length)).filter(name => coworkerNames.has(name) && !engineNames.has(name) && !name.startsWith(ENGINE_ENV_PREFIX))
+            if (coworkerLines.length > MAX_COWORKER_ENV_LINES || envLines.length > MAX_ENV_LINES) throw new SandboxUnavailableError('launcher_refused')
             return { ...env, MW_SBX_SPEC: [...binds, `ro ${dir}`, ...envLines, `cwd ${cwd}`].join('\n') }
         },
         cwd,

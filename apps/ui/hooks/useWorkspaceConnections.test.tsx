@@ -42,11 +42,14 @@ const list = (connections: BoxConnection[]) => ({ connections, default: null, op
 let root: Root | null = null
 let container: HTMLElement | null = null
 let seen: BoxConnection[] = []
+let seenFailed = false
 
 async function mount() {
     const { useWorkspaceConnections } = await import('./useWorkspaceConnections')
     function Probe() {
-        seen = useWorkspaceConnections().connections
+        const state = useWorkspaceConnections()
+        seen = state.connections
+        seenFailed = state.failed
         return null
     }
     container = document.createElement('div')
@@ -79,13 +82,19 @@ describe('refreshWorkspaceConnections', () => {
         expect(seen.map(c => c.planLimits?.windows[0]?.usedPercent)).toEqual([61])
     })
 
-    it('keeps the list it holds when the engine does not answer', async () => {
-        mocks.refreshAiConnectionsAction.mockResolvedValue(null)
+    it('keeps the list it holds and marks it stale when the engine does not answer', async () => {
+        mocks.refreshAiConnectionsAction.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('down'))
         await mount()
+        expect(seenFailed).toBe(false)
 
         const { refreshWorkspaceConnections } = await import('./useWorkspaceConnections')
         await act(async () => refreshWorkspaceConnections())
         expect(seen.map(c => c.id)).toEqual(['c1'])
+        expect(seenFailed).toBe(true)
+
+        await act(async () => refreshWorkspaceConnections())
+        expect(seen.map(c => c.id)).toEqual(['c1'])
+        expect(seenFailed).toBe(true)
     })
 
     it('adds two chats ending together up to one request', async () => {

@@ -59,8 +59,8 @@ viewer left, unless a takeover is still open. The screens are separate, the file
 app runs as the engine's user.
 
 Where `tint2` and `hsetroot` are installed too, the screen is a small computer: a wallpaper, a top
-bar with the agent's name and the time, and a dock that opens the browser, the files and the
-terminal. A screen reports it as `dock: true`; without it the caller draws its own launcher.
+bar with the agent's name and the time, and a dock that opens the browser. A screen reports it as
+`dock: true`; without it the caller draws its own launcher.
 
 ### `GET /desktop`
 
@@ -81,10 +81,11 @@ Starts the agent's desktop if it is not running. Returns the same status. An opt
 Opens an app on the agent's screen, or brings its window forward when it is already open.
 
 ```json
-{ "app": "files" }
+{ "app": "browser" }
 ```
 
-`app` is `browser`, `files` or `terminal`. The last two open on the agent's workspace. `browser`
+`app` is `browser`. `files` and `terminal` are refused with 403 and the code `desktop_app_refused`:
+they would run as the engine's user, outside the coworker sandbox. `browser`
 is a takeover with no page, which also closes once nobody has watched the screen for a minute. The
 dock of the screen calls this route itself.
 
@@ -155,6 +156,25 @@ cannot be renamed or deleted, only re-curated.
 `connected` says whether the credential is present, without disclosing it. `default` is the box
 default model (see below), `null` when nobody set one.
 
+Each list entry also carries the models the engine currently knows for that connection:
+
+`discoveredModels` is that list, or `null` when the engine has none yet (for example a custom
+catalog that has not answered). An OpenCode connection has `discoveredModels` and
+`discoveredModelsSource` both `null`; its catalog is `providerModels` (the built-in snapshot
+until the live catalog answers).
+
+`discoveredModelsSource` is one value for the whole list, not one per model: `provider` (a custom
+catalog or a provider catalog), `cli` (Codex CLI models), or `engine_defaults` (the engine's
+`DEFAULT_CONNECTION_MODELS` for the provider). It is `null` exactly when `discoveredModels` is
+`null`. Engines older than this field omit it.
+
+`listsOwnModels` is an optional boolean with no default. The current engine sends it on every
+discovered-models branch, computed once from the provider only (`custom`, `opencode`, `codex`, or
+a provider that has a catalog lister). true: the engine has a model lister for this provider, so a
+fetched list may replace the defaults later; it is NOT a promise that a list exists or will
+arrive. false: the engine has no lister; the shown list is final. Absent: older engine, unknown
+(treat as false for copy).
+
 `planLimits` is the last reading of a subscription's usage windows (`session` for the five-hour
 one, `weekly`, `monthly`, `model` for a per-model bucket), with `capturedAt`, or `null` before any.
 Readings are kept in memory and taken:
@@ -195,7 +215,9 @@ a connection adopts the default again (see `POST /connections`).
 ```
 
 `models` is the curated list this connection offers: it is what a model picker shows, and what an
-automation is checked against before it runs. Response `201`, same shape as the list entries.
+automation is checked against before it runs. If the field is omitted, the engine stores the
+provider's defaults (`DEFAULT_CONNECTION_MODELS`; empty for `custom`). An explicit `[]` is stored
+as no models, not as those defaults. Response `201`, same shape as the list entries.
 
 The first connected connection on a box adopts the box default, on its first curated model: with
 no default written, every agent that named no model of its own stays on `rerun`, so plugging in a
@@ -205,9 +227,9 @@ does the same when the credential arrives after the connection.
 
 ### `PATCH /connections/:id`
 
-Any subset of `name`, `models`, `baseUrl`, `extraModels`, replaced wholesale. The provider is fixed
-at creation: changing it would leave a credential no provider reads, which reads as "connected"
-while every run fails.
+Any subset of `name`, `models`, `baseUrl`, `extraModels`, replaced wholesale. Omitting `models`
+leaves the existing list; sending `[]` clears it. The provider is fixed at creation: changing it
+would leave a credential no provider reads, which reads as "connected" while every run fails.
 
 `baseUrl` points an `openrouter` connection at an OpenRouter-compatible router of your own (same
 wire format, different host); empty falls back to `https://openrouter.ai/api/v1`. `extraModels`

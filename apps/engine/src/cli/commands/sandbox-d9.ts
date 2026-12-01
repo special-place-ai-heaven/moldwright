@@ -30,6 +30,7 @@ const D9 = 'd9'
 const SECRET_MODE = 0o600
 const CASE_TIMEOUT_MS = 30_000
 const U3_TIMEOUT_MS = 60_000
+const STOPPED = 'ABORT_ERR'
 const U3_HOST = 'u3.d9.invalid'
 const HTTPS_PORT = 443
 const NAME_BYTES = 4
@@ -209,7 +210,8 @@ async function runU3(a: LoadedAgent, sandbox: D9Deps['sandbox'], report: Report,
         })
     const env = { ...childProcessEnv({}), CODEX_HOME: home, D9_AUTH: DUMMY_SECRETS.OPENAI_API_KEY }
     const failure = await runInSandbox(open, { agent: a, kind: 'codex', codexHome: home }, '/bin/sh', ['-c', 'exec codex "$@" </dev/null', 'codex', ...CODEX_ARGS], { env, timeout: U3_TIMEOUT_MS, signal: abort.signal }).then(() => 'exit 0', failureOf)
-    report('codex u3', seen ? null : `no CONNECT to ${U3_HOST}:${HTTPS_PORT} (${failure})`)
+    if (!seen) return report('codex u3', `no CONNECT to ${U3_HOST}:${HTTPS_PORT} (${failure})`)
+    report('codex u3', failure === STOPPED ? null : `the stop did not end the process (${failure})`)
 }
 
 async function runEveros(a: LoadedAgent, open: OpenSandbox, report: Report, write: (line: string) => void): Promise<void> {

@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <limits.h>
+#include <signal.h>
 #include <linux/capability.h>
 #include <linux/openat2.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define SBX_UID 10002
@@ -24,7 +26,7 @@
 #define SBX_HOME_ROOT "/data/sbx-home/"
 #define EGRESS_ROOT "/run/mw-sbx/"
 #define MAX_BINDS 64
-#define MAX_ENV_NAMES 64
+#define MAX_ENV_NAMES 128
 #define MAX_LINE 4096
 #define FIRST_BIND_FD 3
 
@@ -333,6 +335,35 @@ static void drop_privileges(void) {
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) refuse_errno("no_new_privs");
 }
 
+static void keep_only_kill_capability(void) {
+    struct __user_cap_header_struct header = { _LINUX_CAPABILITY_VERSION_3, 0 };
+    struct __user_cap_data_struct data[2];
+    memset(data, 0, sizeof data);
+    data[0].effective = data[0].permitted = 1u << CAP_KILL;
+    if (syscall(SYS_capset, &header, data) != 0) refuse_errno("supervisor_capset");
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) refuse_errno("supervisor_no_new_privs");
+}
+
+static __attribute__((noreturn)) void supervise(pid_t child) {
+    if (close_range(STDIN_FILENO, STDOUT_FILENO, 0) != 0 || close_range(FIRST_BIND_FD, ~0U, 0) != 0) refuse_errno("supervisor_close");
+    keep_only_kill_capability();
+    int status;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) refuse_errno("supervisor_wait");
+    }
+    exit(WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status));
+}
+
+static void start_supervised(void) {
+    pid_t supervisor = getpid();
+    pid_t child = fork();
+    if (child < 0) refuse_errno("fork");
+    if (child > 0) supervise(child);
+    drop_privileges();
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) != 0) refuse_errno("pdeathsig");
+    if (getppid() != supervisor) refuse("supervisor", "the supervisor is gone");
+}
+
 static void check_verifier(void) {
     int fd = open(VERIFY, O_PATH | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) refuse_errno("verify");
@@ -395,7 +426,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    drop_privileges();
+    start_supervised();
     check_verifier();
     assert_dropped(binds, bind_count);
 

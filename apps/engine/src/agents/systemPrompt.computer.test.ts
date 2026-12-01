@@ -49,6 +49,12 @@ describe('computer section', () => {
         expect(prompt).toContain('request_takeover')
     })
 
+    it('never offers the terminal or the file manager that the coworker sandbox keeps off', async () => {
+        const prompt = await buildSystemPrompt(agentWith({ computer: true }), { source: 'chat' })
+        const section = prompt.slice(prompt.indexOf('<computer>'), prompt.indexOf('</computer>'))
+        expect(section).not.toMatch(/terminal|file manager/)
+    })
+
     it('leaves the takeover out when the agent has no browser to hand over', async () => {
         const prompt = await buildSystemPrompt(agentWith({ computer: true, browser: false }), { source: 'chat' })
         const section = prompt.slice(prompt.indexOf('<computer>'), prompt.indexOf('</computer>'))

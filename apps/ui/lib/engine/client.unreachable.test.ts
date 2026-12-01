@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { EngineRequestError, EngineUnreachableError, chat, deleteAgent, fetchRawFile, listConnections } from './client'
+import { ENGINE_CAPABILITY_DEFAULT_MODELS, ENGINE_CAPABILITY_OPENCODE } from '@moldwright/contracts'
+import { EngineRequestError, EngineUnreachableError, chat, deleteAgent, fetchRawFile, listConnections, supportsDefaultModels, supportsOpencode } from './client'
 
 const conn = { baseUrl: 'https://engine.test', apiKey: 'k' }
 
@@ -54,5 +55,22 @@ describe('engine client, box unreachable', () => {
         await expect(deleteAgent(conn, 'a1')).rejects.toBeInstanceOf(EngineUnreachableError)
         await expect(chat(conn, 'a1', { message: 'hi' })).rejects.toBeInstanceOf(EngineUnreachableError)
         await expect(fetchRawFile(conn, '/shared/files', 'notes.md')).rejects.toBeInstanceOf(EngineUnreachableError)
+    })
+
+    it('keeps a failed capability read out of the cache, and reads it fresh when asked', async () => {
+        const capsConn = { baseUrl: 'https://caps.engine.test', apiKey: 'k' }
+        const health = (capabilities: string[]) => new Response(JSON.stringify({ status: 'ok', activeAgents: 0, capabilities }))
+        stubFetch(async () => {
+            throw new TypeError('fetch failed')
+        })
+        expect(await supportsDefaultModels(capsConn)).toBeNull()
+        expect(await supportsOpencode(capsConn)).toBeNull()
+
+        stubFetch(async () => health([ENGINE_CAPABILITY_DEFAULT_MODELS, ENGINE_CAPABILITY_OPENCODE]))
+        expect(await supportsOpencode(capsConn)).toBe(true)
+
+        stubFetch(async () => health([]))
+        expect(await supportsDefaultModels(capsConn)).toBe(true)
+        expect(await supportsDefaultModels(capsConn, { fresh: true })).toBe(false)
     })
 })

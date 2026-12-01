@@ -1,7 +1,7 @@
+import { openrouterDecisionsUrl } from '@/lib/ai/openrouter'
 import { AGENT_CAPABILITIES } from './capabilities'
 import { CRITERIA, type CompanyDossier, type Criterion, type CriterionScore, type GroundedCandidate, type JudgedCandidate } from './types'
 
-const DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions'
 const DECISION_MODEL = process.env.RERUN_DECISION_MODEL ?? 'typesafe/jev-1.13'
 const MAX_ATTEMPTS = 3
 const TIMEOUT_MS = 30_000
@@ -55,7 +55,7 @@ async function decide(state: unknown, questions: Record<string, unknown>, attemp
     const apiKey = process.env.OPENROUTER_API_KEY
     if (!apiKey) throw new Error('OPENROUTER_API_KEY is not configured')
 
-    const response = await fetch(DECISIONS_URL, {
+    const response = await fetch(openrouterDecisionsUrl(), {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: DECISION_MODEL, state, questions }),

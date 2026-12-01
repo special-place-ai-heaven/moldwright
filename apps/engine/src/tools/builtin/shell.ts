@@ -12,7 +12,7 @@ import { taintRefusal } from './taint.js'
 import { trustRefusal } from '../../agents/everos-allowlist.js'
 import { openSandbox, runInSandbox, SandboxUnavailableError, type OpenSandbox, type SandboxRunner } from '../../sandbox/sandbox-exec.js'
 
-type ShellError = { stdout?: string; stderr?: string; message: string; killed?: boolean; signal?: string }
+type ShellError = { stdout?: string; stderr?: string; message: string; killed?: boolean; signal?: string; syscall?: string }
 
 export function shellTools(ctx: RunContext, run?: SandboxRunner, open: OpenSandbox = openSandbox): ToolSet {
     const { env: agentEnv } = agentProcessEnv(
@@ -53,7 +53,8 @@ export function shellTools(ctx: RunContext, run?: SandboxRunner, open: OpenSandb
                             if (e instanceof SandboxUnavailableError || ctx.abortSignal?.aborted) throw e
                             const err = e as ShellError
                             const timedOut = err.killed === true && err.signal === 'SIGTERM'
-                            const head = timedOut ? `Command timed out after ${Math.round(timeoutMs / 1000)} s and was killed` : `Command failed: ${err.message}`
+                            const timeout = `Command timed out after ${Math.round(timeoutMs / 1000)} s and`
+                            const head = timedOut ? `${timeout} was killed` : err.syscall === 'kill' ? `${timeout} could not be stopped: ${err.message}` : `Command failed: ${err.message}`
                             return { text: redactSecrets(`${head}\n${err.stdout ?? ''}\n${err.stderr ?? ''}`, secrets).slice(0, 50_000), failed: true }
                         }
                     })

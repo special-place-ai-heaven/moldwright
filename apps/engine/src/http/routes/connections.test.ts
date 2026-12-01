@@ -32,7 +32,8 @@ vi.mock('../../connections/opencode-catalog.js', async importOriginal => {
     }
 })
 const providerLive = vi.hoisted(() => ({ models: null as { id: string; label?: string; contextWindow: number | null }[] | null, byId: new Map<string, unknown[]>() }))
-vi.mock('../../connections/provider-catalog.js', () => ({
+vi.mock('../../connections/provider-catalog.js', async importOriginal => ({
+    listsProviderModels: (await importOriginal<typeof import('../../connections/provider-catalog.js')>()).listsProviderModels,
     refreshProviderCatalog: async (connection: { id: string; config: { provider: string } }) => {
         if (providerLive.models && connection.config.provider !== 'claude') providerLive.byId.set(connection.id, providerLive.models)
     },

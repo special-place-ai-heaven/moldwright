@@ -38,7 +38,7 @@ RUN groupadd --gid 10002 coworker \
     && id -nG rerun | grep -qw coworker \
     && command -v setfacl
 COPY --from=sandbox /out/mw-sbx /out/mw-sbx-probe /out/mw-sbx-verify /usr/local/libexec/
-RUN chown root:rerun /usr/local/libexec/mw-sbx && chmod 0750 /usr/local/libexec/mw-sbx && setcap cap_setuid,cap_setgid=ep /usr/local/libexec/mw-sbx && chown root:root /usr/local/libexec/mw-sbx-probe && chmod 0755 /usr/local/libexec/mw-sbx-probe && chown root:root /usr/local/libexec/mw-sbx-verify && chmod 0755 /usr/local/libexec/mw-sbx-verify
+RUN chown root:rerun /usr/local/libexec/mw-sbx && chmod 0750 /usr/local/libexec/mw-sbx && setcap cap_kill,cap_setuid,cap_setgid=ep /usr/local/libexec/mw-sbx && chown root:root /usr/local/libexec/mw-sbx-probe && chmod 0755 /usr/local/libexec/mw-sbx-probe && chown root:root /usr/local/libexec/mw-sbx-verify && chmod 0755 /usr/local/libexec/mw-sbx-verify
 RUN install -d -o rerun -g rerun -m 0711 /run/mw-sbx
 RUN test "$(getent passwd 10002 | cut -d: -f1)" = coworker && test "$(getent group 10002 | cut -d: -f1)" = coworker
 COPY --from=build --chown=rerun:rerun /out /app

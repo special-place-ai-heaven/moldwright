@@ -1,7 +1,7 @@
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from '@moldwright/contracts'
 import { generateText } from 'ai'
 import { z } from 'zod'
+import { hasOpenRouterKey, openrouter } from '@/lib/ai/openrouter'
 
 import { INDUSTRY_GUIDE } from './industry'
 
@@ -26,9 +26,7 @@ const profileSchema = z.object({
 })
 
 function analysisModel() {
-    const apiKey = process.env.OPENROUTER_API_KEY
-    if (!apiKey) return null
-    return createOpenAICompatible({ name: 'openrouter', apiKey, baseURL: 'https://openrouter.ai/api/v1' })(ANALYSIS_MODEL)
+    return hasOpenRouterKey() ? openrouter(ANALYSIS_MODEL) : null
 }
 
 function extractJson(text: string): unknown {

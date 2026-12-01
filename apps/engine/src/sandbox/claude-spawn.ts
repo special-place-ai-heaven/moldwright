@@ -68,8 +68,9 @@ class SandboxedProcess extends EventEmitter {
         child.stdin.on('error', () => {})
         this.stdin.pipe(child.stdin)
         child.stdout.pipe(this.stdout)
-        child.once('error', err => {
-            spawnError = (err as NodeJS.ErrnoException).code
+        child.on('error', err => {
+            const { code, syscall } = err as NodeJS.ErrnoException
+            if (syscall?.startsWith('spawn')) spawnError = code
         })
         child.once('close', (code, signal) => {
             void this.closeThenFinish(sandbox, code, signal, launcherFailure(spawnError ?? code, stderr) ?? undefined)

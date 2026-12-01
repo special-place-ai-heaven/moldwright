@@ -2,6 +2,7 @@ import { generateObject } from 'ai'
 import { z } from 'zod'
 
 import { hasOpenRouterKey, openrouter } from '@/lib/ai/openrouter'
+import { HELPER_MODEL } from '@/lib/ai/product-models'
 
 const RUN_TITLE_MAX = 80
 
@@ -16,7 +17,7 @@ export async function generateRunTitle(routineName: string, report: string, fail
     if (!hasOpenRouterKey()) return null
     try {
         const { object } = await generateObject({
-            model: openrouter('anthropic/claude-haiku-4.5'),
+            model: openrouter(HELPER_MODEL),
             schema,
             prompt: `An automated routine named "${routineName}" just ${failed ? 'failed' : 'finished'}. Title its run in the list of conversations, in the same language as the ${failed ? 'error' : 'report'}.${failed ? ' Say what went wrong in plain words.' : ''}\n\n${failed ? 'Error' : 'Report'}:\n${report}`,
             abortSignal: AbortSignal.timeout(15_000),

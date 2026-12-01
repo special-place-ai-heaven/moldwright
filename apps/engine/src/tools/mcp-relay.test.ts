@@ -19,7 +19,8 @@ vi.mock('./mcp-pool.js', async importOriginal => ({
 const { describe, expect, it } = await import('vitest')
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
-const { relayMcpServer, withPooledRelays } = await import('./mcp-relay.js')
+const { codexRelayMcpServer, relayMcpServer, withPooledRelays } = await import('./mcp-relay.js')
+const { createLocalMcpServer } = await import('ai-sdk-provider-codex-cli')
 const { dataDir } = await import('../config/paths.js')
 
 type Relay = Parameters<typeof relayMcpServer>[0]
@@ -128,6 +129,27 @@ describe('relayMcpServer', () => {
         })
         expect(await client.callTool({ name: 'ping' })).toEqual({ isError: true, content: [{ type: 'text', text: 'gone' }] })
         expect(seen).toEqual([{}])
+    })
+})
+
+const ONE_MIB = 1024 * 1024
+const TOO_LARGE = 413
+
+describe('codexRelayMcpServer', () => {
+    it('refuses a call over 1 MiB with a 413 that says the request is too large, before the upstream sees it', async () => {
+        let called = false
+        const relay = { name: 'files', tools: [{ name: 'write', inputSchema: { type: 'object' as const } }], call: async () => ((called = true), { content: [] }) }
+        const { tools } = codexRelayMcpServer(relay, 1234)
+        const server = await createLocalMcpServer({ name: 'files', tools })
+        try {
+            const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'write', arguments: { content: 'x'.repeat(ONE_MIB) } } })
+            const response = await fetch(server.url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${server.config.bearerToken}` }, body })
+            expect(response.status).toBe(TOO_LARGE)
+            expect(await response.json()).toEqual({ error: 'Request body too large' })
+            expect(called).toBe(false)
+        } finally {
+            await server.stop()
+        }
     })
 })
 
