@@ -9,7 +9,7 @@ vi.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: vi.fn(() =
 const PROXY_BASE = 'http://proxy.test/openrouter/v1'
 
 function transcriptionFetch() {
-    const fetcher = vi.fn(async () => Response.json({ text: 'hello' }))
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ text: 'hello' }))
     vi.stubGlobal('fetch', fetcher)
     return fetcher
 }
