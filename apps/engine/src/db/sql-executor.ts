@@ -19,7 +19,8 @@ const SELF = fileURLToPath(import.meta.url)
 const CHILD_ENTRY = fileURLToPath(new URL(`./sql-executor-child${extname(SELF)}`, import.meta.url))
 const MAX_CHILDREN = 8
 const DEFAULT_TIME_LIMIT_MS = 10_000
-const SPAWN_SCRIPT = 'ulimit -v 2097152; exec "$0" --max-old-space-size=128 "$1"'
+const SPAWN_SCRIPT =
+    'ulimit -v 2097152; if command -v setpriv >/dev/null 2>&1; then exec setpriv --pdeathsig KILL -- "$0" --max-old-space-size=128 "$1"; fi; exec "$0" --max-old-space-size=128 "$1"'
 const SQLITE_BUSY = 5
 const SQLITE_LOCKED = 6
 const PRIMARY_CODE = 0xff
