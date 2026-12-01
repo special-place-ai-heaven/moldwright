@@ -132,6 +132,7 @@ const { armPlanLimitLatch, isPlanLimitLatched } = await import('../connections/p
 const { dynamicTool, jsonSchema } = await import('ai')
 const { MCP_CALL_TOOL, MCP_SEARCH_TOOL, mcpSearchTool, mcpToolCatalog } = await import('../tools/mcp-search.js')
 const { mcpCallTool } = await import('../tools/mcp-wire.js')
+const { reviewNoteTools } = await import('../tools/builtin/review-note.js')
 
 const id = 'pathsagent'
 const quietId = 'quietagent'
@@ -553,6 +554,49 @@ describe('run loop paths', () => {
         stream.parts = toolTurn('ask_user', { question: 'Which color?' })
         const { started } = await run('help me', { trigger: { source: 'trigger', slug: 'fixture', name: 'Fixture' } })
         expect(await getRun(id, started.runId)).toMatchObject({ status: 'done', finalOutput: null })
+    })
+
+    describe('a review note', () => {
+        const head = 'e'.repeat(40)
+        const reviewTrigger = { trigger: { source: 'chat', reviewNote: { head } } }
+        const offerReviewNoteTool = () => {
+            prep.onContext = ctx => {
+                prep.mcp = { tools: reviewNoteTools(ctx as never) }
+            }
+        }
+
+        it('is committed with the run when the run ends on its final answer', async () => {
+            offerReviewNoteTool()
+            stream.turns = [toolTurn('stage_review_note', { head, body: 'EVIDENCE 1: tests pass' }), textTurn('ACCEPT')]
+            const { started, outcome } = await run('review it', reviewTrigger)
+            expect(outcome.kind).toBe('done')
+            expect(await getRun(id, started.runId)).toMatchObject({ status: 'done', reviewNoteJson: JSON.stringify({ head, body: 'EVIDENCE 1: tests pass' }) })
+        })
+
+        it('is dropped when the run stops on a question instead of a final answer', async () => {
+            offerReviewNoteTool()
+            stream.turns = [toolTurn('stage_review_note', { head, body: 'EVIDENCE 1: tests pass' }), toolTurn('ask_user', { question: 'Which head?' }, 'Need input.', 'call-2')]
+            const { started } = await run('review it', reviewTrigger)
+            expect(await getRun(id, started.runId)).toMatchObject({ status: 'done', reviewNoteJson: null })
+        })
+
+        it('is dropped when the run staged two different notes', async () => {
+            offerReviewNoteTool()
+            stream.turns = [toolTurn('stage_review_note', { head, body: 'EVIDENCE 1: a' }), toolTurn('stage_review_note', { head, body: 'EVIDENCE 1: b' }, 'Changed my mind.', 'call-2'), textTurn('ACCEPT')]
+            const { started } = await run('review it', reviewTrigger)
+            expect(await getRun(id, started.runId)).toMatchObject({ status: 'done', reviewNoteJson: null })
+        })
+
+        it('has no slot on a run launched without one', async () => {
+            const seen: unknown[] = []
+            prep.onContext = ctx => {
+                seen.push((ctx as { reviewNote?: unknown }).reviewNote)
+            }
+            stream.turns = [textTurn('ACCEPT')]
+            const { started } = await run('review it', { trigger: { source: 'chat' } })
+            expect(seen).toEqual([undefined])
+            expect(await getRun(id, started.runId)).toMatchObject({ reviewNoteJson: null })
+        })
     })
 
     it('leaves the author out of a question raised by a scheduled run', async () => {

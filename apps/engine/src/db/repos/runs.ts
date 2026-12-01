@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm'
-import type { ContextOccupancy } from '@moldwright/contracts'
+import type { ContextOccupancy, ReviewNote } from '@moldwright/contracts'
 import { getSystemDb } from '../systemDb.js'
 import { runs, type RunRow } from '../schema.js'
 import { newId, nowIso } from '../../lib/ids.js'
@@ -100,6 +100,7 @@ export async function startRun(agentId: string, sessionId: string, id: string = 
         compactAtTokens: null,
         handoverPath: null,
         finalOutput: null,
+        reviewNoteJson: null,
     }
     const { db } = await getSystemDb(agentId)
     await db.insert(runs).values(row)
@@ -182,7 +183,7 @@ export async function updateRunLive(agentId: string, id: string, { stepCount, us
 
 type UsageTokens = { inputTokens?: number; outputTokens?: number; totalTokens?: number; reasoningTokens?: number; cachedInputTokens?: number }
 
-export async function finishRun(agentId: string, id: string, usage: UsageTokens | null | undefined, stepCount: number, costMicros: number | null = null, context?: ContextOccupancy, goalState?: 'met' | 'not_met', finalOutput: string | null = null): Promise<void> {
+export async function finishRun(agentId: string, id: string, usage: UsageTokens | null | undefined, stepCount: number, costMicros: number | null = null, context?: ContextOccupancy, goalState?: 'met' | 'not_met', finalOutput: string | null = null, reviewNote: ReviewNote | null = null): Promise<void> {
     const { db } = await getSystemDb(agentId)
     await db.update(runs).set({
         status: 'done',
@@ -197,6 +198,7 @@ export async function finishRun(agentId: string, id: string, usage: UsageTokens 
         totalTokens: usage?.totalTokens ?? null,
         ...(goalState ? { goalState } : {}),
         finalOutput,
+        reviewNoteJson: reviewNote ? JSON.stringify(reviewNote) : null,
     }).where(and(eq(runs.id, id), eq(runs.agentId, agentId), eq(runs.status, 'running')))
 }
 

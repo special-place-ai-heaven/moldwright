@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { runGoalRecordSchema } from './run-goal.js'
+import { reviewNoteSchema } from './review-note.js'
 
 export const runStatusSchema = z.enum(['running', 'done', 'error', 'cancelled'])
 
@@ -41,7 +42,7 @@ export type Run = z.infer<typeof runSchema>
 
 export const runsListSchema = z.object({ runs: z.array(runSchema) })
 
-export const runDetailSchema = runSchema.extend({ output: z.string().nullable().optional() })
+export const runDetailSchema = runSchema.extend({ output: z.string().nullable().optional(), reviewNote: reviewNoteSchema.nullable().optional() })
 export type RunDetail = z.infer<typeof runDetailSchema>
 
 export const runStepSchema = z.object({
