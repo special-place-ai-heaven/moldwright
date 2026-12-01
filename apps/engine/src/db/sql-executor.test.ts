@@ -94,6 +94,22 @@ describe('tool SQL on a restricted connection', () => {
         expect(names).toEqual(['renamed_source', "x'"])
     })
 
+    it('engine-internal tables cannot be probed through joins', async () => {
+        const probes = [
+            "SELECT count(*) AS n FROM (SELECT 'orig' AS v) JOIN '_rerun_views' USING (v)",
+            "SELECT count(*) AS n FROM (SELECT 'orig' AS v) NATURAL JOIN '_rerun_views'",
+            "SELECT 1 AS hit WHERE EXISTS (SELECT 1 FROM (SELECT 'orig' AS v) JOIN '_rerun_views' USING (v))",
+        ]
+        for (const sql of probes) {
+            expect(await run(agent, 'db_query', { sql })).toMatch(/^Query failed: /)
+            expect(await run(agent, 'db_execute', { sql })).toMatch(/^Execution failed: /)
+        }
+        expect(await run(agent, 'db_execute', { sql: 'CREATE TABLE lookup (code TEXT UNIQUE, label TEXT)' })).toMatch(/^OK/)
+        expect(await run(agent, 'db_execute', { sql: "INSERT INTO lookup VALUES ('a', 'first')" })).toMatch(/^OK/)
+        expect(await run(agent, 'db_query', { sql: "SELECT label FROM lookup WHERE code = 'a'" })).toBe('1 row(s)\n[{"label":"first"}]')
+        expect(await run(agent, 'db_query', { sql: "SELECT count(*) AS n FROM (SELECT 'a' AS code) JOIN lookup USING (code)" })).toBe('1 row(s)\n[{"n":1}]')
+    })
+
     it('VACUUM INTO, ATTACH and PRAGMA are refused', async () => {
         const copy = resolve(scratch, 'copy.db')
         const other = resolve(scratch, 'other.db')
