@@ -77,15 +77,60 @@ def named_checks(full, sha, name):
     return [check_row(c) for p in pages for c in p["check_runs"]], total
 
 
+B006_ROOTS = ("tools/factory/**", "deploy/vps/**", ".github/workflows/factory-tools.yml")
+SHA40 = re.compile(r"[0-9a-f]{40}")
+
+
+class InScope(Exception):
+    pass
+
+
+def _root_obj(root, ref):
+    if re.search(r"[*?\[\]{}!]", root[:-3] if root.endswith("/**") else root):
+        raise InScope("glob %s is not a plain prefix" % root)
+    if not root.endswith("/**"):
+        c = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, root, ref))
+        if not isinstance(c, dict) or c.get("type") != "file" or not isinstance(c.get("sha"), str) or not c["sha"]:
+            raise InScope("%s at %s is not a file" % (root, ref[:8]))
+        return c["sha"]
+    parent, _, name = root[:-3].rpartition("/")
+    ls = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, parent, ref))
+    if not isinstance(ls, list):
+        raise InScope("%s at %s: parent listing unreadable" % (root, ref[:8]))
+    hit = [e for e in ls if isinstance(e, dict) and e.get("name") == name]
+    if not hit:
+        return None
+    if len(hit) != 1 or hit[0].get("type") != "dir" or not isinstance(hit[0].get("sha"), str) or not hit[0]["sha"]:
+        raise InScope("%s at %s is present but not a dir" % (root, ref[:8]))
+    return hit[0]["sha"]
+
+
+def b006_scope(b, h):
+    try:
+        cmp = gh_json("repos/%s/compare/%s...%s" % (B006_REPO, b, h))
+        m = ((cmp or {}).get("merge_base_commit") or {}).get("sha") if isinstance(cmp, dict) else None
+        if not (isinstance(m, str) and SHA40.fullmatch(m)):
+            return True, "no merge base"
+        for root in B006_ROOTS:
+            if _root_obj(root, m) != _root_obj(root, h):
+                return True, "%s changed vs merge base %s" % (root, m[:8])
+    except Exception as e:
+        return True, "%s: %s" % (type(e).__name__, e)
+    return False, "factory paths unchanged vs merge base %s" % m[:8]
+
+
 def b006_factory_tests(full, pr):
     def no(why):
         return False, "not passed, needs review: " + why
     try:
+        if pr["base"]["repo"]["full_name"] != B006_REPO or full != B006_REPO:
+            return None, "N/A: not moldwright"
         h, b = pr["head"]["sha"], pr["base"]["sha"]
-        if full != B006_REPO or pr["base"]["repo"]["full_name"] != B006_REPO:
-            return no("base repo is not " + B006_REPO)
-        if not (isinstance(h, str) and h and isinstance(b, str) and b):
-            return no("PR head or base sha missing")
+        if not (isinstance(h, str) and SHA40.fullmatch(h) and isinstance(b, str) and SHA40.fullmatch(b)):
+            return no("PR head or base is not a 40-hex sha")
+        scoped, why = b006_scope(b, h)
+        if not scoped:
+            return None, "N/A: " + why
         rows, total = named_checks(B006_REPO, h, B006_CHECK)
         if not rows or total > len(rows):
             return no("%d of %s '%s' row(s) read on %s" % (len(rows), total, B006_CHECK, h[:8]))
@@ -442,8 +487,8 @@ def gate(repo, n):
     pbody = pr.get("body") or ""
     res = {}
 
-    def put(cid, ok, receipt):
-        res[cid] = {"ok": bool(ok), "receipt": receipt, "sha": head}
+    def put(cid, ok, receipt, na=False):
+        res[cid] = {"ok": bool(ok) and not na, "state": "N/A" if na else ("PASS" if ok else "FAIL"), "receipt": receipt, "sha": head}
 
     m = re.search(r"Job: ([\w./-]+)#(\d+), chunk (\w+)", pbody)
     mb = re.fullmatch(r"chunk/(\d+)-(\w+)", pr["head"]["ref"])
@@ -461,7 +506,8 @@ def gate(repo, n):
         raise NoAnswer("cannot read checks")
     st = F.ci_state(cs)
     put("CI_GREEN", st == "GREEN", "%s: %d check-runs on %s, e.g. %s" % (st, len(cs), s8, cs[0]["url"] if cs else "none"))
-    put("B006_FACTORY_TESTS", *b006_factory_tests(full, pr))
+    b6, b6r = b006_factory_tests(full, pr)
+    put("B006_FACTORY_TESTS", b6 is True, b6r, na=b6 is None)
 
     dt = fld.get("done-test")
     if op:
@@ -605,12 +651,12 @@ def gate(repo, n):
     miss = F.has_heads(pbody, F.PR_HEADS)
     put("HANDOFF", not miss, "missing sections: " + ", ".join(miss) if miss else "all %d PR_HEADS sections present in PR body" % len(F.PR_HEADS))
 
-    failed = [k for k, v in res.items() if not v["ok"]]
+    failed = [k for k, v in res.items() if v["state"] == "FAIL"]
     LAST.update(full=full, head=head)
     head_line = "GATE %s %s#%s @%s%s" % ("FAIL" if failed else "PASS", F.short(full), n, s8, (": " + ", ".join(failed)) if failed else "")
     print(head_line)
     for k, v in res.items():
-        print("%s %s %s" % (k, "PASS" if v["ok"] else "FAIL", v["receipt"]))
+        print("%s %s %s" % (k, v["state"], v["receipt"]))
     os.makedirs(F.STATE + "/gate", exist_ok=True)
     json.dump({"repo": full, "pr": int(n), "head": head, "base": pr.get("base", {}).get("sha"), "verdict": "FAIL" if failed else "PASS", "checks": res},
               open(F.STATE + "/gate/%s-%s-%s.json" % (F.folder(full), n, head), "w"), indent=1)

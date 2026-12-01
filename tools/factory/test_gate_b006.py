@@ -1,4 +1,4 @@
-import contextlib, copy, io, os, sys, tempfile, unittest
+import ast, contextlib, copy, io, json, os, re, sys, tempfile, unittest
 from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fakegh
@@ -9,6 +9,7 @@ H = "ea5a0cba" + "1" * 32
 B = "00653977" + "2" * 32
 SUITE = 126166821543
 BLOB = "1ae611b76bcf6e43d15fc9d7f79c473df8eda352"
+M = "9d710ac6" + "3" * 32
 PR = {"head": {"sha": H, "repo": {"full_name": "someone/fork"}}, "base": {"sha": B, "repo": {"full_name": G.B006_REPO}}}
 
 FAKE_GH = r'''#!/usr/bin/env python3
@@ -43,11 +44,19 @@ def check(**kw):
     return c
 
 
-def world():
+def ls(name, sha, kind="dir"):
+    return [{"name": "other", "type": "dir", "sha": "f" * 40}, {"name": name, "type": kind, "sha": sha}]
+
+
+def world(changed="tools/factory/**"):
     run = {"id": 46649533337, "check_suite_id": SUITE, "path": G.B006_WORKFLOW, "head_sha": H, "repository": {"full_name": G.B006_REPO}}
-    return {"checks": {H: {"total_count": 1, "check_runs": [check()]}},
-            "runs": {SUITE: {"total_count": 1, "workflow_runs": [run]}},
-            "contents": {(G.B006_WORKFLOW, H): {"type": "file", "sha": BLOB}, (G.B006_WORKFLOW, B): {"type": "file", "sha": BLOB}}}
+    c = {(G.B006_WORKFLOW, H): {"type": "file", "sha": BLOB}, (G.B006_WORKFLOW, B): {"type": "file", "sha": BLOB},
+         (G.B006_WORKFLOW, M): {"type": "file", "sha": BLOB if changed != G.B006_WORKFLOW else "e" * 40}}
+    for ref in (M, H):
+        c[("tools", ref)] = ls("factory", "a" * 40 if ref == M and changed == "tools/factory/**" else "b" * 40)
+        c[("deploy", ref)] = ls("vps", "c" * 40 if ref == M and changed == "deploy/vps/**" else "d" * 40)
+    return {"checks": {H: {"total_count": 1, "check_runs": [check()]}}, "diffs": {(B, H): {"merge_base_commit": {"sha": M}}},
+            "runs": {SUITE: {"total_count": 1, "workflow_runs": [run]}}, "contents": c}
 
 
 class B006(unittest.TestCase):
@@ -134,12 +143,74 @@ class B006(unittest.TestCase):
         self.w["runs"][SUITE]["workflow_runs"][0]["check_suite_id"] = SUITE + 1
         self.assertNotPassed(self.run_gate())
 
-    def test_base_repo_mismatch(self):
+    def assertNA(self, res):
+        self.assertIsNone(res[0], res[1])
+        self.assertTrue(res[1].startswith("N/A: "), res[1])
+
+    def test_na_other_repo(self):
         pr = copy.deepcopy(PR)
         pr["base"]["repo"]["full_name"] = "someone/fork"
-        self.assertNotPassed(self.run_gate(pr=pr))
-        self.assertNotPassed(self.run_gate(full="special-place-ai-heaven/rerun"))
-        self.assertNotPassed(self.run_gate(pr={"head": {"sha": H}, "base": {"sha": None, "repo": {"full_name": G.B006_REPO}}}))
+        self.assertNA(self.run_gate(pr=pr))
+        self.assertNA(self.run_gate(full="special-place-ai-heaven/rerun"))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_shas_must_be_40_hex(self):
+        for h, b in ((H, None), ("feature", B), (H, "dev")):
+            res = self.run_gate(pr={"head": {"sha": h}, "base": {"sha": b, "repo": {"full_name": G.B006_REPO}}})
+            self.assertNotPassed(res)
+            self.assertIn("not a 40-hex sha", res[1])
+
+    def test_na_out_of_scope(self):
+        w = world(changed=None)
+        del w["checks"][H]
+        self.assertEqual(self.run_gate(w), (None, "N/A: factory paths unchanged vs merge base 9d710ac6"))
+        self.assertFalse(any(p.endswith("/check-runs") for _, p, _, _ in self.fake.calls))
+
+    def test_in_scope_each_root(self):
+        for root in G.B006_ROOTS:
+            ok, receipt = self.run_gate(world(changed=root))
+            self.assertTrue(ok, (root, receipt))
+            w = world(changed=root)
+            del w["checks"][H]
+            self.assertNotPassed(self.run_gate(w))
+
+    def test_scope_fails_closed(self):
+        for errors, diffs in (({"compare": 500}, None), ({"contents/deploy": 500}, None), (None, {(B, H): {}}),
+                              (None, {(B, H): {"merge_base_commit": {"sha": "dev"}}})):
+            w = world(changed=None)
+            del w["checks"][H]
+            w["diffs"] = diffs or w["diffs"]
+            self.assertNotPassed(self.run_gate(w, errors=errors))
+        f = fakegh.Fake(**world(changed=None))
+        f.start()
+        self.addCleanup(f.stop)
+        with mock.patch.object(G, "B006_ROOTS", ("tools/factory/*.py",) + G.B006_ROOTS[1:]), mock.patch.object(G, "GH", self.gh), \
+                mock.patch.dict(os.environ, {"FAKEGH_URL": f.url}):
+            self.assertEqual(G.b006_scope(B, H), (True, "InScope: glob tools/factory/*.py is not a plain prefix"))
+
+    def test_scope_root_not_dir(self):
+        w = world(changed=None)
+        del w["checks"][H]
+        for ref in (M, H):
+            w["contents"][("tools", ref)] = ls("factory", "b" * 40, kind="symlink")
+        self.assertNotPassed(self.run_gate(w))
+
+    def test_fork_in_scope_fails(self):
+        w = world()
+        del w["checks"][H]
+        self.assertNotPassed(self.run_gate(w, pr=PR))
+        self.assertEqual(PR["head"]["repo"]["full_name"], "someone/fork")
+
+    def test_roots_match_workflow_paths(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "factory-tools.yml")) as f:
+            wf = f.read()
+        m = re.search(r"^  pull_request:\n(?:    .*\n)*?    paths: (\[.*\])$", wf, re.M)
+        self.assertIsNotNone(m, "on.pull_request.paths not found in factory-tools.yml")
+        paths = ast.literal_eval(m.group(1))
+        self.assertEqual(tuple(paths), G.B006_ROOTS)
+        for p in paths:
+            self.assertRegex(p, r"^[\w./-]+(/\*\*)?$")
+            self.assertNotRegex(p.removesuffix("/**"), r"[*?\[\]{}!]")
 
     def test_not_exactly_one_run(self):
         run = self.w["runs"][SUITE]["workflow_runs"][0]
@@ -187,18 +258,22 @@ class B006(unittest.TestCase):
                                  "check_suite_id": SUITE, "head_sha": H}])
         self.assertEqual((f.calls[0][1], f.queries[0]), ("/repos/o/r/commits/%s/check-runs" % H, {"per_page": ["100"]}))
 
-    def test_gate_wiring_fails_closed(self):
+    def test_gate_wiring_na_never_pass(self):
         def fake(path, paginate=False, jq=".[]"):
             if path.split("?")[0].endswith("/pulls/5"):
-                return {"head": {"sha": H, "ref": "feature"}, "base": {"ref": "dev"}, "body": ""}
+                return {"head": {"sha": H, "ref": "feature"}, "base": {"ref": "dev", "sha": B, "repo": {"full_name": "special-place-ai-heaven/rerun"}}, "body": ""}
             return [] if paginate else {"sha": H}
 
         out = io.StringIO()
         with RF.assignments(), tempfile.TemporaryDirectory() as td, mock.patch.object(G, "gh_json", fake), \
                 mock.patch.object(G.F, "STATE", td), mock.patch.object(G.F, "base_roster", lambda *a: None), contextlib.redirect_stdout(out):
             self.assertEqual(G.gate("special-place-ai-heaven/rerun", "5"), 3)
-        line = next(l for l in out.getvalue().splitlines() if l.startswith("B006_FACTORY_TESTS "))
-        self.assertTrue(line.startswith("B006_FACTORY_TESTS FAIL not passed, needs review: "), line)
+            with open(os.path.join(td, "gate", os.listdir(os.path.join(td, "gate"))[0])) as f:
+                rec = json.load(f)
+        lines = out.getvalue().splitlines()
+        self.assertIn("B006_FACTORY_TESTS N/A N/A: not moldwright", lines)
+        self.assertNotIn("B006_FACTORY_TESTS", next(l for l in lines if l.startswith("GATE ")))
+        self.assertEqual((rec["checks"]["B006_FACTORY_TESTS"]["state"], rec["checks"]["B006_FACTORY_TESTS"]["ok"]), ("N/A", False))
 
 
 if __name__ == "__main__":
