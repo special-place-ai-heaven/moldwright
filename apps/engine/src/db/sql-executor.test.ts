@@ -159,6 +159,20 @@ describe('tool SQL on a restricted connection', () => {
         expect(await run(agent, 'db_execute', { sql: 'CREATE VIRTUAL TABLE more_notes USING fts5(body)' })).toMatch(/^Execution failed: /)
     })
 
+    it('foreign keys are enforced and cascades run in tool SQL', async () => {
+        await run(agent, 'db_execute', {
+            statements: [
+                { sql: 'CREATE TABLE parents (id INTEGER PRIMARY KEY)' },
+                { sql: 'CREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parents (id) ON DELETE CASCADE)' },
+                { sql: 'INSERT INTO parents (id) VALUES (1)' },
+                { sql: 'INSERT INTO children (id, parent_id) VALUES (10, 1)' },
+            ],
+        })
+        expect(await run(agent, 'db_execute', { sql: 'INSERT INTO children (id, parent_id) VALUES (11, 99)' })).toMatch(/^Execution failed: .*FOREIGN KEY/)
+        expect(await run(agent, 'db_execute', { sql: 'DELETE FROM parents WHERE id = 1' })).toMatch(/^OK/)
+        expect(await engineRows('hardened', 'SELECT count(*) AS n FROM children')).toEqual([{ n: 0 }])
+    })
+
     it('ordinary schema changes still work', async () => {
         const steps = [
             'CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE, done INTEGER DEFAULT 0)',
