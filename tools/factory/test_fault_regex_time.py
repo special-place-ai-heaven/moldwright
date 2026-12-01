@@ -1,0 +1,343 @@
+import itertools, os, random, re, sys, time, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dispatch as D
+
+OLD_CHECKOUT_FAULT = re.compile(r"Traceback \(most recent call last\):\n(?:[ \t]+.*\n)*?[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*|SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
+OLD_WT_NEW_FAULT = re.compile(r"(?is)(?=.*\bwt new\b)(?!.*\bplan marker\b).*\b(?:cannot|could not|crash\w*|fail\w*|refus\w*)\b")
+
+HEADER = "Traceback (most recent call last):\n"
+BUDGET_S = 2.0
+SIZE = 65536
+FACTORY_FRAME = '  File "/data/tools/factory/clones.py", line 9, in new'
+
+
+def frames(n):
+    return "".join('  File "/app/src/mod%d.py", line %d, in call%d\n    value = step%d(value)\n' % (i, i, i, i) for i in range(n))
+
+
+def ordinary(n):
+    return HEADER + frames(n) + "ValueError: bad value\n"
+
+
+def span(m):
+    return None if m is None else (m.span(), m.group(0))
+
+
+def timed(search, text):
+    start = time.perf_counter()
+    found = search(text)
+    return found, time.perf_counter() - start
+
+
+def filler(unit):
+    return unit * -(-SIZE // len(unit))
+
+
+FILLERS = {
+    "newlines": "\n",
+    "space_newline": " \n",
+    "four_blanks_newline": "    \n",
+    "tab_newline": "\t\n",
+    "headers": HEADER,
+    "blanks": " ",
+    "a_space": "a ",
+    "wt_new": "wt new ",
+    "plan_marker": "plan marker ",
+    "fail": "fail ",
+}
+
+
+class FaultRegexTime(unittest.TestCase):
+    def check_ordinary(self, n):
+        text = ordinary(n)
+        found, took = timed(D.CHECKOUT_FAULT.search, text)
+        self.assertIsNone(found)
+        self.assertLess(took, BUDGET_S)
+
+    def check_traceback_ending_in_factory_frame(self, n):
+        text = HEADER + frames(n) + FACTORY_FRAME + "\nRuntimeError: x\n"
+        found, took = timed(D.CHECKOUT_FAULT.search, text)
+        self.assertLess(took, BUDGET_S)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.group(0), HEADER + frames(n) + FACTORY_FRAME)
+
+    def check_factory_after_ordinary(self, n):
+        first = ordinary(n)
+        second = HEADER + frames(n) + FACTORY_FRAME + "\nRuntimeError: x\n"
+        found, took = timed(D.CHECKOUT_FAULT.search, first + second)
+        self.assertLess(took, BUDGET_S)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.group(0), second[: second.index(FACTORY_FRAME) + len(FACTORY_FRAME)])
+        self.assertEqual(found.start(), len(first))
+
+    def check_filler(self, unit, with_marker, header=False):
+        text = (HEADER if header else "") + filler(unit)
+        marker = "DOCTOR FAULT boom"
+        if with_marker:
+            text += marker
+        found, took = timed(D.CHECKOUT_FAULT.search, text)
+        self.assertLess(took, BUDGET_S)
+        if with_marker:
+            self.assertIsNotNone(found)
+            self.assertEqual(found.group(0), marker)
+        else:
+            self.assertIsNone(found)
+
+    def check_filler_factory_frame(self, unit):
+        text = HEADER + filler(unit) + FACTORY_FRAME
+        found, took = timed(D.CHECKOUT_FAULT.search, text)
+        self.assertLess(took, BUDGET_S)
+        if unit == HEADER:
+            self.assertEqual(found.group(0), HEADER + FACTORY_FRAME)
+            self.assertEqual(found.start(), text.rindex(HEADER))
+        elif unit.strip(" \t\n") == "" and unit != "\n":
+            self.assertEqual(found.group(0), text)
+        else:
+            self.assertIsNone(found)
+
+    def check_wt(self, unit, with_marker):
+        text = filler(unit)
+        marker = "wt new failed"
+        if with_marker:
+            text += marker
+        found, took = timed(D.WT_NEW_FAULT.search, text)
+        self.assertLess(took, BUDGET_S)
+        if with_marker:
+            self.assertIsNotNone(found)
+            self.assertEqual(found.group(0), text[text.rfind("plan marker") + 1:])
+        else:
+            self.assertIsNone(found)
+
+
+def add(name, fn):
+    setattr(FaultRegexTime, name, fn)
+
+
+for n in (10, 40, 400):
+    add("test_traceback_%d_frames" % n, lambda self, n=n: self.check_ordinary(n))
+    add("test_traceback_%d_frames_ending_in_factory_frame" % n, lambda self, n=n: self.check_traceback_ending_in_factory_frame(n))
+    add("test_traceback_%d_frames_then_traceback_with_factory_frame" % n, lambda self, n=n: self.check_factory_after_ordinary(n))
+
+for key, unit in FILLERS.items():
+    add("test_checkout_%s" % key, lambda self, u=unit: self.check_filler(u, False))
+    add("test_checkout_%s_then_marker" % key, lambda self, u=unit: self.check_filler(u, True))
+    add("test_checkout_header_%s" % key, lambda self, u=unit: self.check_filler(u, False, True))
+    add("test_checkout_header_%s_then_marker" % key, lambda self, u=unit: self.check_filler(u, True, True))
+    add("test_checkout_header_%s_then_factory_frame" % key, lambda self, u=unit: self.check_filler_factory_frame(u))
+    add("test_wt_new_%s" % key, lambda self, u=unit: self.check_wt(u, False))
+    add("test_wt_new_%s_then_marker" % key, lambda self, u=unit: self.check_wt(u, True))
+
+
+OLD_CHECKOUT_TEXTS = [
+    "wt new said:\nTraceback (most recent call last):\n  File \"/data/tools/factory-abc/clones.py\", line 9, in new\nRuntimeError: git checkout: fatal\nBLOCKED: wt new failed in /data/work/wt/rerun/5-1",
+    "Traceback (most recent call last):\n  File \"/data/work/wt/rerun/5-1/tools/factory/test_x.py\", line 3, in test_y\nAssertionError: 1 != 2\nBLOCKED: tests fail",
+    "Traceback (most recent call last):\n  File \"/data/work/wt/rerun/5-1/x.py\", line 3, in t\nAssertionError: 1 != 2\nI then read /data/tools/factory/factory.py to see why\nBLOCKED: tests fail",
+    "I could not start the job.\nBLOCKED: plan: `wt new` cannot open the worktree for #5.",
+    "TRANSIENT: disk: /data/work has 20 GB free, floor is 30 GB\nBLOCKED: wt new refused for disk",
+    "BLOCKED: wt new said TRANSIENT: load: 13.0 on 4 cores, ceiling is 12.0",
+    "BLOCKED: wt new said TRANSIENT: cannot clone o/r: GitHub 502",
+    "wt new refused. BLOCKED: the test cannot pass",
+    "Traceback (most recent call last):\n  boom\n",
+    "DOCTOR FAULT rerun-7-1: its lease is held since 3",
+    "the ceiling of 2 job folders was reached",
+    "under half the floor: 14 GB",
+    "SWITCHED BACK to checkout abc",
+    "",
+]
+
+CHECKOUT_REAL = [
+    ordinary(3),
+    ordinary(3) + FACTORY_FRAME + "\n",
+    HEADER + frames(2) + FACTORY_FRAME + "\nRuntimeError: x\n",
+    HEADER + frames(2) + '  File "/data/tools/factory-0a1b2c/dispatch.py", line 7, in beat\nRuntimeError: x\n',
+    HEADER + frames(2) + '  File "/data/tools/factory-0A1B/dispatch.py", line 7, in beat\n',
+    HEADER + frames(2) + '  File "/data/tools/factory-xyz/dispatch.py", line 7, in beat\n',
+    HEADER + frames(2) + '  File "/data/tools/factoryx/dispatch.py", line 7, in beat\n',
+    HEADER + frames(2) + '  File "/data/tools/factory/',
+    HEADER + frames(2) + '  File "/data/tools/factory-/x.py"',
+    HEADER + '\tFile "/data/tools/factory/a.py", line 1, in f\n',
+    HEADER + ' \t File "/data/tools/factory/a.py", line 1, in f\n',
+    HEADER + 'File "/data/tools/factory/a.py", line 1, in f\n',
+    HEADER + '  File "/data/tools/factory/a.py", line 1, in f',
+    HEADER + frames(2) + FACTORY_FRAME,
+    (HEADER + frames(2) + FACTORY_FRAME + "\n").replace("\n", "\r\n"),
+    (HEADER + frames(2)).replace("\n", "\r\n") + FACTORY_FRAME + "\r\n",
+    HEADER.replace("\n", "\r\n") + frames(2) + FACTORY_FRAME + "\n",
+    ordinary(4) + HEADER + frames(1) + FACTORY_FRAME + "\nRuntimeError\n",
+    HEADER + frames(1) + FACTORY_FRAME + "\nx\n" + HEADER + frames(2) + '  File "/data/tools/factory-ab/y.py", line 2\n',
+    HEADER + frames(2) + FACTORY_FRAME + "\n" + HEADER + frames(2) + FACTORY_FRAME + "\n",
+    HEADER + frames(2) + "    \n \t \n" + FACTORY_FRAME + "\n",
+    HEADER + frames(2) + "\n" + FACTORY_FRAME + "\n",
+    HEADER + frames(2) + "x\n" + FACTORY_FRAME + "\n",
+    HEADER + "\t\t\t\n \n" + FACTORY_FRAME + "\n",
+    "prefix " + HEADER + frames(2) + FACTORY_FRAME + "\n",
+    HEADER + FACTORY_FRAME + " " + HEADER + FACTORY_FRAME,
+    "SWITCHED BACK to checkout abc\nDOCTOR FAULT x\nthe ceiling of 12 job folders y\nunder half the floor z",
+    "the ceiling of 12 job folders y\nDOCTOR FAULT x",
+    "the ceiling of x job folders y",
+    "the ceiling of 12 job folder",
+    "DOCTOR FAULT",
+    "x DOCTOR FAULT a\r\nb",
+    "under half the floor",
+    HEADER + frames(2) + "DOCTOR FAULT x\n",
+    HEADER + frames(2) + FACTORY_FRAME + "\nDOCTOR FAULT x\n",
+    "DOCTOR FAULT x\n" + HEADER + frames(2) + FACTORY_FRAME + "\n",
+]
+
+CHECKOUT_TOKENS = [
+    HEADER.rstrip("\n"),
+    '  File "/app/x.py", line 1, in f',
+    "    v = g()",
+    '\tFile "/data/tools/factory/a.py", line 3, in h',
+    ' File "/data/tools/factory-ab12/a.py", line 3, in h',
+    "ValueError: x",
+    "",
+    "  ",
+    "SWITCHED BACK to checkout x",
+    "DOCTOR FAULT y",
+    "the ceiling of 3 job folders z",
+    "under half the floor w",
+]
+
+
+def wt_orderings():
+    out = []
+    for words in itertools.permutations(("wt new", "plan marker", "failed"), 3):
+        for sep in (" ", "\n", ".", ""):
+            out.append(sep.join(words))
+    return out
+
+
+WT_HAND = [
+    "",
+    "wt new failed",
+    "WT NEW FAILED",
+    "Wt New Cannot",
+    "failed wt new",
+    "plan marker",
+    "plan marker wt new failed",
+    "plan marker\nwt new failed",
+    "wt new plan marker failed",
+    "wt new failed plan marker",
+    "failed plan marker wt new",
+    "plan marker failed wt new",
+    "wt new refused, o/r#5 has no plan marker, so no worktree was made",
+    "wt new refused, o/r#5 has no Plan Marker, so no worktree was made",
+    "wt new plan marker wt new failed",
+    "plan marker wt new plan marker failed",
+    "plan marker wt new failed plan marker",
+    "plan marker wt new failed plan marker wt new refused",
+    "plan marker failed plan marker wt new",
+    "xplan marker wt new failed",
+    "plan markers wt new failed",
+    "plan marker wt new failed",
+    "wt newt failed",
+    "swt new failed",
+    "wt new could not",
+    "wt new could  not",
+    "wt new crashes",
+    "wt new crash_x",
+    "wt new refusal",
+    "wt new failure plan marker",
+    "failed\nwt new\nplan marker\n",
+    "wt new\nfailed\nplan marker\nfailed",
+    "wt  new failed",
+    "wt\nnew failed",
+    "cannot wt new",
+    "cannotwt new",
+    "wt new cannotx",
+    "wt new unfailed",
+    "wt new fail",
+    "wt new \u017fail failed",
+    "wt new f\u00e4iled",
+    "\u212a wt new failed",
+    "lan marker wt new failed",
+    "an marker wt new failed",
+    "plan marker wt new failed" * 3,
+    "plan marker wt new fail plan marker wt new cannot",
+] + wt_orderings()
+
+WT_TOKENS = [
+    "wt new", "plan marker", "fail", "cannot", "could not", "x", "WT NEW", "Plan Marker", "crashed",
+    "wt newt", "xplan marker", "refuse", "failed", "wt",
+]
+
+
+class Differential(unittest.TestCase):
+    def same_checkout(self, text):
+        old, new = OLD_CHECKOUT_FAULT.search(text), D.CHECKOUT_FAULT.search(text)
+        self.assertEqual(span(new), span(old), repr(text))
+
+    def same_wt(self, text):
+        old, new = OLD_WT_NEW_FAULT.search(text), D.WT_NEW_FAULT.search(text)
+        self.assertEqual(span(new), span(old), repr(text))
+        if old is not None:
+            self.assertEqual(new.start(), old.start())
+            self.assertEqual(new.end(), old.end())
+            self.assertEqual(new.span(), old.span())
+
+    def test_checkout_texts_of_existing_tests(self):
+        for text in OLD_CHECKOUT_TEXTS:
+            self.same_checkout(text)
+
+    def test_checkout_real_tracebacks_and_alternatives(self):
+        self.assertGreaterEqual(len(CHECKOUT_REAL), 35)
+        for text in CHECKOUT_REAL:
+            self.same_checkout(text)
+
+    def test_checkout_matches_where_expected(self):
+        for text in (CHECKOUT_REAL[2], CHECKOUT_REAL[3]):
+            self.assertIsNotNone(D.CHECKOUT_FAULT.search(text))
+        for text in (CHECKOUT_REAL[0], CHECKOUT_REAL[1], CHECKOUT_REAL[4], CHECKOUT_REAL[5], CHECKOUT_REAL[6]):
+            self.assertIsNone(D.CHECKOUT_FAULT.search(text))
+
+    def test_checkout_exhaustive_short_line_sequences(self):
+        count = 0
+        for size in range(0, 5):
+            for combo in itertools.product(CHECKOUT_TOKENS, repeat=size):
+                for joiner in ("\n", "\r\n"):
+                    for tail in ("", joiner):
+                        self.same_checkout(joiner.join(combo) + tail)
+                        count += 1
+        self.assertGreater(count, 40000)
+
+    def test_checkout_randomised_line_sequences(self):
+        rng = random.Random(5)
+        for _ in range(20000):
+            lines = [rng.choice(CHECKOUT_TOKENS) for _ in range(rng.randint(1, 9))]
+            text = rng.choice(("\n", "\r\n", "\n\n")).join(lines) + rng.choice(("", "\n"))
+            if rng.random() < 0.3:
+                text = rng.choice(("x ", "\t", "  ")) + text
+            self.same_checkout(text)
+
+    def test_wt_hand_cases(self):
+        self.assertGreaterEqual(len(WT_HAND), 70)
+        for text in WT_HAND:
+            self.same_wt(text)
+
+    def test_wt_plan_marker_only_suppresses_what_follows(self):
+        self.assertIsNone(D.WT_NEW_FAULT.search("wt new failed plan marker"))
+        self.assertIsNone(D.WT_NEW_FAULT.search("failed plan marker wt new"))
+        self.assertEqual(D.WT_NEW_FAULT.search("plan marker wt new failed").group(0), "lan marker wt new failed")
+        self.assertEqual(D.WT_NEW_FAULT.search("wt new failed").group(0), "wt new failed")
+        self.assertEqual(D.WT_NEW_FAULT.search("failed wt new").group(0), "failed")
+
+    def test_wt_exhaustive_short_token_sequences(self):
+        count = 0
+        for size in range(0, 5):
+            for combo in itertools.product(WT_TOKENS, repeat=size):
+                for sep in (" ", "", "\n"):
+                    self.same_wt(sep.join(combo))
+                    count += 1
+        self.assertGreater(count, 40000)
+
+    def test_wt_randomised_sequences(self):
+        rng = random.Random(7)
+        pieces = WT_TOKENS + [" ", "\n", "-", "_", "\u212a", "\u017f"]
+        for _ in range(20000):
+            text = "".join(rng.choice(pieces) + rng.choice((" ", "", "\n")) for _ in range(rng.randint(1, 10)))
+            self.same_wt(text)
+
+
+if __name__ == "__main__":
+    unittest.main()
