@@ -14,8 +14,8 @@ const PARTIAL_MATCH_MIN_CHARS = 4
 const FILLER_WORDS = new Set(['an', 'the', 'to', 'of', 'in', 'on', 'for', 'and', 'or', 'with', 'from', 'by', 'at', 'my', 'me', 'is', 'are', 'it', 'its', 'that', 'into', 'as', 'be', 'all', 'any', 'some'])
 
 export type McpCatalogEntry = { name: string; server: string; tool: string; description: string; inputSchema: McpTool['inputSchema'] }
-export type McpSearch = { query?: string; server?: string; limit?: number }
-export type McpSearchResult = { matches: McpCatalogEntry[]; total: number }
+type McpSearch = { query?: string; server?: string; limit?: number }
+type McpSearchResult = { matches: McpCatalogEntry[]; total: number }
 
 const NAME_WORD_SCORE = 4
 const NAME_PART_SCORE = 3

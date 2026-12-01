@@ -3,7 +3,7 @@ import type { McpServer } from '../agents/types.js'
 import { fetchPublic } from '../lib/public-fetch.js'
 import { isRegistryExactSpec, parseNpxLaunch } from './mcp-packages.js'
 
-export type StdioPin = { pinned: true; command: string; args: string[] } | { pinned: false }
+type StdioPin = { pinned: true; command: string; args: string[] } | { pinned: false }
 
 export class McpVersionUnresolvedError extends Error {
     readonly code = 'mcp_version_unresolved'

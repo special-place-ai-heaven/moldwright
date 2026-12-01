@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { constants, type Stats } from 'node:fs'
 import { chmod, type FileHandle, lchown, lstat, mkdir, open, readdir, realpath } from 'node:fs/promises'
-import { basename, dirname, resolve, sep } from 'node:path'
+import { resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { agentDataDbPath, agentDataDir, agentDir, agentEnvPath, agentsDir, codexAuthPath, codexGenerationsDir, codexHomeDir, configPath, connectionConfigPath, connectionDir, connectionEnvPath, connectionsDir, dataDir, dbPath, engineKeyPath, isPathSegment, mcpDir, reposDir, sbxHomeRoot, schedulesDir, sharedDir, sharedEnvPath, soulPath, systemDbPath, toolsDir, triggersDir, workDir, workspaceDir } from '../config/paths.js'
 import { logger } from '../lib/logger.js'
@@ -16,14 +16,12 @@ const PRIVATE_DIR_MODE = 0o700
 const TRAVERSE_ONLY_MODE = 0o711
 const SHARED_ROOT_MODE = 0o2770
 const SETFACL_BATCH = 200
-const GIT_DIR_MODE = 0o755
 const MODE_BITS = 0o7777
 const GROUP_OR_OTHER_WRITE = 0o022
 const O_PATH = 0o10000000
 const PINNED_DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const PINNED_ENTRY_FLAGS = O_PATH | constants.O_NOFOLLOW
 const FIRST_CHILD_FD = 3
-const LOCKED_GIT_PATHS = ['.git/config', '.git/hooks', '.git/info', '.git/objects/info']
 const STRIP_COWORKER_ARGS = ['-x', `u:${COWORKER_UID},d:u:${COWORKER_UID}`]
 
 type PermissionRun = { failures: number }
@@ -146,9 +144,9 @@ async function stripAccessLists(entries: DenyEntry[], run: PermissionRun): Promi
     await setAcl(['-b'], paths, dataDir(), run)
 }
 
-type AccessAction = 'grant' | 'strip' | 'lock'
+type AccessAction = 'grant' | 'strip'
 
-type AccessBatch = { args: string[]; handles: FileHandle[]; dropWrite: boolean }
+type AccessBatch = { args: string[]; handles: FileHandle[] }
 
 type AccessWalk = { uid: number; scope: string; actionOf: (rel: string) => AccessAction; batches: Map<string, AccessBatch>; queued: number; hardlinks: number; run: PermissionRun }
 
@@ -168,20 +166,10 @@ function setAclOnPinned(args: string[], fds: number[]): Promise<void> {
     })
 }
 
-async function dropGroupWrite(walk: AccessWalk, handle: FileHandle): Promise<void> {
-    try {
-        const { mode } = await handle.stat()
-        if (mode & GROUP_OR_OTHER_WRITE) await chmod(pinnedPath(handle), mode & MODE_BITS & ~GROUP_OR_OTHER_WRITE)
-    } catch (err) {
-        runWarning(walk.run, { path: walk.scope, err: (err as Error).message }, 'mode left as is')
-    }
-}
-
 async function applyQueued(walk: AccessWalk): Promise<void> {
-    for (const { args, handles, dropWrite } of walk.batches.values()) {
+    for (const { args, handles } of walk.batches.values()) {
         try {
             await setAclOnPinned(args, handles.map(handle => handle.fd))
-            if (dropWrite) for (const handle of handles) await dropGroupWrite(walk, handle)
         } catch (err) {
             runWarning(walk.run, { path: walk.scope, err: (err as Error).message }, 'access list left as is')
         } finally {
@@ -192,18 +180,18 @@ async function applyQueued(walk: AccessWalk): Promise<void> {
     walk.queued = 0
 }
 
-async function queueAccess(walk: AccessWalk, args: string[], handle: FileHandle, dropWrite = false): Promise<void> {
-    const key = `${dropWrite} ${args.join(' ')}`
+async function queueAccess(walk: AccessWalk, args: string[], handle: FileHandle): Promise<void> {
+    const key = args.join(' ')
     const batch = walk.batches.get(key)
     if (batch) batch.handles.push(handle)
-    else walk.batches.set(key, { args, handles: [handle], dropWrite })
+    else walk.batches.set(key, { args, handles: [handle] })
     walk.queued++
     if (walk.queued >= SETFACL_BATCH) await applyQueued(walk)
 }
 
 async function queueEntry(walk: AccessWalk, handle: FileHandle, info: Stats, rel: string): Promise<void> {
     const action = walk.actionOf(rel)
-    if (action !== 'grant') return queueAccess(walk, STRIP_COWORKER_ARGS, handle, action === 'lock')
+    if (action !== 'grant') return queueAccess(walk, STRIP_COWORKER_ARGS, handle)
     if (info.isDirectory() || info.nlink === 1) return queueAccess(walk, grantArgs(walk.uid, info.isDirectory()), handle)
     walk.hardlinks++
     await handle.close()
@@ -374,82 +362,5 @@ export async function prepareSandboxRoot(root: string): Promise<boolean> {
     } catch (err) {
         logger.warn({ path: root, err: (err as Error).message }, 'sandbox root: left as is')
         return false
-    }
-}
-
-type JobTreeResult = { ok: true } | { ok: false; reason: string }
-
-const jobRefused = (reason: string): JobTreeResult => ({ ok: false, reason })
-
-const jobAction = (rel: string): AccessAction => (LOCKED_GIT_PATHS.some(path => rel === path || rel.startsWith(`${path}/`)) ? 'lock' : 'grant')
-
-async function openBelow(parent: FileHandle, name: string, flags: number, opened: FileHandle[]): Promise<FileHandle | null> {
-    const handle = await open(pinnedPath(parent, name), flags).catch(() => null)
-    if (handle) opened.push(handle)
-    return handle
-}
-
-async function openJobDir(root: string, job: string, opened: FileHandle[]): Promise<FileHandle | null> {
-    let dir = await open(root, PINNED_DIR_FLAGS).catch(() => null)
-    if (dir) opened.push(dir)
-    for (const name of [basename(dirname(job)), basename(job)]) dir = dir && (await openBelow(dir, name, PINNED_DIR_FLAGS, opened))
-    return dir
-}
-
-async function engineEntryBelow(parent: FileHandle, name: string, kind: 'file' | 'dir', uid: number, opened: FileHandle[]): Promise<FileHandle | null> {
-    const handle = await openBelow(parent, name, PINNED_ENTRY_FLAGS, opened)
-    if (!handle) return null
-    const info = await handle.stat()
-    return info.uid === uid && (kind === 'dir' ? info.isDirectory() : info.isFile()) ? handle : null
-}
-
-async function engineDirBelow(parent: FileHandle, name: string, uid: number, opened: FileHandle[]): Promise<FileHandle | null> {
-    try {
-        await mkdir(pinnedPath(parent, name), { mode: GIT_DIR_MODE })
-    } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
-    }
-    return engineEntryBelow(parent, name, 'dir', uid, opened)
-}
-
-async function gitRefusal(job: FileHandle, uid: number, opened: FileHandle[]): Promise<string | null> {
-    const git = await openBelow(job, '.git', PINNED_ENTRY_FLAGS, opened)
-    if (!git) return 'not a git checkout'
-    const info = await git.stat()
-    if (info.isFile()) return 'legacy worktree'
-    if (!info.isDirectory() || info.uid !== uid) return 'the .git folder is not an engine-owned directory'
-    for (const name of ['hooks', 'info']) if (!(await engineDirBelow(git, name, uid, opened))) return 'a git folder is not an engine-owned directory'
-    const objects = await engineDirBelow(git, 'objects', uid, opened)
-    if (!objects || !(await engineDirBelow(objects, 'info', uid, opened))) return 'a git folder is not an engine-owned directory'
-    if (!(await engineEntryBelow(git, 'config', 'file', uid, opened))) return 'the git config is not an engine-owned file'
-    return null
-}
-
-async function prepareJob(job: string, opened: FileHandle[]): Promise<JobTreeResult> {
-    const root = dirname(dirname(job))
-    if (!configuredExtraRoots().includes(root)) return jobRefused('not a job folder of an extra root')
-    if (containsPath(root, resolve(dataDir()))) return jobRefused('the extra root holds the data dir')
-    if ((await realpath(job).catch(() => null)) !== job) return jobRefused('the job folder is not canonical')
-    if (!(await imageCoworkerPresent())) return jobRefused('the sandbox user is absent')
-    const dir = await openJobDir(root, job, opened)
-    if (!dir) return jobRefused('the job folder is not a real directory')
-    const uid = engineUid()
-    const refusal = await gitRefusal(dir, uid, opened)
-    if (refusal) return jobRefused(refusal)
-    const run = newRun()
-    await shareRoot(job, dir, run)
-    await walkAccess(dir, job, uid, jobAction, run)
-    return run.failures === 0 ? { ok: true } : jobRefused('the access entries were not all set')
-}
-
-export async function prepareJobTree(jobDir: string): Promise<JobTreeResult> {
-    const opened: FileHandle[] = []
-    try {
-        return await prepareJob(resolve(jobDir), opened)
-    } catch (err) {
-        logger.warn({ path: jobDir, err: (err as Error).message }, 'job tree: left as is')
-        return jobRefused('the job tree could not be prepared')
-    } finally {
-        await Promise.all(opened.map(handle => handle.close()))
     }
 }
