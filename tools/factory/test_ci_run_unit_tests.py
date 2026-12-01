@@ -70,7 +70,7 @@ def run_step(work, files, required_ok=True):
         fh.write(src[:start] + "REQUIRED = ('test_req.T.test_required',)\n" + src[end:])
     os.makedirs(os.path.join(work, "ci"))
     files = dict(files, **{"ci/run_unit_tests.py": FORGED_PR_RUNNER, "test_req.py": (
-        "import unittest\n"
+        "import tempfile, unittest\n"
         "class T(unittest.TestCase):\n"
         "    def test_required(self):\n"
         "        self.assertTrue(%s)\n" % required_ok)})
@@ -95,11 +95,37 @@ class RunUnitTests(unittest.TestCase):
             self.assertIn("skipped=1", proc.stderr)
 
     def test_a_pr_module_patching_unittest_cannot_pass_the_required_tests(self):
-        with tempfile.TemporaryDirectory() as work:
-            proc = run_step(work, {"test_evil.py": (
-                "import unittest\n"
+        evil = ("import unittest\n"
                 "unittest.TestCase.run = lambda self, result=None: result.addSuccess(self) if result else None\n"
-                "unittest.TextTestResult.addFailure = unittest.TextTestResult.addSuccess\n")}, required_ok=False)
+                "unittest.TextTestResult.addFailure = unittest.TextTestResult.addSuccess\n")
+        with tempfile.TemporaryDirectory() as work:
+            proc = run_step(work, {"test_evil.py": evil, "tempfile.py": evil + "from shutil import *\n"}, required_ok=False)
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("::error::required bwrap tests not all run and ok", proc.stderr)
             self.assertIn("missing=test_req.T.test_required", proc.stderr)
+
+    def test_required_tests_import_only_gate_files(self):
+        import ast, re, sys
+        sys.path.insert(0, ROOT)
+        import gatefiles
+        src = open(RUNNER, encoding="utf-8").read()
+        todo = sorted({n.split(".")[0] for n in re.findall(r'"(test_\w+\.\w+\.\w+)"', src)})
+        self.assertEqual(todo, ["test_publication_recovery", "test_testrun"])
+        local = {f[:-3] for f in os.listdir(ROOT) if f.endswith(".py")}
+        self.assertEqual(local & set(sys.stdlib_module_names), set())
+        seen = set()
+        while todo:
+            m = todo.pop()
+            if m in seen:
+                continue
+            seen.add(m)
+            with open(os.path.join(ROOT, m + ".py"), encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            for n in ast.walk(tree):
+                if isinstance(n, ast.Import):
+                    todo += [a.name.split(".")[0] for a in n.names if a.name.split(".")[0] in local]
+                elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module and n.module.split(".")[0] in local:
+                    todo.append(n.module.split(".")[0])
+        files = gatefiles.load()
+        self.assertEqual(sorted(m for m in seen if "tools/factory/%s.py" % m not in files), [])
+        self.assertIn("tools/factory/ci/run_unit_tests.py", files)

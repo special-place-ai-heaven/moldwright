@@ -172,6 +172,8 @@ def b006_factory_tests(full, pr, t):
         return False, "not passed, needs review: " + why
     try:
         if pr["base"]["repo"]["id"] != B006_REPO_ID:
+            if B006_REPO in (full, pr["base"]["repo"].get("full_name")):
+                return no("repo named %s has id %s, not %d" % (B006_REPO, pr["base"]["repo"]["id"], B006_REPO_ID))
             return None, "not moldwright"
         h, b = pr["head"]["sha"], pr["base"]["sha"]
         if not all(isinstance(x, str) and SHA40.fullmatch(x) for x in (h, b, t)):

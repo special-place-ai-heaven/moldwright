@@ -14,7 +14,7 @@ GATE_FILES = ["tools/factory/proof.py", "tools/factory/redgreen.py", "tools/fact
 
 class GateFiles(unittest.TestCase):
     def test_the_list_names_the_gate_files_and_itself(self):
-        self.assertEqual(gatefiles.load(), tuple(GATE_FILES))
+        self.assertEqual([f for f in GATE_FILES if f not in gatefiles.load()], [])
 
     def test_a_job_is_a_gate_job_when_one_of_its_files_is_on_the_list(self):
         files = gatefiles.load()

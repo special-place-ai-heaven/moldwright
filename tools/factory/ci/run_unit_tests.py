@@ -16,7 +16,7 @@ REQUIRED = (
 )
 CHILD = """
 import json, sys, unittest
-sys.path.insert(0, ".")
+sys.path.append(".")
 out, names = sys.argv[1], sys.argv[2:]
 ok = []
 class R(unittest.TextTestResult):
