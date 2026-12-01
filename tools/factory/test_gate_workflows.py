@@ -1,9 +1,22 @@
-import os, re, sys, unittest
+import json, os, re, subprocess, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate as G
+import gatecover
 
 WF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows")
 PR_CODE = re.compile(r"(?<![\w/.])(\./|tools/|scripts/|packages/|apps/)\S*\.(py|mjs|cjs|js|ts|sh)\b|unittest discover|pnpm install|npm (ci|install)(?!.*--ignore-scripts)|pip install(?!.*--require-hashes)")
+
+HOSTED = ("ubuntu-latest", "ubuntu-24.04")
+GUARD = """name: %s
+        shell: bash
+        env:
+          RUNNER_ENV: ${{ runner.environment }}
+        run: |
+          if [ "$RUNNER_ENV" != "github-hosted" ]; then
+            echo "::error::gate job refused: runner.environment is '$RUNNER_ENV', not github-hosted"
+            exit 1
+          fi
+""" % G.HOSTED_GUARD
 
 
 def jobs(text):
@@ -23,13 +36,16 @@ def read(path):
 def problems(text, check):
     body, steps = jobs(text)[check]
     bad = []
+    if not steps or steps[0] != GUARD:
+        bad.append("first step is not the %s guard" % G.HOSTED_GUARD)
+    steps = steps[1:]
     if not steps or not steps[0].startswith("uses: actions/checkout@") or "persist-credentials: false" not in steps[0]:
-        bad.append("first step is not a checkout with persist-credentials: false")
+        bad.append("checkout after the guard is not a checkout with persist-credentials: false")
     gb = steps[1] if len(steps) > 1 else ""
     for need in ('wc -w)" -eq 3', 'test "$(git rev-parse HEAD^2)" = "$PR_HEAD"', "PR_HEAD: ${{ github.event.pull_request.head.sha }}",
                  "BASE=$(git rev-parse --verify 'HEAD^1^{commit}')", 'git worktree add --detach "$RUNNER_TEMP/gatebase" "$BASE"', 'echo "GATEBASE $BASE"'):
         if not gb.startswith("name: Gate base") or need not in gb:
-            bad.append("second step is not Gate base with: " + need)
+            bad.append("step after checkout is not Gate base with: " + need)
     for s in steps[2:]:
         run = s.split("run:", 1)[1] if "run:" in s else ""
         if PR_CODE.search(re.sub(r'--prepare "[^"]*"', "", run).replace("$RUNNER_TEMP/gatebase/", "/gb/")):
@@ -61,10 +77,40 @@ class GateWorkflows(unittest.TestCase):
             self.assertIn("unittest discover", jobs(read(wf))[tests][0])
             self.assertNotIn(tests, [n for n, _ in G.GATE_CHECKS])
 
+    def test_the_hosted_guard_exits_non_zero_off_github_hosted(self):
+        script = GUARD.split("run: |\n", 1)[1]
+        for env, want in (("self-hosted", 1), ("", 1), ("github-hosted", 0)):
+            with self.subTest(env):
+                r = subprocess.run(["bash", "-e", "-c", script], env={"PATH": os.environ["PATH"], "RUNNER_ENV": env}, capture_output=True, text=True)
+                self.assertEqual(r.returncode, want, r.stdout)
+        for name, wf in G.GATE_CHECKS:
+            with self.subTest(name):
+                self.assertEqual(jobs(read(wf))[name][1][0], GUARD)
+
+    def test_gate_jobs_are_pinned_to_github_hosted_runners(self):
+        for name, wf in G.GATE_CHECKS:
+            with self.subTest(name):
+                body = jobs(read(wf))[name][0]
+                self.assertIn(re.search(r"(?m)^    runs-on: (.+)$", body).group(1).strip(), HOSTED)
+                self.assertNotIn("needs.route", body)
+        for wf, tests in (("no-stubs.yml", "No-stubs checker unit tests"), ("no-comments.yml", "No-comments checker unit tests")):
+            self.assertIn("needs.route.outputs.light", jobs(read(wf))[tests][0])
+
+    def test_the_guard_is_a_gate_file(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gatefiles.json")) as f:
+            listed = set(json.load(f)["files"])
+        for _, wf in G.GATE_CHECKS:
+            with self.subTest(wf):
+                self.assertIn(wf, listed)
+                self.assertIn(wf, gatecover.EXTRAS)
+                self.assertTrue(any(wf.startswith(r[:-2]) for r in G.GATEFILE_ROOTS))
+
     def test_the_checker_flags_each_broken_rule(self):
         good = read("no-stubs.yml")
         for edit, want in (
             (lambda t: t.replace("          persist-credentials: false\n", "", 1), "persist-credentials"),
+            (lambda t: t.replace("      - " + GUARD, "", 1), "guard"),
+            (lambda t: t.replace('!= "github-hosted"', '= "self-hosted"', 1), "guard"),
             (lambda t: t.replace('          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"\n', "", 1), "HEAD^2"),
             (lambda t: t.replace("wc -w)\" -eq 3", "wc -w)\" -ge 2", 1), "-eq 3"),
             (lambda t: t.replace('"$RUNNER_TEMP/gatebase/scripts/no-stubs/check.py"', "scripts/no-stubs/check.py", 1), "runs PR code"),

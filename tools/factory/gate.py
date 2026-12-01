@@ -145,6 +145,7 @@ def run_logs(repo, run_id):
     return zipfile.ZipFile(io.BytesIO(r.stdout))
 
 
+HOSTED_GUARD = "Runner is GitHub-hosted"
 GATEBASE_RE = re.compile(r"^\S+ GATEBASE ([0-9a-f]{40})\r?$")
 
 
@@ -153,7 +154,7 @@ def gatebase(repo, run_id, job):
     gb = [x for x in steps if x.get("name") == "Gate base"]
     if len(gb) != 1 or (gb[0].get("status"), gb[0].get("conclusion")) != ("completed", "success"):
         raise InScope("job %s has no successful 'Gate base' step" % job.get("id"))
-    if not all(x["name"] == "Set up job" or x["name"].startswith("Run actions/checkout@") for x in steps if x["number"] < gb[0]["number"]):
+    if not all(x["name"] in ("Set up job", HOSTED_GUARD) or x["name"].startswith("Run actions/checkout@") for x in steps if x["number"] < gb[0]["number"]):
         raise InScope("job %s runs a step before 'Gate base'" % job.get("id"))
     entry = "%s/%d_Gate base.txt" % (job["name"], gb[0]["number"])
     with run_logs(repo, run_id) as z:

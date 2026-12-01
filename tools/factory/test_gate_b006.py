@@ -241,6 +241,14 @@ class B006(unittest.TestCase):
         job = w["paths"]["actions/runs/%d/jobs" % RUN]["jobs"][0]
         job["steps"] = steps("Set up job", "Lint", "Gate base", "Unit tests")
         self.assertNotPassed(self.run_gate(w), "before 'Gate base'")
+        for guard, ok in ((G.HOSTED_GUARD, True), ("Runner is self-hosted", False)):
+            w = world()
+            w["paths"]["actions/runs/%d/jobs" % RUN]["jobs"][0]["steps"] = steps("Set up job", guard, "Gate base", "Lint", "Unit tests")
+            res = self.run_gate(w)
+            if ok:
+                self.assertTrue(res[0], res[1])
+            else:
+                self.assertNotPassed(res, "before 'Gate base'")
         w = world()
         w["paths"]["actions/runs/%d/jobs" % RUN]["jobs"][0]["steps"][2]["conclusion"] = "failure"
         self.assertNotPassed(self.run_gate(w), "no successful 'Gate base'")
