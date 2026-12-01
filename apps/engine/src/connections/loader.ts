@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { CONNECTION_TOKEN_KEY, RERUN_CONNECTION_ID, connectionConfigSchema, type ConnectionSummary } from '@moldwright/contracts'
+import { CONNECTION_TOKEN_KEY, DEFAULT_CONNECTION_MODELS, RERUN_CONNECTION_ID, connectionConfigSchema, modelLabel, type ConnectionSummary, type DiscoveredModel } from '@moldwright/contracts'
 import { connectionConfigPath, connectionEnvPath, connectionsDir } from '../config/paths.js'
 import { readEnvFile } from '../lib/env-file.js'
 import { env } from '../config/env.js'
@@ -53,6 +53,15 @@ export function toSummary(connection: LoadedConnection): ConnectionSummary {
         signIn: connection.config.provider === 'claude' ? claudeSignInLeft(connection) : null,
         cliModels: readCliModels(connection.id),
         providerModels: connection.config.provider === 'opencode' ? opencodeProviderModels() : null,
-        discoveredModels: connection.config.provider === 'custom' ? customDiscoveredModels(connection.id) : providerDiscoveredModels(connection.id),
+        discoveredModels: discoveredModelsOf(connection),
     }
+}
+
+function discoveredModelsOf(connection: LoadedConnection): DiscoveredModel[] | null {
+    const { provider } = connection.config
+    if (provider === 'custom') return customDiscoveredModels(connection.id)
+    const discovered = providerDiscoveredModels(connection.id)
+    if (provider === 'opencode' || discovered?.length) return discovered
+    const cliModels = provider === 'codex' ? readCliModels(connection.id)?.models : undefined
+    return (cliModels?.length ? cliModels : DEFAULT_CONNECTION_MODELS[provider]).map(id => ({ id, label: modelLabel(id), contextWindow: null }))
 }

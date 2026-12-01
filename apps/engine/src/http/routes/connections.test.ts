@@ -459,6 +459,6 @@ describe('live provider model lists', () => {
     it('carries no live list while the read has not succeeded, so the fixed list stands in', async () => {
         const created = (await (await post('/', { name: 'OpenAI', provider: 'openai', keys: { OPENAI_API_KEY: 'sk-openai' } })).json()) as Summary
         const { connections } = (await (await connectionRoutes.request('/')).json()) as { connections: (Summary & { discoveredModels: unknown })[] }
-        expect(connections.find(c => c.id === created.id)?.discoveredModels).toBeNull()
+        expect((connections.find(c => c.id === created.id)?.discoveredModels as { id: string }[]).map(model => model.id)).toEqual(DEFAULT_CONNECTION_MODELS.openai)
     })
 })
