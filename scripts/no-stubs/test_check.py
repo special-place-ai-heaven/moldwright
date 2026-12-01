@@ -1,4 +1,4 @@
-import os, sys, unittest
+import contextlib, io, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check
 
@@ -55,6 +55,28 @@ class Check(unittest.TestCase):
         self.assertEqual(len(hits), 3)
         self.assertTrue(all(h["kind"] == "skipped test" for h in hits))
 
+
+    def test_a_pr_gitattributes_cannot_hide_an_added_skip(self):
+        def sh(*a):
+            subprocess.run(list(a), cwd=root, check=True, capture_output=True)
+        root = tempfile.mkdtemp()
+        sh("git", "init", "-q")
+        sh("git", "config", "user.email", "t@t")
+        sh("git", "config", "user.name", "t")
+        sh("git", "commit", "-q", "--allow-empty", "-m", "base")
+        base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
+        for name, text in ((".gitattributes", "*.ts -diff\n"), ("a.test.ts", "it.skip('off', () => {})\n")):
+            with open(os.path.join(root, name), "w") as f:
+                f.write(text)
+        sh("git", "add", "-A")
+        sh("git", "commit", "-qm", "head")
+        cwd = os.getcwd()
+        os.chdir(root)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check.main(base), 1)
+        finally:
+            os.chdir(cwd)
 
 
 if __name__ == "__main__":
