@@ -1,20 +1,12 @@
 'use client'
 
-import type { SubscriptionProvider } from '@/components/agent/ModelPickerProviders'
-import type { AddableProvider } from '@/lib/engine/ai-sources'
+import { KEY_PROVIDERS, type AddableProvider } from '@/lib/engine/ai-sources'
 import { ProviderIcon } from '@/lib/engine/provider-icons'
-
-export const PLANS: Record<SubscriptionProvider, { name: string }> = {
-    claude: { name: 'Claude' },
-    codex: { name: 'ChatGPT' },
-}
-
-const KEY_LOGOS = ['openrouter', 'anthropic', 'openai', 'google'] as const
 
 export function KeyLogos({ className = 'size-3.5' }: { className?: string }) {
     return (
         <span className="flex items-center gap-2">
-            {KEY_LOGOS.map(provider => (
+            {KEY_PROVIDERS.map(provider => (
                 <ProviderIcon key={provider} provider={provider} className={className} />
             ))}
         </span>

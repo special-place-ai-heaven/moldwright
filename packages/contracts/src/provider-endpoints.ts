@@ -3,6 +3,14 @@ export const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models'
 export const GOOGLE_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 export const ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models'
 
+export const PROVIDER_API_KEY_URLS = {
+    anthropic: 'https://console.anthropic.com/settings/keys',
+    openai: 'https://platform.openai.com/api-keys',
+    google: 'https://aistudio.google.com/apikey',
+    openrouter: 'https://openrouter.ai/keys',
+    opencode: 'https://opencode.ai/auth',
+} as const
+
 export const CLAUDE_OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
 export const CLAUDE_OAUTH_TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
 export const CLAUDE_OAUTH_AUTHORIZE_URL = 'https://claude.ai/oauth/authorize'

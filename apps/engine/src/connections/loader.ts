@@ -8,7 +8,7 @@ import { isCredentialRejected } from './credential-rejections.js'
 import { claudeSignInLeft } from './claude-token.js'
 import { readCliModels } from './cli-models.js'
 import { readPlanLimits } from './plan-limits.js'
-import { opencodeProviderModels } from './opencode-catalog.js'
+import { liveOpencodeProviderModels } from './opencode-catalog.js'
 import { customDiscoveredModels } from './custom-catalog.js'
 import { listsProviderModels, providerDiscoveredModels } from './provider-catalog.js'
 import type { LoadedConnection } from './types.js'
@@ -52,7 +52,7 @@ export function toSummary(connection: LoadedConnection): ConnectionSummary {
         planLimits: readPlanLimits(connection.id),
         signIn: connection.config.provider === 'claude' ? claudeSignInLeft(connection) : null,
         cliModels: readCliModels(connection.id),
-        providerModels: connection.config.provider === 'opencode' ? opencodeProviderModels() : null,
+        providerModels: connection.config.provider === 'opencode' ? liveOpencodeProviderModels() : null,
         ...discoveredModelsOf(connection),
     }
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import { PROVIDER_LABELS } from '@moldwright/contracts'
 import { ScrollFade } from '@moldwright/ui/primitives'
 import { useTranslations } from 'next-intl'
 import type { ReactNode } from 'react'
@@ -13,7 +14,6 @@ import { useClaudeOAuth } from '@/components/connections/use-claude-oauth'
 import { useCodexDeviceAuth } from '@/components/connections/use-codex-device-auth'
 
 import { DeclineButton, OfferFooter } from './offer-footer'
-import { PLANS } from './offer-plans'
 import type { KeysResult } from './SubscriptionOffer'
 
 type PlanConnectStepProps = {
@@ -53,7 +53,7 @@ function ChatGptPlanConnect({ onBack, onSkip, onKeys, onDone }: ProviderConnectP
 type PlanTranslator = ReturnType<typeof useTranslations<'dialogs.subscriptionOffer.plan'>>
 
 function letsGo(provider: SubscriptionProvider, onDone: () => void, t: PlanTranslator) {
-    const { name } = PLANS[provider]
+    const name = PROVIDER_LABELS[provider]
     return (linked: boolean): TrackStep => ({
         title: linked ? t('linked', { name }) : t('switching', { name }),
         body: <LetsGoButton disabled={!linked} onClick={onDone} />,
@@ -68,7 +68,7 @@ function PlanConnectFrame({ provider, connected, onBack, onSkip, children }: Pla
         <>
             <ScrollFade className="-mx-1 -mt-1 min-h-0 flex-1 px-1 pt-1 pb-6">
                 <div className="flex flex-col gap-6">
-                    <h2 className="text-lg font-semibold">{t('title', { name: PLANS[provider].name })}</h2>
+                    <h2 className="text-lg font-semibold">{t('title', { name: PROVIDER_LABELS[provider] })}</h2>
                     {children}
                 </div>
             </ScrollFade>

@@ -74,31 +74,31 @@
         "guide": {
             "anthropic": {
                 "title": "So bekommst du deinen Anthropic-Schlüssel",
-                "step1": "Öffne die [Anthropic Console](https://console.anthropic.com/settings/keys) und melde dich an.",
+                "step1": "Öffne die [Anthropic Console]({url}) und melde dich an.",
                 "step2": "Klick auf **Create Key** und gib ihm einen Namen, zum Beispiel \"Moldwright\".",
                 "step3": "Kopiere den Schlüssel (er beginnt mit `sk-ant-`) und füge ihn oben ein. Er wird nur einmal angezeigt."
             },
             "openai": {
                 "title": "So bekommst du deinen OpenAI-Schlüssel",
-                "step1": "Öffne die [OpenAI API keys](https://platform.openai.com/api-keys) und melde dich an.",
+                "step1": "Öffne die [OpenAI API keys]({url}) und melde dich an.",
                 "step2": "Klick auf **Create new secret key** und gib ihm einen Namen, zum Beispiel \"Moldwright\".",
                 "step3": "Kopiere den Schlüssel (er beginnt mit `sk-`) und füge ihn oben ein. Er wird nur einmal angezeigt."
             },
             "google": {
                 "title": "So bekommst du deinen Google-Schlüssel",
-                "step1": "Öffne [Google AI Studio](https://aistudio.google.com/apikey) und melde dich mit deinem Google-Konto an.",
+                "step1": "Öffne [Google AI Studio]({url}) und melde dich mit deinem Google-Konto an.",
                 "step2": "Klick auf **Create API key** und wähle ein Google-Cloud-Projekt.",
                 "step3": "Kopiere den Schlüssel und füge ihn oben ein."
             },
             "openrouter": {
                 "title": "So bekommst du deinen OpenRouter-Schlüssel",
-                "step1": "Öffne die [OpenRouter keys](https://openrouter.ai/keys) und melde dich an.",
+                "step1": "Öffne die [OpenRouter keys]({url}) und melde dich an.",
                 "step2": "Klick auf **Create API Key** und lade Guthaben auf, falls dein Kontostand leer ist.",
                 "step3": "Kopiere den Schlüssel (er beginnt mit `sk-or-`) und füge ihn oben ein. Er wird nur einmal angezeigt."
             },
             "opencode": {
                 "title": "So bekommst du deinen OpenCode-Schlüssel",
-                "step1": "Öffne [OpenCode](https://opencode.ai/auth) und melde dich an.",
+                "step1": "Öffne [OpenCode]({url}) und melde dich an.",
                 "step2": "Abonniere **OpenCode Go** oder lade Guthaben auf, um die Console-Modelle zu nutzen.",
                 "step3": "Erstelle einen API-Schlüssel, kopiere ihn (er beginnt mit `oc_sk_`) und füge ihn oben ein."
             }

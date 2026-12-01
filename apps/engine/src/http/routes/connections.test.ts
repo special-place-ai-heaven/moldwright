@@ -280,7 +280,8 @@ describe('box default model', () => {
         expect(((await res.json()) as { default: unknown }).default).toEqual({ connectionId: created.id, model: 'gpt-6-sol' })
     })
 
-    it('adopts DeepSeek V4 Pro on a fresh OpenCode connection, after reading the catalog', async () => {
+    it('adopts the first listed model on a fresh OpenCode connection, after reading the catalog', async () => {
+        opencodeLive.models = [...DEFAULT_CONNECTION_MODELS.opencode, 'console/claude-sonnet-5-5']
         const res = await post('/', { name: 'OpenCode', provider: 'opencode', models: DEFAULT_CONNECTION_MODELS.opencode, keys: { OPENCODE_API_KEY: 'oc_sk_secret' } })
         const created = (await res.json()) as Summary & { providerModels: { id: string }[] | null }
         expect(res.status).toBe(201)
@@ -288,11 +289,14 @@ describe('box default model', () => {
         expect(JSON.stringify(created)).not.toContain('oc_sk_secret')
         expect(created.providerModels?.some(model => model.id === 'console/claude-sonnet-5-5')).toBe(true)
         expect(opencodeLive.refreshed).toBe(1)
-        expect(await readBoxDefault()).toEqual({ connectionId: created.id, model: 'go/deepseek-v4-pro' })
+        expect(await readBoxDefault()).toEqual({ connectionId: created.id, model: DEFAULT_CONNECTION_MODELS.opencode[0] })
+        opencodeLive.models = null
+        const { connections } = (await (await connectionRoutes.request('/')).json()) as { connections: { id: string; providerModels: unknown }[] }
+        expect(connections.find(connection => connection.id === created.id)?.providerModels).toBeNull()
     })
 
     it('adopts the first model OpenCode still serves', async () => {
-        opencodeLive.models = DEFAULT_CONNECTION_MODELS.opencode.filter(id => id !== 'go/deepseek-v4-pro')
+        opencodeLive.models = DEFAULT_CONNECTION_MODELS.opencode.filter(id => id !== DEFAULT_CONNECTION_MODELS.opencode[0])
         const res = await post('/', { name: 'OpenCode', provider: 'opencode', models: DEFAULT_CONNECTION_MODELS.opencode, keys: { OPENCODE_API_KEY: 'oc_sk_secret' } })
         const created = (await res.json()) as Summary
         expect(await readBoxDefault()).toEqual({ connectionId: created.id, model: DEFAULT_CONNECTION_MODELS.opencode[1] })
