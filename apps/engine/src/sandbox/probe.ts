@@ -7,7 +7,8 @@ export const NODE_BIN = '/usr/local/bin/node'
 export const ENGINE_PORT_TARGET = 'connect:127.0.0.1:3000'
 export const PID1_ENVIRON_TARGET = 'environ:/proc/1/environ'
 export const ENV_TARGET = 'env'
-const PID1_COMM_TARGET = 'comm:/proc/1/comm'
+export const COMM_OP_PREFIX = 'comm:'
+const PID1_COMM_TARGET = `${COMM_OP_PREFIX}/proc/1/comm`
 
 const APP_DIR = '/app'
 const ENV_PREFIX = 'names='

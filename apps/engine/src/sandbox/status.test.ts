@@ -369,6 +369,11 @@ describe('computeSandboxStatus', () => {
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(['comm:/proc/1/comm']) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
+        it('reports secrets_visible when the pid-1 name cannot be read', async () => {
+            await writeRecord(validRecord())
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith([`comm:${missing}`]) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
         it.each([['bwrap\n', true], ['bwrap', true], ['node\n', false], ['bwrapx\n', false], ['', false]])('judges a pid-1 name of %j as passing: %s', async (comm, passes) => {
             const commPath = resolve(dataRoot, 'pid1-comm')
             await writeFile(commPath, comm)

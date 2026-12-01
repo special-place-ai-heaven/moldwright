@@ -8,7 +8,7 @@ import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, engineUid } from '../datadir/coworker-user.js'
 import { childProcessEnv, withEngineOwnedEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
-import { commName, envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
+import { COMM_OP_PREFIX, commName, envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
 import { requestEnv } from './sandbox-env.js'
 
 type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed' | 'secrets_visible'
@@ -478,9 +478,8 @@ const leaksSecrets = (verdict: SecretEnvVerdict): boolean => verdict.digestsMiss
 
 const SANDBOX_PID1_NAME = 'bwrap'
 
-const caseDenied = (result: string): boolean => {
-    const pid1Name = commName(result)
-    if (pid1Name !== null) return pid1Name === SANDBOX_PID1_NAME
+const caseDenied = (target: string, result: string): boolean => {
+    if (target.startsWith(COMM_OP_PREFIX)) return commName(result) === SANDBOX_PID1_NAME
     const verdict = secretEnvVerdict(result, PLANTED_PROBE_ENV)
     return verdict ? !leaksSecrets(verdict) : isDenied(result)
 }
@@ -507,7 +506,7 @@ export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node =
     const result = await runStep(step)
     if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }
     const results = probeResults(result.stdout, targets.length)
-    const visible = targets.map((target, index) => ({ target, result: results[index]! })).filter(({ result }) => !caseDenied(result))
+    const visible = targets.map((target, index) => ({ target, result: results[index]! })).filter(({ target, result }) => !caseDenied(target, result))
     if (visible.length === 0) return { passed: true, output: [] }
     visible.forEach(({ target, result }) => logger.warn({ case: target, ...probeFailureDetail(result) }, 'sandbox: a secret probe case was not refused'))
     return { passed: false, code: 'secrets_visible', reason: SECRETS_VISIBLE_REASON, output: [] }
