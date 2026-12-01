@@ -20,7 +20,6 @@ import { useIsWorkspaceAdmin } from '@/supabase/session/SessionProvider'
 import { useWorkspaceConnections } from '@/hooks/useWorkspaceConnections'
 import {
     keyProviders,
-    PLAN_LABELS,
     connectMethod,
     planProviders,
     providerPitch,
@@ -42,7 +41,7 @@ import { ProviderIcon } from '@/lib/engine/provider-icons'
 import type { BoxConnection, BoxDefault } from '@/lib/engine/types'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
-import { RERUN_CONNECTION_ID } from '@moldwright/contracts'
+import { PROVIDER_LABELS, RERUN_CONNECTION_ID } from '@moldwright/contracts'
 import { BorderBeam } from '@moldwright/ui'
 import { Stripes } from '@moldwright/ui/primitives'
 import { shortDate } from '@moldwright/i18n/format'
@@ -330,7 +329,7 @@ export function SourceGroup({ title, only, sources, credit, taken, onOpen, facto
                         <TooltipDisabledReason key={provider} reason={addDisabledReason}>
                             <Button variant="outline" disabled={!!addDisabledReason} onClick={() => onAdd(provider)}>
                                 <ProviderIcon provider={provider} className="size-4" />
-                                {only === 'plan' ? PLAN_LABELS[provider] : providerPitch(provider, t).title}
+                                {only === 'plan' ? PROVIDER_LABELS[provider] : providerPitch(provider, t).title}
                             </Button>
                         </TooltipDisabledReason>
                     ))}

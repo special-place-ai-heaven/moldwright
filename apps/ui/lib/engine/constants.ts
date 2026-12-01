@@ -1,8 +1,6 @@
-import { RERUN_MODELS, type MoldwrightTier } from '@moldwright/contracts'
+import type { MoldwrightTier } from '@moldwright/contracts'
 
 export const ENGINE_DEFAULT_PORT = 3000
-
-export const RERUN_DEMO_MODEL_IDS = [RERUN_MODELS.balanced, RERUN_MODELS.fast, RERUN_MODELS.smart] as const
 
 export const RERUN_UPSTREAM_MODELS: Record<MoldwrightTier, string> = {
     fast: 'openai/gpt-6-luna',

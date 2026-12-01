@@ -37,15 +37,16 @@ describe('connectMethod', () => {
 })
 
 describe('the OpenCode model list of a connection', () => {
-    it('reads the snapshot until the box reports its own catalog', () => {
-        const rows = opencodeModelRows(opencode(), englishTranslator('connections'))
-        expect(rows).toHaveLength(OPENCODE_SNAPSHOT.length)
-        expect(rows.filter(row => row.enabled).every(row => row.plan === 'go')).toBe(true)
-        expect(rows.some(row => row.isNew)).toBe(false)
+    it('lists only what the connection holds until the box reports its own catalog', () => {
+        const rows = opencodeModelRows(opencode({ models: ['go/glm-5.3'], extraModels: ['console/gpt-6-sol'] }), englishTranslator('connections'))
+        expect(rows.map(row => [row.id, row.enabled, row.info, row.isNew, row.unavailable])).toEqual([
+            ['go/glm-5.3', true, null, false, undefined],
+            ['console/gpt-6-sol', true, null, false, undefined],
+        ])
     })
 
     it('lists the free Go models, switched off', () => {
-        const rows = opencodeModelRows(opencode(), englishTranslator('connections'))
+        const rows = opencodeModelRows(opencode({ providerModels: OPENCODE_SNAPSHOT.map(toProviderModel) }), englishTranslator('connections'))
         expect(rows.find(row => row.id === 'go/beam-free')).toMatchObject({ free: true, enabled: false, plan: 'go' })
         expect(rows.filter(row => row.free).every(row => !row.enabled)).toBe(true)
         expect(rows.find(row => row.id === 'go/deepseek-v4-pro')).toMatchObject({ free: false, enabled: true })
@@ -63,8 +64,9 @@ describe('the OpenCode model list of a connection', () => {
         expect(pricePerMillion({ input: 0.834, output: 2.501, cacheRead: null }, englishTranslator('connections'), 'en')).toBe('$0.834 in · $2.501 out /M')
     })
 
-    it('offers the live catalog in the pickers, the snapshot without one', () => {
+    it('offers the live catalog in the pickers, the connection\'s own models without one', () => {
         expect(offeredModels(opencode({ providerModels: [fresh] })).map(model => model.id)).toEqual(['go/glm-6-preview', ...DEFAULT_CONNECTION_MODELS.opencode])
+        expect(offeredModels(opencode()).map(model => model.id)).toEqual(DEFAULT_CONNECTION_MODELS.opencode)
         expect(enabledModels(opencode()).map(model => model.id)).toEqual(DEFAULT_CONNECTION_MODELS.opencode)
     })
 
@@ -82,7 +84,7 @@ describe('OpenCode in the model pickers', () => {
     const connection = opencode({ models: ['console/claude-sonnet-5-5', 'go/deepseek-v4-pro', 'console/gpt-6-sol', 'go/longcat-2.5-free', 'go/glm-5.3'] })
 
     it('lists one group, Go before Console, with what each costs as its description', () => {
-        const groups = connectionGroups([connection], englishTranslator('connections'))
+        const groups = connectionGroups([{ ...connection, providerModels: OPENCODE_SNAPSHOT.map(toProviderModel) }], englishTranslator('connections'))
         expect(groups).toHaveLength(1)
         expect(groups[0].models.map(model => [model.id, model.description])).toEqual([
             ['go/deepseek-v4-pro', 'Included in Go'],

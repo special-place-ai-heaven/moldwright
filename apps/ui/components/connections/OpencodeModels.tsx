@@ -85,6 +85,7 @@ export function OpencodeModels({ connection, defaultModel, onModelsChange }: Ope
                 <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input aria-label={t('opencode.search')} value={query} onChange={event => setQuery(event.target.value)} placeholder={t('opencode.search')} className="h-8 pl-8 text-xs" />
             </div>
+            {connection.providerModels === null && <p className="text-[11px] text-muted-foreground">{t('models.defaultListPending')}</p>}
             {SECTIONS.map(section => {
                 const inPlan = rows.filter(row => row.plan === section.plan)
                 const shown = inPlan.filter(row => matches(row, trimmed))

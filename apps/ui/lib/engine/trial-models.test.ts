@@ -33,6 +33,8 @@ describe('a trial runs every model', () => {
         expect(offered).toBeDefined()
         expect(offered).not.toHaveProperty('locked')
         expect(group.defaultModel).toBe(PREMIUM)
+        const [unlisted] = connectionGroups([{ ...connection, provider: 'opencode', models: ['go/glm-5.3'] }], englishTranslator('connections'))
+        expect(unlisted.models.map(model => model.id)).toEqual(['go/glm-5.3'])
     })
 
     it('runs the asked model on a box whose stored plan still says no premium models', async () => {

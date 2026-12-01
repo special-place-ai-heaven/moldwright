@@ -4,19 +4,20 @@ import { ExplainerCheck } from '@/components/dialogs/ExplainerPanel'
 import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
 import { providerPitch, type AddableProvider, type SourceCopy } from '@/lib/engine/ai-sources'
+import { PROVIDER_LABELS } from '@moldwright/contracts'
 import { useTranslations } from 'next-intl'
 
 import { OfferFooter } from './offer-footer'
-import { PLANS, PROVIDER_GLYPH } from './offer-plans'
+import { PROVIDER_GLYPH } from './offer-plans'
 
 type ConnectedTranslator = ReturnType<typeof useTranslations<'dialogs.subscriptionOffer'>>
 
 function connectedCopy(provider: AddableProvider, t: ConnectedTranslator, tConnections: SourceCopy) {
     if (provider === 'claude' || provider === 'codex') {
-        const { name } = PLANS[provider]
+        const name = PROVIDER_LABELS[provider]
         return { title: t('connected.title', { name }), detail: t('connected.planDetail', { name }) }
     }
-    if (provider === 'opencode') return { title: t('connected.title', { name: 'OpenCode' }), detail: t('connected.opencodeDetail') }
+    if (provider === 'opencode') return { title: t('connected.title', { name: PROVIDER_LABELS.opencode }), detail: t('connected.opencodeDetail') }
     return { title: t('connected.title', { name: providerPitch(provider, tConnections).title }), detail: t('connected.keyDetail') }
 }
 

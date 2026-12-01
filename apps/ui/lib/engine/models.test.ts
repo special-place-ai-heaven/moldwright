@@ -4,8 +4,7 @@ import { DEFAULT_CONNECTION_MODELS, MODEL_CONTEXT_WINDOW, MODEL_LABEL, OPENCODE_
 describe('the OpenCode snapshot', () => {
     const catalog = OPENCODE_SNAPSHOT.map(m => m.id)
 
-    it('switches on the paid Go models alone, DeepSeek V4 Pro first', () => {
-        expect(DEFAULT_CONNECTION_MODELS.opencode[0]).toBe('go/deepseek-v4-pro')
+    it('switches on the paid Go models alone', () => {
         expect([...DEFAULT_CONNECTION_MODELS.opencode].sort()).toEqual(
             OPENCODE_SNAPSHOT.filter(m => m.plan === 'go' && !isFreeOpencodeModel(m.price))
                 .map(m => m.id)

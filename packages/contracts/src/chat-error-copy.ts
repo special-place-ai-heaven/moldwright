@@ -1,5 +1,6 @@
 import { OPENAI_API_CREDITS, OPENCODE_CREDITS_USED_UP, OPENCODE_GO_LIMIT, classifyChatError, stripErrorPrefix, type ChatErrorKind } from './chat-error.js'
 import { modelLabel } from './models.js'
+import { PROVIDER_LABELS } from './connection.js'
 
 export function isBudgetExhausted(message: string): boolean {
     return classifyChatError(message) === 'budget'
@@ -57,8 +58,6 @@ export function describeSubscriptionLimit(raw: string): SubscriptionLimit {
     return { plan: null, scope: 'session' }
 }
 
-const PLAN_LABELS: Record<'claude' | 'chatgpt' | 'opencode', string> = { claude: 'Claude', chatgpt: 'ChatGPT', opencode: 'OpenCode Go' }
-
 type TitledKind = Exclude<ChatErrorKind, 'generic' | 'usage_limit'>
 type ExplainedKind = Exclude<TitledKind, 'run_in_flight' | 'sandbox_unavailable'>
 
@@ -68,6 +67,10 @@ type LimitTitleKey = 'usageLimit' | 'modelUnavailable' | 'anyModelUnavailable' |
 type LimitMessageKey = 'openaiCredits' | 'opencodeCredits' | 'opencodeWindowResets' | 'opencodeWindow' | 'modelUnavailable' | 'anyModelUnavailable' | 'modelNotInPlan' | 'anyModelNotInPlan' | 'usageLimit' | 'credits' | 'spend' | 'weeklyResets' | 'weekly' | 'model' | 'sessionResets' | 'session'
 
 export type ChatErrorCopy = (key: 'generic' | 'modelAtCapacity.title' | 'modelAtCapacity.message' | `titles.${TitledKind}` | `messages.${ExplainedKind}` | `limits.titles.${LimitTitleKey}` | `limits.messages.${LimitMessageKey}`, values?: Record<string, string>) => string
+
+function planLabel(plan: 'claude' | 'chatgpt'): string {
+    return PROVIDER_LABELS[plan === 'chatgpt' ? 'codex' : plan]
+}
 
 function opencodeLimitMessage(limit: SubscriptionLimit, t: ChatErrorCopy): string {
     if (limit.scope === 'credits') return t('limits.messages.opencodeCredits')
@@ -86,11 +89,11 @@ export function subscriptionLimitMessage(limit: SubscriptionLimit, t: ChatErrorC
     if (limit.scope === 'not_in_plan') {
         const model = limit.modelName
         if (!limit.plan) return model ? t('limits.messages.modelUnavailable', { model }) : t('limits.messages.anyModelUnavailable')
-        const plan = PLAN_LABELS[limit.plan]
+        const plan = planLabel(limit.plan)
         return model ? t('limits.messages.modelNotInPlan', { plan, model }) : t('limits.messages.anyModelNotInPlan', { plan })
     }
     if (!limit.plan) return t('limits.messages.usageLimit')
-    const plan = PLAN_LABELS[limit.plan]
+    const plan = planLabel(limit.plan)
     if (limit.scope === 'credits') return t('limits.messages.credits', { plan })
     if (limit.scope === 'spend') return t('limits.messages.spend', { plan })
     if (limit.scope === 'weekly') return limit.resetsAt ? t('limits.messages.weeklyResets', { plan, resetsAt: limit.resetsAt }) : t('limits.messages.weekly', { plan })
@@ -104,11 +107,11 @@ export function subscriptionLimitTitle(limit: SubscriptionLimit, t: ChatErrorCop
     if (limit.scope === 'not_in_plan') {
         const model = limit.modelName
         if (!limit.plan) return model ? t('limits.titles.modelUnavailable', { model }) : t('limits.titles.anyModelUnavailable')
-        const plan = PLAN_LABELS[limit.plan]
+        const plan = planLabel(limit.plan)
         return model ? t('limits.titles.modelNotInPlan', { plan, model }) : t('limits.titles.anyModelNotInPlan', { plan })
     }
     if (!limit.plan) return t('limits.titles.usageLimit')
-    const plan = PLAN_LABELS[limit.plan]
+    const plan = planLabel(limit.plan)
     if (limit.scope === 'credits') return t('limits.titles.credits', { plan })
     if (limit.scope === 'spend') return t('limits.titles.spend', { plan })
     if (limit.scope === 'weekly' || limit.scope === 'monthly') return t('limits.titles.window', { plan, window: limit.scope })
