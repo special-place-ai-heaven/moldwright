@@ -10,7 +10,7 @@ import { readCliModels } from './cli-models.js'
 import { readPlanLimits } from './plan-limits.js'
 import { opencodeProviderModels } from './opencode-catalog.js'
 import { customDiscoveredModels } from './custom-catalog.js'
-import { providerDiscoveredModels } from './provider-catalog.js'
+import { listsProviderModels, providerDiscoveredModels } from './provider-catalog.js'
 import type { LoadedConnection } from './types.js'
 
 export const CODEX_GENERATION_KEY = 'RERUN_INTERNAL_CODEX_GENERATION'
@@ -57,7 +57,7 @@ export function toSummary(connection: LoadedConnection): ConnectionSummary {
     }
 }
 
-type DiscoveredList = Pick<ConnectionSummary, 'discoveredModels' | 'discoveredModelsSource'>
+type DiscoveredList = Pick<ConnectionSummary, 'discoveredModels' | 'discoveredModelsSource' | 'listsOwnModels'>
 
 function listedBy(models: DiscoveredModel[] | null, source: NonNullable<ConnectionSummary['discoveredModelsSource']>): DiscoveredList {
     return { discoveredModels: models, discoveredModelsSource: models ? source : null }
@@ -74,5 +74,5 @@ function discoveredModelsOf(connection: LoadedConnection): DiscoveredList {
     if (provider === 'opencode' || discovered?.length) return listedBy(discovered, 'provider')
     const cliModels = provider === 'codex' ? readCliModels(connection.id)?.models : undefined
     if (cliModels?.length) return listedBy(labelledModels(cliModels), 'cli')
-    return listedBy(labelledModels(DEFAULT_CONNECTION_MODELS[provider]), 'engine_defaults')
+    return { ...listedBy(labelledModels(DEFAULT_CONNECTION_MODELS[provider]), 'engine_defaults'), listsOwnModels: provider === 'codex' || listsProviderModels(provider) }
 }

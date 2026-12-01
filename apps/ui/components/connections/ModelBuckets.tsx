@@ -232,7 +232,7 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
                         <ModelChip key={model.id} model={model} bucket="hidden" isDefault={false} unavailable={cliUnavailableReason(connection, model.id, tConnections)} onMove={() => move(model.id, 'available')} />
                     ))}
                 </ModelZone>
-                {connection.discoveredModelsSource === 'engine_defaults' && <p className="text-[11px] text-muted-foreground">{t('defaultList')}</p>}
+                {connection.discoveredModelsSource === 'engine_defaults' && <p className="text-[11px] text-muted-foreground">{t(connection.listsOwnModels ? 'defaultListPending' : 'defaultList')}</p>}
             </div>
             {typeof document !== 'undefined' && createPortal(<DragOverlay dropAnimation={null}>{dragging && <ChipFace model={dragging} muted={!isModelEnabled(connection, dragging.id)} lifted />}</DragOverlay>, document.body)}
         </DndContext>

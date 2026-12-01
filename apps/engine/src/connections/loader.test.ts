@@ -53,7 +53,9 @@ describe('isConnected', () => {
 describe('toSummary', () => {
     it('carries the config and the verdict, never the credential', () => {
         const summary = toSummary(loaded('anthropic', { ANTHROPIC_API_KEY: 'sk-secret' }))
-        expect(summary).toEqual({ id: 'cnx', ...config, connected: true, credentialRejected: false, planLimits: null, signIn: null, cliModels: null, providerModels: null, discoveredModels: DEFAULT_CONNECTION_MODELS.anthropic.map(id => ({ id, label: modelLabel(id), contextWindow: null })), discoveredModelsSource: 'engine_defaults' })
+        expect(summary).toEqual({ id: 'cnx', ...config, connected: true, credentialRejected: false, planLimits: null, signIn: null, cliModels: null, providerModels: null, discoveredModels: DEFAULT_CONNECTION_MODELS.anthropic.map(id => ({ id, label: modelLabel(id), contextWindow: null })), discoveredModelsSource: 'engine_defaults', listsOwnModels: true })
+        expect(toSummary(loaded('claude', {}))).toMatchObject({ discoveredModelsSource: 'engine_defaults', listsOwnModels: false })
+        expect(toSummary(loaded('codex', {}))).toMatchObject({ discoveredModelsSource: 'engine_defaults', listsOwnModels: true })
         expect(JSON.stringify(summary)).not.toContain('sk-secret')
         expect(summary).not.toHaveProperty('env')
     })
