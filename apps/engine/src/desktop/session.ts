@@ -11,7 +11,7 @@ import { holdDisplay } from '../tools/virtual-display.js'
 import { inheritedEnv } from '../lib/child-env.js'
 import { HttpError } from '../lib/errors.js'
 import { logger } from '../lib/logger.js'
-import { barConfig, dockConfig, openboxConfig } from './panels.js'
+import { barConfig, dockConfig, OPENBOX_EMPTY_MENU, openboxConfig } from './panels.js'
 
 const VNC_BASE_PORT = 5900
 const REQUIRED_BINARIES = ['openbox', 'x11vnc', 'xdotool']
@@ -173,7 +173,7 @@ async function start(agentId: string, { timeZone }: DesktopOptions): Promise<Run
     const themed = { ...options, env: { ...options.env, XDG_DATA_DIRS: `${ASSETS_DIR}:${process.env.XDG_DATA_DIRS || DEFAULT_DATA_DIRS}` } }
     if (onPath('hsetroot')) spawn('hsetroot', ['-cover', resolve(ASSETS_DIR, 'wallpaper.png')], options).once('error', () => {})
     const children = [
-        spawn('openbox', ['--config-file', writeConfig('openbox.xml', openboxConfig())], themed),
+        spawn('openbox', ['--config-file', writeConfig('openbox.xml', openboxConfig(writeConfig('menu.xml', OPENBOX_EMPTY_MENU)))], themed),
         spawn('x11vnc', ['-display', display, '-localhost', '-rfbport', String(vncPort), '-forever', '-shared', '-nopw', '-quiet'], options),
     ]
     for (const child of children) {

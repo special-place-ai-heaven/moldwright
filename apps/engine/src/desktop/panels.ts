@@ -13,12 +13,38 @@ export const windowClassOf = (app: DesktopApp): string => DOCK_APPS.find(entry =
 
 const TITLE_FONT = '<name>Liberation Sans</name><size>10</size><weight>bold</weight>'
 
-export function openboxConfig(): string {
+type MouseBind = [button: string, event: 'Press' | 'Click' | 'Drag', action: string]
+
+const FOCUS: MouseBind = ['Left', 'Press', 'Focus']
+const RAISE: MouseBind = ['Left', 'Click', 'Raise']
+const RESIZE: MouseBind = ['Left', 'Drag', 'Resize']
+
+const FRAME_MOUSE: Record<string, MouseBind[]> = {
+    Client: [FOCUS, ['Middle', 'Press', 'Focus'], ['Right', 'Press', 'Focus'], RAISE],
+    Titlebar: [FOCUS, RAISE, ['Middle', 'Click', 'Lower'], ['Left', 'Drag', 'Move']],
+    'Top Left Right': [RESIZE],
+    Bottom: [FOCUS, RESIZE],
+    'TLCorner TRCorner BLCorner BRCorner': [FOCUS, RAISE, RESIZE],
+    Close: [FOCUS, RAISE, ['Left', 'Click', 'Close']],
+    Maximize: [FOCUS, RAISE, ['Left', 'Click', 'ToggleMaximize']],
+    Frame: [['A-Left', 'Drag', 'Move'], ['A-Middle', 'Drag', 'Resize']],
+}
+
+const mouseConfig = (): string =>
+    `<mouse>${Object.entries(FRAME_MOUSE)
+        .map(([context, binds]) => `<context name="${context}">${binds.map(([button, event, action]) => `<mousebind button="${button}" action="${event}"><action name="${action}"/></mousebind>`).join('')}</context>`)
+        .join('')}</mouse>`
+
+export const OPENBOX_EMPTY_MENU = '<?xml version="1.0" encoding="UTF-8"?>\n<openbox_menu xmlns="http://openbox.org/3.4/menu"><menu id="root-menu" label=""></menu></openbox_menu>\n'
+
+export function openboxConfig(menuFile: string): string {
     return [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<openbox_config xmlns="http://openbox.org/3.4/rc">',
         `<theme><name>Rerun</name><titleLayout>LMC</titleLayout><font place="ActiveWindow">${TITLE_FONT}</font><font place="InactiveWindow">${TITLE_FONT}</font></theme>`,
         '<keyboard></keyboard>',
+        mouseConfig(),
+        `<menu><file>${menuFile}</file></menu>`,
         '</openbox_config>',
         '',
     ].join('\n')
