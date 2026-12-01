@@ -172,13 +172,11 @@ def _absolute(tree, root, d, problems, rel):
     return out
 
 
-def _modules_ok(n, parent):
+def _modules_ok(n, parent, rel):
     p = parent.get(id(n))
-    g = parent.get(id(p))
-    if isinstance(p, ast.Subscript) and p.value is n and isinstance(p.ctx, ast.Load):
-        return ast.unparse(p.slice) == "__name__" and not isinstance(g, ast.Attribute) and \
-            not (isinstance(g, ast.Call) and ast.unparse(g.func) in ("setattr", "delattr") and g.args and g.args[0] is p)
-    return isinstance(p, ast.Compare) and n in p.comparators
+    k = parent.get(id(p))
+    return rel == "tools/factory/dispatch.py" and isinstance(p, ast.Subscript) and p.value is n and isinstance(p.ctx, ast.Load) and \
+        ast.unparse(p.slice) == "__name__" and isinstance(k, ast.keyword) and k.arg is not None and k.value is p and isinstance(parent.get(id(k)), ast.Call)
 
 
 def _path_ok(n, parent, own):
@@ -222,7 +220,7 @@ def _dynamic(tree, root, d, own, problems, rel):
             problems.append("%s:%d: dynamic code (%s) cannot be followed" % (rel, n.lineno, ast.unparse(n)))
         elif isinstance(n, ast.Attribute) and ast.unparse(n) == "sys.path" and not _path_ok(n, parent, own):
             problems.append("%s:%d: sys.path is changed or read other than inserting the module's own dir" % (rel, n.lineno))
-        elif isinstance(n, ast.Attribute) and ast.unparse(n) == "sys.modules" and not _modules_ok(n, parent):
+        elif isinstance(n, ast.Attribute) and ast.unparse(n) == "sys.modules" and not _modules_ok(n, parent, rel):
             problems.append("%s:%d: sys.modules is written or escapes a plain read" % (rel, n.lineno))
         if not isinstance(n, ast.Call):
             continue

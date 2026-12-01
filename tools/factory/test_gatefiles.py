@@ -173,11 +173,23 @@ class GateCover(unittest.TestCase):
             with self.subTest(src):
                 self.fails(dict(PKG, **{"tools/factory/ledger.py": src}), want)
         allowed = (here + "sys.path.insert(0, HERE)\nsys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n"
-                   "m = sys.modules[__name__]\n'x' in sys.modules\n__import__('helper2')\nimportlib.import_module('helper2')\n"
+                   "__import__('helper2')\nimportlib.import_module('helper2')\n"
                    "subprocess.run([sys.executable, '-I', '-c', 'pass'])\nsubprocess.run(['git', 'commit', '-m', 'a message'])\n"
                    "open('helper.json').read()\ngetattr(args, 'cmd')\n")
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(tree(td, dict(HELPERS, **{"tools/factory/ledger.py": allowed}), unlisted=()), [])
+        keyword_form = "fn(mod=sys.modules[__name__])\n"
+        via_ledger = {"tools/factory/ledger.py": "import dispatch\n"}
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(tree(td, dict(via_ledger, **{"tools/factory/dispatch.py": keyword_form})), [])
+        for rel in ("tools/factory/ledger.py", "tools/factory/gate.py"):
+            with self.subTest(rel):
+                self.fails({rel: (GATE_PY if rel.endswith("gate.py") else "") + keyword_form}, "sys.modules")
+        for src in ("m = sys.modules[__name__]\n", "'x' in sys.modules\n", "fn(sys.modules[__name__])\n",
+                    "sys.modules[__name__].X = 1\n", "sys.modules.get('x')\n", "fn(mod=sys.modules['builtins'])\n",
+                    "fn(**sys.modules[__name__])\n", "class C(metaclass=sys.modules[__name__]):\n    pass\n"):
+            with self.subTest("dispatch.py: " + src):
+                self.fails(dict(via_ledger, **{"tools/factory/dispatch.py": src}), "sys.modules")
 
     def test_the_gate_lists_cannot_be_rebound(self):
         for extra in ("def f(GATE_CHECKS):\n    pass\n", "def f(*, GATE_CHECKS):\n    pass\n", "def f(GATE_CHECKS, /):\n    pass\n",
