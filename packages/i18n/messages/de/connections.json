@@ -211,7 +211,8 @@
         "hiddenEmpty": "Zieh ein Modell hierher, um es von Coworkern fernzuhalten.",
         "search": "Modelle suchen",
         "matches": "{count, plural, one {# Treffer} other {# Treffer}}",
-        "noMatch": "Kein Modell passt zu „{query}“."
+        "noMatch": "Kein Modell passt zu „{query}“.",
+        "noneListed": "Diese Quelle hat noch keine Modelle genannt. Sie erscheinen hier, sobald sie antwortet."
     },
     "opencode": {
         "goTitle": "In OpenCode Go enthalten",
@@ -270,7 +271,9 @@
             "change": "Ändern"
         },
         "addSubscription": "Abo hinzufügen",
-        "addApiKey": "API-Schlüssel hinzufügen"
+        "addApiKey": "API-Schlüssel hinzufügen",
+        "loadFailed": "Die Maschine dieses Workspace antwortet nicht, daher wurden die KI-Anbieter nicht geladen.",
+        "retry": "Erneut versuchen"
     },
     "chatgpt": {
         "allowStep": "Anmeldung per Code in ChatGPT erlauben",

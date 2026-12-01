@@ -211,7 +211,8 @@
         "hiddenEmpty": "Arrastra un modelo aquí para que los coworkers no lo usen.",
         "search": "Buscar modelos",
         "matches": "{count, plural, one {# coincidencia} other {# coincidencias}}",
-        "noMatch": "Ningún modelo coincide con «{query}»."
+        "noMatch": "Ningún modelo coincide con «{query}».",
+        "noneListed": "Esta fuente aún no ha listado ningún modelo. Aparecerán aquí cuando responda."
     },
     "opencode": {
         "goTitle": "Incluido en OpenCode Go",
@@ -270,7 +271,9 @@
             "change": "Cambiar"
         },
         "addSubscription": "Añadir suscripción",
-        "addApiKey": "Añadir clave API"
+        "addApiKey": "Añadir clave API",
+        "loadFailed": "La máquina de este workspace no responde, así que no se cargaron sus proveedores de IA.",
+        "retry": "Reintentar"
     },
     "chatgpt": {
         "allowStep": "Permite el inicio de sesión con código en ChatGPT",
