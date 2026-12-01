@@ -8,7 +8,7 @@ const { afterEach, describe, expect, it } = await import('vitest')
 const { rm } = await import('node:fs/promises')
 const { agentConfigSchema } = await import('@moldwright/contracts')
 const { agentProcessEnv } = await import('./process-env.js')
-const { agentDataDbPath, dataDir, sharedDbPath, workspaceDir } = await import('../config/paths.js')
+const { agentDataDbPath, dataDir, workspaceDir } = await import('../config/paths.js')
 const { writeSharedEnv } = await import('./shared-env.js')
 const { childProcessEnv } = await import('../lib/child-env.js')
 const { execFileSync } = await import('node:child_process')
@@ -31,9 +31,9 @@ describe('agentProcessEnv', () => {
         expect(existsSync(cwd)).toBe(true)
     })
 
-    it('names the shared database only when the agent can reach it', () => {
+    it('never names the shared database, which a sandboxed process reaches only through the engine', () => {
         expect(agentProcessEnv(agent({ sharedDb: false })).env.RERUN_SHARED_DB).toBeUndefined()
-        expect(agentProcessEnv(agent({ sharedDb: true })).env.RERUN_SHARED_DB).toBe(sharedDbPath())
+        expect(agentProcessEnv(agent({ sharedDb: true })).env.RERUN_SHARED_DB).toBeUndefined()
     })
 
     it('carries the agent .env underneath the Rerun paths, which it cannot override', () => {

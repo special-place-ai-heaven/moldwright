@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barConfig, DOCK_APPS, dockConfig, openboxConfig } from './panels.js'
+import { barConfig, DOCK_APPS, dockConfig, OPENBOX_EMPTY_MENU, openboxConfig } from './panels.js'
 
 describe('desktop panels', () => {
     it('gives the dock one item per app, with its icon, its open state and the call that opens it', () => {
@@ -44,8 +44,18 @@ describe('desktop panels', () => {
         expect(config).toContain('time1_format = %H:%M')
     })
 
+    it('binds no menu to any mouse button and points the root menu at an empty menu, so a click on the desktop launches nothing', () => {
+        const config = openboxConfig('/run/rerun-desktop/menu.xml')
+        expect(config).toContain('<mouse>')
+        expect(config).not.toContain('ShowMenu')
+        expect(config).not.toMatch(/<context name="(Root|Desktop)">/)
+        expect(config).toContain('<menu><file>/run/rerun-desktop/menu.xml</file></menu>')
+        expect(OPENBOX_EMPTY_MENU).toMatch(/<menu id="root-menu"[^>]*><\/menu>/)
+        expect(OPENBOX_EMPTY_MENU).not.toContain('<item')
+    })
+
     it('keeps the window manager without key bindings and without a way to minimise', () => {
-        const config = openboxConfig()
+        const config = openboxConfig('/menu.xml')
         expect(config).toContain('<keyboard></keyboard>')
         expect(config).toContain('<name>Rerun</name>')
         expect(config).toContain('<titleLayout>LMC</titleLayout>')

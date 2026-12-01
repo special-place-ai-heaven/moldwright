@@ -51,6 +51,13 @@ describe('shell_exec', () => {
         expect(await exec(ctxWith(), run, 'sleep 999')).toMatch(/^Command timed out after 120 s and was killed/)
     })
 
+    it('reports a timeout whose stop was refused as a timeout, not as a generic failure', async () => {
+        const run = vi.fn(async () => {
+            throw Object.assign(new Error('kill EPERM'), { errno: -1, code: 'EPERM', syscall: 'kill' })
+        })
+        expect(await exec(ctxWith(), run, 'sleep 999')).toMatch(/^Command timed out after 120 s and could not be stopped: kill EPERM/)
+    })
+
     it('returns the output of a working command', async () => {
         const run = vi.fn(async () => ({ stdout: 'hello\n', stderr: '' }))
         expect(await exec(ctxWith(), run, 'echo hello')).toBe('hello\n')

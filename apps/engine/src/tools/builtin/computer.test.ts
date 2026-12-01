@@ -535,6 +535,12 @@ describe('computer_open_app', () => {
         expect(schema.safeParse({ app: 'browser', url: 'javascript:alert(1)' }).success).toBe(false)
     })
 
+    it('describes a screen with a browser only, never a terminal or a file manager', () => {
+        const built = build(ctxWith())
+        for (const name of ['computer', 'computer_open_app']) expect((built.tools[name] as any).description).not.toMatch(/terminal|file manager/)
+        built.release()
+    })
+
     it('refuses the terminal and the file manager for every agent while the coworker sandbox is in force, opening nothing', async () => {
         for (const ctx of [ctxWith(), ctxWith('a1', { shell: true, filesystem: true })]) {
             const built = build(ctx)

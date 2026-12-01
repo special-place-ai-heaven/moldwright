@@ -298,6 +298,16 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(env.TMPDIR).toBe('/tmp')
     })
 
+    it('starts a coworker with 64 settings of its own, whatever the engine adds on top', async () => {
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        const many = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        await (shellTools({ ...ctxWith(), agent: { ...agent, env: many } } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, options)
+        expect(run).toHaveBeenCalledTimes(1)
+        const named = specLines(run.mock.calls[0]![2].env as Record<string, string>).filter(line => line.startsWith('env '))
+        expect(named.filter(line => line.startsWith('env D9_NAME_'))).toHaveLength(64)
+        expect(named.length).toBeGreaterThan(64)
+    })
+
     it('refuses before spawning when more than 64 names would need an env line', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const many = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
