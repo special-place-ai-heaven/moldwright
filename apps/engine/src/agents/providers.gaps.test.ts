@@ -266,7 +266,7 @@ describe('modelFor', () => {
         expect(settings).not.toHaveProperty('codexPath')
         expect(settings).not.toHaveProperty('env')
         expect(base).toMatchObject({ AGENT_SECRET: 's', RERUN_WORKSPACE: workspaceDir('agent-codex'), RUST_LOG: 'error' })
-        expect(Object.keys(base).filter(name => ['PATH', 'HOME', 'CODEX_HOME', 'RERUN_API_KEY', 'RERUN_HUB_BASE_URL', 'RERUN_DATA_DIR', 'RERUN_CODEX_PATH'].includes(name))).toEqual([])
+        expect(Object.keys(base).filter(name => ['PATH', 'HOME', 'CODEX_HOME', 'RERUN_API_KEY', 'RERUN_HUB_BASE_URL', 'RERUN_DATA_DIR', 'RERUN_CODEX_PATH', 'RERUN_AGENT_DB'].includes(name))).toEqual([])
     })
 
     it('reopens the named claude built-ins for that call alone', () => {

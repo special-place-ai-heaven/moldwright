@@ -36,8 +36,9 @@ describe('shell_exec child environment', () => {
         expect(options.env).toMatchObject({
             LINEAR_API_KEY: 'lin',
             RERUN_WORKSPACE: workspaceDir('env-agent'),
-            RERUN_AGENT_DB: agentDataDbPath('env-agent'),
         })
+        expect(options.env).not.toHaveProperty('RERUN_AGENT_DB')
+        expect(Object.values(options.env ?? {})).not.toContain(agentDataDbPath('env-agent'))
         expect(options.timeout).toBe(1000)
     })
 
@@ -67,10 +68,9 @@ describe('shell_exec child environment', () => {
         expect(options.env).not.toHaveProperty('RERUN_SHARED_DB')
     })
 
-    it('does not let an agent variable move the workspace or the database paths', async () => {
-        const options = await optionsSeenBy({ RERUN_WORKSPACE: '/', RERUN_AGENT_DB: '/tmp/other.db' })
+    it('does not let an agent variable move the workspace', async () => {
+        const options = await optionsSeenBy({ RERUN_WORKSPACE: '/' })
         expect(options.env?.RERUN_WORKSPACE).toBe(workspaceDir('env-agent'))
-        expect(options.env?.RERUN_AGENT_DB).toBe(agentDataDbPath('env-agent'))
     })
 
     it('keeps the engine hub credentials and data dir out of every command', async () => {

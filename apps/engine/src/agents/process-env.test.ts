@@ -23,11 +23,12 @@ describe('agentProcessEnv', () => {
         await rm(resolve(dataDir(), 'shared.env'), { force: true })
     })
 
-    it('names the workspace and the private database, and creates them', () => {
+    it('names the workspace and creates it, but never the private database, which stays engine-private', () => {
         const { cwd, env } = agentProcessEnv(agent({ sharedDb: false }))
         expect(cwd).toBe(workspaceDir('env-agent'))
         expect(env.RERUN_WORKSPACE).toBe(cwd)
-        expect(env.RERUN_AGENT_DB).toBe(agentDataDbPath('env-agent'))
+        expect(env.RERUN_AGENT_DB).toBeUndefined()
+        expect(Object.values(env)).not.toContain(agentDataDbPath('env-agent'))
         expect(existsSync(cwd)).toBe(true)
     })
 
@@ -52,10 +53,9 @@ describe('agentProcessEnv', () => {
         expect(env.A).toBe('label')
     })
 
-    it('does not let a label move the workspace or the private database', () => {
-        const { env } = agentProcessEnv(agent({ sharedDb: false }), { RERUN_WORKSPACE: '/x', RERUN_AGENT_DB: '/y' })
+    it('does not let a label move the workspace', () => {
+        const { env } = agentProcessEnv(agent({ sharedDb: false }), { RERUN_WORKSPACE: '/x' })
         expect(env.RERUN_WORKSPACE).toBe(workspaceDir('env-agent'))
-        expect(env.RERUN_AGENT_DB).toBe(agentDataDbPath('env-agent'))
     })
 
     it('gives the old result when labels are omitted', () => {

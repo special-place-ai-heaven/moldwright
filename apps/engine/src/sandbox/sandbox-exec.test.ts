@@ -283,7 +283,7 @@ describe.skipIf(!aclTools)('environment', () => {
         const env = run.mock.calls[0]![2].env as Record<string, string>
         expect(Object.keys(env).filter(name => name in engineOnly)).toEqual([])
         expect(Object.fromEntries(Object.keys(locale).map(name => [name, env[name]]))).toEqual(locale)
-        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
+        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
         expect(Object.keys(env).filter(name => !kept.test(name))).toEqual([])
     })
 
@@ -326,6 +326,22 @@ describe.skipIf(!aclTools)('environment', () => {
             expect(named).toEqual(expect.arrayContaining([...Object.keys(own), ...Object.keys(engineSet)]))
         } finally {
             await sandbox.close()
+        }
+    })
+
+    it('never hands the private database path to a sandboxed shell, MCP server, Claude or Codex, even one the coworker set itself', async () => {
+        const server = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: { RERUN_AGENT_DB: '/declared.db' } } as never
+        const requests = [{ kind: 'shell' }, { kind: 'mcp', mcpServer: server }, { kind: 'claude' }, { kind: 'codex' }] as const
+        for (const request of requests) {
+            const sandbox = await openSandbox({ agent: { ...agent, env: { RERUN_AGENT_DB: '/own.db' } }, ...request } as never, { status: available, runRoot })
+            try {
+                const env = sandbox.env({ RERUN_AGENT_DB: resolve(dataDir, 'agents', AGENT_ID, 'data', 'agent.db'), FOO: '1' })
+                expect(env.RERUN_AGENT_DB).toBeUndefined()
+                expect(specLines(env)).not.toContain('env RERUN_AGENT_DB')
+                expect(env.FOO).toBe('1')
+            } finally {
+                await sandbox.close()
+            }
         }
     })
 
