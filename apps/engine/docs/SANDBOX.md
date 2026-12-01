@@ -154,15 +154,9 @@ step (below) proves the EBUSY and EROFS results on the real kernel.
   followed. The ladder creates `/data/work` and `/data/sbx-home` (`0711`) when missing; on `/data/work`,
   `/data/work/repos` and `/data/sbx-home` it drops group and other write and the coworker entries, without
   recursing. Step v10 stays as shipped, so a fresh install walks twice.
-- `prepareJobTree(<root>/<folder>/<job>)` grants the coworker on one job tree; the spawn path does not
-  call it while job worktree grants are disabled (C12). It refuses a
-  path that is not canonical, not exactly two levels below a configured extra root, or under a root
-  holding the data dir; a gitlink `.git` (`legacy worktree`); a missing `.git` (`not a git checkout`); and
-  a `.git`, `.git/config` or C12 folder that is a symlink or not engine-owned. It creates
-  `.git/hooks`, `.git/info` and `.git/objects/info` when missing. `.git/config`, those three folders and
-  everything below them lose their coworker entries instead of being granted, then group and other write
-  (after the access lists, since setfacl recomputes the mask). Nothing above `<job>` changes.
-- Every per-spawn access change (`prepareJobTree`, `prepareSandboxRoot`) walks pinned descriptors: the root
+- Job worktree grants are disabled (C12), so there is no per-job grant step: the spawn path refuses a job
+  worktree with `worktree_grants_disabled`, or `legacy_worktree` when its `.git` is a gitlink file.
+- Every per-spawn access change (`prepareSandboxRoot`) walks pinned descriptors: the root
   is opened `O_DIRECTORY|O_NOFOLLOW`, each entry `O_PATH|O_NOFOLLOW` through `/proc/self/fd/<dir>/<name>`,
   and setfacl gets the descriptors (200 per call) as `/proc/self/fd/3...`, so a folder swapped for a
   symlink mid-walk cannot redirect it. Entries owned by uid 10002 are skipped (they inherit the default
