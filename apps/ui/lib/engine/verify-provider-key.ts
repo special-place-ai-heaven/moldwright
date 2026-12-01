@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { CONNECTION_TOKEN_KEY, OPENCODE_USAGE_URL, type Provider } from '@moldwright/contracts'
+import { ANTHROPIC_MODELS_URL, CONNECTION_TOKEN_KEY, GOOGLE_MODELS_URL, OPENAI_MODELS_URL, OPENCODE_USAGE_URL, OPENROUTER_DEFAULT_BASE_URL, type Provider } from '@moldwright/contracts'
 import type { ErrorCode, ErrorParams } from '@/lib/i18n/action-error'
 
 const VERIFY_TIMEOUT_MS = 5000
@@ -23,17 +23,17 @@ async function errorCode(res: Response): Promise<string | null> {
 const KEY_CHECKS: Partial<Record<Provider, KeyCheck>> = {
     anthropic: {
         name: 'Anthropic',
-        request: key => ['https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } }],
+        request: key => [`${ANTHROPIC_MODELS_URL}?limit=1`, { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } }],
         rejects: deniedAuth,
     },
     openai: {
         name: 'OpenAI',
-        request: key => ['https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` } }],
+        request: key => [OPENAI_MODELS_URL, { headers: { Authorization: `Bearer ${key}` } }],
         rejects: async res => (await deniedAuth(res)) && (await errorCode(res)) !== 'missing_scope',
     },
     google: {
         name: 'Google',
-        request: key => ['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': key } }],
+        request: key => [`${GOOGLE_MODELS_URL}?pageSize=1`, { headers: { 'x-goog-api-key': key } }],
         rejects: async res => (await deniedAuth(res)) || (res.status === 400 && (await res.text()).includes('API_KEY_INVALID')),
     },
     opencode: {
@@ -43,7 +43,7 @@ const KEY_CHECKS: Partial<Record<Provider, KeyCheck>> = {
     },
     openrouter: {
         name: 'OpenRouter',
-        request: key => ['https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${key}` } }],
+        request: key => [`${OPENROUTER_DEFAULT_BASE_URL}/key`, { headers: { Authorization: `Bearer ${key}` } }],
         rejects: deniedAuth,
     },
 }

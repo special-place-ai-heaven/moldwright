@@ -1,4 +1,4 @@
-import { CONNECTION_TOKEN_KEY, type DiscoveredModel, type Provider } from '@moldwright/contracts'
+import { ANTHROPIC_MODELS_URL, CONNECTION_TOKEN_KEY, GOOGLE_MODELS_URL, OPENAI_MODELS_URL, OPENROUTER_DEFAULT_BASE_URL, type DiscoveredModel, type Provider } from '@moldwright/contracts'
 import { logger } from '../lib/logger.js'
 import { trimBaseUrl } from './custom-catalog.js'
 import { anthropicNextPage, googleNextPage, parseAnthropicModels, parseGoogleModels, parseOpenaiModels, parseOpenrouterModels } from './provider-model-lists.js'
@@ -10,10 +10,6 @@ const RETRY_AFTER_MS = 2 * 60_000
 const MAX_MODELS = 2000
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 const MAX_PAGES = 20
-const OPENROUTER_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1'
-const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models'
-const GOOGLE_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
-const ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models'
 const ANTHROPIC_VERSION = '2023-06-01'
 
 type Page = { url: string; headers: Record<string, string> }

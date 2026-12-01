@@ -1,9 +1,8 @@
 import { generateText } from 'ai'
 
 import { hasOpenRouterKey, openrouter } from '@/lib/ai/openrouter'
+import { TEAMS_MODEL } from '@/lib/ai/product-models'
 import { clampBoxNames } from '@/lib/onboarding/intake'
-
-const TEAMS_MODEL = 'anthropic/claude-haiku-4.5'
 
 const TIMEOUT_MS = 4000
 

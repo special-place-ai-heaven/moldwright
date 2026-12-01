@@ -1,12 +1,10 @@
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { generateText } from 'ai'
+import { hasOpenRouterKey, openrouter } from '@/lib/ai/openrouter'
 
 const RERANK_MODEL = process.env.RERUN_RERANK_MODEL ?? 'google/gemini-2.5-flash-lite'
 
 function rerankModel() {
-    const apiKey = process.env.OPENROUTER_API_KEY
-    if (!apiKey) return null
-    return createOpenAICompatible({ name: 'openrouter', apiKey, baseURL: 'https://openrouter.ai/api/v1' })(RERANK_MODEL)
+    return hasOpenRouterKey() ? openrouter(RERANK_MODEL) : null
 }
 
 function parseSlugs(text: string): string[] {

@@ -80,6 +80,8 @@ export const connectionSummarySchema = connectionConfigSchema.extend({
     cliModels: cliModelsSchema.nullable().default(null),
     providerModels: z.array(providerModelSchema).nullable().default(null),
     discoveredModels: z.array(discoveredModelSchema).nullable().default(null),
+    discoveredModelsSource: z.enum(['provider', 'cli', 'engine_defaults']).nullable().optional(),
+    listsOwnModels: z.boolean().optional(),
 })
 export type ConnectionSummary = z.infer<typeof connectionSummarySchema>
 

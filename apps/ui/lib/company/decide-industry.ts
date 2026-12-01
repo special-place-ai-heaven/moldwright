@@ -1,8 +1,8 @@
 import { isTemplateCategory, type TemplateCategory } from '@moldwright/contracts'
 
+import { openrouterDecisionsUrl } from '@/lib/ai/openrouter'
 import { INDUSTRY_GLOSS } from './industry'
 
-const DECISION_URL = 'https://openrouter.ai/api/alpha/decisions'
 const DECISION_MODEL = process.env.RERUN_DECISION_MODEL ?? 'typesafe/jev-1.13'
 
 const CONFIDENCE_FLOOR = 0.5
@@ -21,7 +21,7 @@ export async function decideIndustry(input: string): Promise<IndustryDecision | 
     if (!trimmed || !apiKey) return null
 
     try {
-        const response = await fetch(DECISION_URL, {
+        const response = await fetch(openrouterDecisionsUrl(), {
             method: 'POST',
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({

@@ -16,7 +16,7 @@ import type { ZodObject, ZodRawShape, ZodType } from 'zod'
 import type { ContextOccupancy, ContextSize, McpServer, Provider } from '@moldwright/contracts'
 import { env } from '../config/env.js'
 import { allowedModel } from '../connections/plan.js'
-import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY } from '@moldwright/contracts'
+import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY, OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { agentSafeEnv, childProcessEnv, envOverlay } from '../lib/child-env.js'
 import { sandboxedClaudeSpawn } from '../sandbox/claude-spawn.js'
 import { openSandbox } from '../sandbox/sandbox-exec.js'
@@ -48,8 +48,6 @@ import type { RunLineage } from '../runtime/context.js'
 import type { StoredScreenshot } from '../runtime/screenshots.js'
 
 export { CLI_PROVIDERS }
-
-const OPENROUTER_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1'
 
 const CODEX_MIN_VERSION = '0.144.0'
 

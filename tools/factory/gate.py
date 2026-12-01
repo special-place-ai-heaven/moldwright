@@ -189,19 +189,6 @@ def b006_factory_tests(full, pr, t):
         return no("%s: %s" % (type(e).__name__, e))
 
 
-GATE_CHECKS = (
-    ("Done-test red before green", ".github/workflows/red-green.yml"),
-    ("No stubs or switched-off tests", ".github/workflows/no-stubs.yml"),
-    ("No comments in code", ".github/workflows/no-comments.yml"),
-    ("Refactor commits leave tests alone", ".github/workflows/refactor-frozen.yml"),
-    ("Gate files cover gate code", ".github/workflows/refactor-frozen.yml"),
-)
-GATEBASE_REQUIRED = (
-    ".github/workflows/red-green.yml",
-    ".github/workflows/no-stubs.yml",
-    ".github/workflows/no-comments.yml",
-    ".github/workflows/refactor-frozen.yml",
-)
 GATEFILE_ROOTS = ("tools/factory/**", "scripts/no-stubs/**", "scripts/strip-comments/**", ".github/workflows/**")
 
 
@@ -338,6 +325,19 @@ def job_log(full, url):
 _PENDING = [None]
 UT_RES = {"ok": True, "FAIL": False, "ERROR": False, "FAILED": False}
 LINE_TS = re.compile(r"\d{2}:\d{2}:\d{2}(?:\.\d+)?Z (.*)$")
+GATE_CHECKS = (
+    ("Done-test red before green", ".github/workflows/red-green.yml"),
+    ("No stubs or switched-off tests", ".github/workflows/no-stubs.yml"),
+    ("No comments in code", ".github/workflows/no-comments.yml"),
+    ("Refactor commits leave tests alone", ".github/workflows/refactor-frozen.yml"),
+    ("Gate files cover gate code", ".github/workflows/refactor-frozen.yml"),
+)
+GATEBASE_REQUIRED = (
+    ".github/workflows/red-green.yml",
+    ".github/workflows/no-stubs.yml",
+    ".github/workflows/no-comments.yml",
+    ".github/workflows/refactor-frozen.yml",
+)
 
 
 def _ut_name(mod_cls, meth):
