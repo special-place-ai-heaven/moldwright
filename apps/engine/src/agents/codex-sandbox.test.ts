@@ -1,6 +1,9 @@
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
+import { vi } from 'vitest'
+
+vi.mock('../sandbox/codex-home.js', () => ({ ensureCodexHome: async () => '/codex-home', projectCodexHome: async () => {}, writeBackCodexHome: async () => {} }))
 
 const dataDir = mkdtempSync(resolve(tmpdir(), 'rerun-codex-sandbox-'))
 process.env.RERUN_DATA_DIR = dataDir
@@ -44,6 +47,14 @@ describe('sandboxed codex app server', () => {
         const ports = await forwardedPorts(codexMcpConfig(undefined, [userServer('userserver')]))
         expect(ports).toHaveLength(1)
         expect(await listening(ports[0]!)).toBe(false)
+    })
+
+    it('closes the sandbox when Codex cannot be set up after it opened', async () => {
+        let closed = false
+        const sandbox = { command: '/launcher', cwd: '/tmp', runDir: '/tmp', bridgePorts: '', env: (base: Record<string, string>) => base, close: async () => void (closed = true) }
+        const spawned = sandboxedCodexAppServer(agent, 'm', { threadMode: 'not-a-mode' } as never, {}, undefined, (async () => sandbox) as never)
+        await expect(spawned.model.doStream({ prompt: [] } as never)).rejects.toThrow('Invalid default settings')
+        expect(closed).toBe(true)
     })
 
     it('forwards the engine bridge and each relay on ports of their own', async () => {
