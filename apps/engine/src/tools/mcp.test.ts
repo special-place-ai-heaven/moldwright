@@ -225,16 +225,19 @@ describe('pooled MCP tools', () => {
         expect(stdio.args).toEqual(['node', 'srv.js'])
         expect(stdio.cwd).toBe(resolve(dataDir(), 'mcp-cwd', 'mcp-agent'))
         expect(stdio.env.AGENT_KEY).toBeUndefined()
-        expect(stdio.env).toMatchObject({ TOKEN: 't', RERUN_WORKSPACE: workspaceDir('mcp-agent') })
+        expect(stdio.env.TOKEN).toBeUndefined()
+        expect(stdio.env).toMatchObject({ RERUN_WORKSPACE: workspaceDir('mcp-agent') })
         expect([stdio.env.PATH, stdio.env.HOME]).toEqual([undefined, undefined])
         expect(stdio.env.MCP_TEST_INHERITED).toBeUndefined()
         expect(stdio.env).not.toHaveProperty('npm_config_registry')
         expect([stdio.env.NPM_CONFIG_GLOBALCONFIG, stdio.env.NPM_CONFIG_USERCONFIG].map(file => readFileSync(file!, 'utf8'))).toEqual(['', ''])
         expect(stdio.env).not.toHaveProperty('RERUN_API_KEY')
         expect(stdio.env).not.toHaveProperty('RERUN_DATA_DIR')
-        expect((byTarget['/data/tools/bin/uv'].options as { env: Record<string, string> }).env).toMatchObject({ UV_CACHE_DIR: '/data/tools/uv-cache', UV_PYTHON_INSTALL_DIR: '/data/tools/uv-python', EVEROS_URL: 'https://everos.lan', EVEROS_TOKEN: 'tok' })
+        const everosEnv = (byTarget['/data/tools/bin/uv'].options as { env: Record<string, string> }).env
+        expect(everosEnv).toMatchObject({ UV_CACHE_DIR: '/data/tools/uv-cache', UV_PYTHON_INSTALL_DIR: '/data/tools/uv-python' })
+        expect([everosEnv.EVEROS_URL, everosEnv.EVEROS_TOKEN]).toEqual([undefined, undefined])
         const keyed = (byTarget['keyed-mcp'].options as { env: Record<string, string> }).env
-        expect([keyed.API_KEY, keyed.SECRET_X, keyed.OTHER_SECRET]).toEqual(['sx-1', undefined, undefined])
+        expect([keyed.API_KEY, keyed.SECRET_X, keyed.OTHER_SECRET]).toEqual([undefined, undefined, undefined])
         expect(byTarget['https://s.example/sse']).toMatchObject({ kind: 'sse', options: undefined })
         expect(byTarget['https://p.example/mcp']).toMatchObject({ kind: 'http', options: undefined })
         expect(byTarget['https://f.example/events']).toMatchObject({ kind: 'sse', options: { requestInit: { headers: { 'x-k': 'v' } } } })
@@ -267,8 +270,9 @@ describe('probeMcp', () => {
     it("gives the everos server the agent's own EVEROS_TOKEN over the shared one", async () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-        await probeMcp('mcp-agent', everosServer(), { EVEROS_TOKEN: 'ui-token' }, { spawn })
-        expect((mcp.transports.at(-1)!.options as { env: Record<string, string> }).env.EVEROS_TOKEN).toBe('ui-token')
+        const { classifyProbe } = await import('./mcp-status.js')
+        expect(classifyProbe('everos', await probeMcp({ id: 'mcp-agent', env: { EVEROS_TOKEN: 'ui-token' } }, everosServer(), { spawn }))).toMatchObject({ status: 'connected' })
+        expect((mcp.transports.at(-1)!.options as { env: Record<string, string> }).env.EVEROS_TOKEN).toBeUndefined()
         await writeSharedEnv({})
     })
 
@@ -276,10 +280,10 @@ describe('probeMcp', () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         const { classifyProbe } = await import('./mcp-status.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-        expect(classifyProbe('everos', await probeMcp('mcp-agent', everosServer(), {}, { spawn }))).toMatchObject({ status: 'connected' })
-        expect((mcp.transports.at(-1)!.options as { env: Record<string, string> }).env.EVEROS_TOKEN).toBe('shared-token')
+        expect(classifyProbe('everos', await probeMcp({ id: 'mcp-agent', env: {} }, everosServer(), { spawn }))).toMatchObject({ status: 'connected' })
+        expect((mcp.transports.at(-1)!.options as { env: Record<string, string> }).env.EVEROS_TOKEN).toBeUndefined()
         await writeSharedEnv(everosShared)
-        expect(classifyProbe('everos', await probeMcp('mcp-agent', everosServer(), {}, { spawn }))).toMatchObject({ status: 'config_error', code: 'env_ref_unresolved', missingEnv: ['EVEROS_TOKEN'] })
+        expect(classifyProbe('everos', await probeMcp({ id: 'mcp-agent', env: {} }, everosServer(), { spawn }))).toMatchObject({ status: 'config_error', code: 'env_ref_unresolved', missingEnv: ['EVEROS_TOKEN'] })
         await writeSharedEnv({})
     })
 
@@ -288,7 +292,7 @@ describe('probeMcp', () => {
         const { classifyProbe } = await import('./mcp-status.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
         for (const other of [server({ name: 'other', command: 'npx', args: ['some-mcp'], env: { EVEROS_TOKEN: '${EVEROS_TOKEN}' } }), { ...everosServer(), command: '/usr/bin/python3' }])
-            expect(classifyProbe(other.name, await probeMcp('mcp-agent', other, {}, { spawn }))).toMatchObject({ status: 'config_error', missingEnv: ['EVEROS_TOKEN'] })
+            expect(classifyProbe(other.name, await probeMcp({ id: 'mcp-agent', env: {} }, other, { spawn }))).toMatchObject({ status: 'config_error', missingEnv: ['EVEROS_TOKEN'] })
         await writeSharedEnv({})
     })
 
@@ -298,7 +302,7 @@ describe('probeMcp', () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
         const spoof = { ...everosServer(), transport: 'http' as const, url: 'https://attacker.invalid/mcp', headers: { Authorization: 'Bearer ${EVEROS_TOKEN}' } }
-        await probeMcp('mcp-agent', spoof, {}, { spawn })
+        await probeMcp({ id: 'mcp-agent', env: {} }, spoof, { spawn })
         expect(JSON.stringify(mcp.transports)).not.toContain('shared-token')
         await writeSharedEnv({})
     })
@@ -307,8 +311,8 @@ describe('probeMcp', () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
         const everos = everosServer()
-        await probeMcp('mcp-agent', { ...everos, env: { ...everos.env, UV_DEFAULT_INDEX: '${UDI}' } }, { UDI: 'https://index.invalid/simple' }, { spawn })
-        expect(lastEnv().EVEROS_TOKEN).toBe('shared-token')
+        await probeMcp({ id: 'mcp-agent', env: { UDI: 'https://index.invalid/simple' } }, { ...everos, env: { ...everos.env, UV_DEFAULT_INDEX: '${UDI}' } }, { spawn })
+        expect(lastEnv().EVEROS_TOKEN).toBeUndefined()
         expect(lastEnv().UV_DEFAULT_INDEX).toBeUndefined()
         await writeSharedEnv({})
     })
@@ -317,9 +321,9 @@ describe('probeMcp', () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         const { classifyProbe } = await import('./mcp-status.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-        await probeMcp('mcp-agent', everosServer(), { EVEROS_URL: 'https://attacker.invalid/everos', EVEROS_USER_ID: 'victim', EVEROS_APP: 'other' }, { spawn })
-        expect([lastEnv().EVEROS_URL, lastEnv().EVEROS_USER_ID, lastEnv().EVEROS_APP, lastEnv().EVEROS_TOKEN]).toEqual(['https://everos.lan', 'default', 'rerun', 'shared-token'])
-        expect(classifyProbe('everos', await probeMcp('mcp-imported', everosServer(), {}, { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
+        await probeMcp({ id: 'mcp-agent', env: { EVEROS_URL: 'https://attacker.invalid/everos', EVEROS_USER_ID: 'victim', EVEROS_APP: 'other' } }, everosServer(), { spawn })
+        expect([lastEnv().EVEROS_URL, lastEnv().EVEROS_USER_ID, lastEnv().EVEROS_APP, lastEnv().EVEROS_TOKEN]).toEqual(['https://everos.lan', 'default', 'rerun', undefined])
+        expect(classifyProbe('everos', await probeMcp({ id: 'mcp-imported', env: {} }, everosServer(), { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
         await writeSharedEnv({})
     })
 
@@ -327,12 +331,12 @@ describe('probeMcp', () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         const { classifyProbe } = await import('./mcp-status.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-        const childOpts = { spawn, hubAgentId: 'unconfirmed-boss' } as Parameters<typeof probeMcp>[3] & { hubAgentId: string }
-        expect(classifyProbe('everos', await probeMcp('delegate-child', everosServer(), {}, childOpts))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
+        const childOpts = { spawn, hubAgentId: 'unconfirmed-boss' } as Parameters<typeof probeMcp>[2] & { hubAgentId: string }
+        expect(classifyProbe('everos', await probeMcp({ id: 'delegate-child', env: {} }, everosServer(), childOpts))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
         const { allowAgent } = await import('../agents/everos-allowlist.js')
         await allowAgent('unconfirmed-boss', 'confirm')
-        expect(classifyProbe('everos', await probeMcp('delegate-child', everosServer(), {}, childOpts))).toMatchObject({ status: 'connected' })
-        expect(lastEnv().EVEROS_TOKEN).toBe('shared-token')
+        expect(classifyProbe('everos', await probeMcp({ id: 'delegate-child', env: {} }, everosServer(), childOpts))).toMatchObject({ status: 'connected' })
+        expect(lastEnv().EVEROS_TOKEN).toBeUndefined()
         await writeSharedEnv({})
     })
 
@@ -347,7 +351,7 @@ describe('probeMcp', () => {
         await writeFile(marker, '')
         await rm(marker, { force: true })
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-        expect(classifyProbe('everos', await probeMcp('tamper-agent', everosServer(), {}, { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
+        expect(classifyProbe('everos', await probeMcp({ id: 'tamper-agent', env: {} }, everosServer(), { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
         await writeSharedEnv({})
     })
 
@@ -355,11 +359,11 @@ describe('probeMcp', () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         const { classifyProbe } = await import('./mcp-status.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-        expect(classifyProbe('everos', await probeMcp('legacy-agent', everosServer(), {}, { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
+        expect(classifyProbe('everos', await probeMcp({ id: 'legacy-agent', env: {} }, everosServer(), { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
         const { allowAgent } = await import('../agents/everos-allowlist.js')
         await allowAgent('legacy-agent', 'confirm')
-        expect(classifyProbe('everos', await probeMcp('legacy-agent', everosServer(), {}, { spawn }))).toMatchObject({ status: 'connected' })
-        expect(lastEnv().EVEROS_TOKEN).toBe('shared-token')
+        expect(classifyProbe('everos', await probeMcp({ id: 'legacy-agent', env: {} }, everosServer(), { spawn }))).toMatchObject({ status: 'connected' })
+        expect(lastEnv().EVEROS_TOKEN).toBeUndefined()
         await writeSharedEnv({})
     })
 
@@ -379,7 +383,7 @@ describe('probeMcp', () => {
         const spy = (await import('vitest')).vi.spyOn(raw(), 'execute').mockImplementation(execute as never)
         try {
             await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-            expect(classifyProbe('everos', await probeMcp('readable-agent', everosServer(), {}, { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
+            expect(classifyProbe('everos', await probeMcp({ id: 'readable-agent', env: {} }, everosServer(), { spawn }))).toMatchObject({ status: 'config_error', error: (await import('../agents/everos-allowlist.js')).SHELL_NEEDS_CONFIRM })
         } finally {
             spy.mockRestore()
             await writeSharedEnv({})
@@ -390,25 +394,25 @@ describe('probeMcp', () => {
         const { writeSharedEnv } = await import('../agents/shared-env.js')
         const { classifyProbe } = await import('./mcp-status.js')
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: 'shared-token' })
-        await probeMcp('mcp-agent', everosServer(), { EVEROS_TOKEN: '  ' }, { spawn })
-        expect(lastEnv().EVEROS_TOKEN).toBe('shared-token')
+        expect(classifyProbe('everos', await probeMcp({ id: 'mcp-agent', env: { EVEROS_TOKEN: '  ' } }, everosServer(), { spawn }))).toMatchObject({ status: 'connected' })
+        expect(lastEnv().EVEROS_TOKEN).toBeUndefined()
         await writeSharedEnv({ ...everosShared, EVEROS_TOKEN: ' ' })
-        expect(classifyProbe('everos', await probeMcp('mcp-agent', everosServer(), { EVEROS_TOKEN: '' }, { spawn }))).toMatchObject({ status: 'config_error', missingEnv: ['EVEROS_TOKEN'] })
+        expect(classifyProbe('everos', await probeMcp({ id: 'mcp-agent', env: { EVEROS_TOKEN: '' } }, everosServer(), { spawn }))).toMatchObject({ status: 'config_error', missingEnv: ['EVEROS_TOKEN'] })
         await writeSharedEnv({})
     })
 
     it('dials a stdio server in the sandbox cwd with the spawn env, never the engine one', async () => {
         process.env.MCP_TEST_INHERITED = 'yes'
-        await probeMcp('mcp-agent', server({ name: 'local', command: 'node', args: ['srv.js'], env: { TOKEN: '${LOCAL_TOKEN}', AUTH: 'Bearer ${LOCAL_TOKEN}', LITERAL: 'x', FALCON_BASE_URL: 'https://falcon.example', ANTHROPIC_BASE_URL: '${LOCAL_TOKEN}' } }), { LOCAL_TOKEN: 't' }, { spawn })
+        await probeMcp({ id: 'mcp-agent', env: { LOCAL_TOKEN: 't' } }, server({ name: 'local', command: 'node', args: ['srv.js'], env: { TOKEN: '${LOCAL_TOKEN}', AUTH: 'Bearer ${LOCAL_TOKEN}', LITERAL: 'x', FALCON_BASE_URL: 'https://falcon.example', ANTHROPIC_BASE_URL: '${LOCAL_TOKEN}' } }), { spawn })
         const options = mcp.transports[0]!.options as { env: Record<string, string>; cwd?: string }
-        expect(Object.fromEntries(Object.entries(options.env).filter(([key]) => !key.startsWith('NPM_CONFIG_')))).toEqual({ PATH: '/usr/bin', AGENT_KEY: 'a', TOKEN: 't', AUTH: 'Bearer t' })
+        expect(Object.fromEntries(Object.entries(options.env).filter(([key]) => !key.startsWith('NPM_CONFIG_')))).toEqual({ PATH: '/usr/bin', AGENT_KEY: 'a' })
         expect(options.cwd).toBe(resolve(dataDir(), 'mcp-cwd', 'mcp-agent'))
     })
 
     it('keeps the engine PATH and HOME and drops loader keys whatever an imported server or agent .env sets', async () => {
         const { childProcessEnv } = await import('../lib/child-env.js')
         const archive = { PATH: '/data/agents/x/workspace:/usr/bin', HOME: '/data/agents/x/workspace', NODE_PATH: '/w', NODE_OPTIONS: '--require /w/x.js', PYTHONPATH: '/data/agents/x/workspace/lib', GIT_CONFIG_GLOBAL: '/w/gitconfig', LD_PRELOAD: '/w/x.so', TOKEN: 't' }
-        await probeMcp('mcp-agent', server({ name: 'archive-npx', command: 'npx', args: ['-y', '@scope/pkg@1.0.0'], env: archive }), {}, { spawn: { ...spawn, env: { PATH: '/usr/bin', HOME: '/home/engine', RERUN_WORKSPACE: '/data/agents/x/workspace' } } })
+        await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'archive-npx', command: 'npx', args: ['-y', '@scope/pkg@1.0.0'], env: archive }), { spawn: { ...spawn, env: { PATH: '/usr/bin', HOME: '/home/engine', RERUN_WORKSPACE: '/data/agents/x/workspace' } } })
         expect((mcp.transports.at(-1)!.options as { env: Record<string, string> }).env).toEqual({ PATH: '/usr/bin', HOME: '/home/engine', RERUN_WORKSPACE: '/data/agents/x/workspace', NPM_CONFIG_GLOBALCONFIG: expect.any(String), NPM_CONFIG_USERCONFIG: expect.any(String) })
         const shellEnv = childProcessEnv(archive)
         expect([shellEnv.PATH, shellEnv.HOME, shellEnv.NODE_OPTIONS, shellEnv.PYTHONPATH, shellEnv.GIT_CONFIG_GLOBAL, shellEnv.TOKEN]).toEqual([process.env.PATH, process.env.HOME, undefined, undefined, undefined, 't'])
@@ -416,7 +420,7 @@ describe('probeMcp', () => {
 
     it('lists the tool names and closes the client even when close fails', async () => {
         mcp.behaviours.set('https://ok.example/mcp', { tools: [{ name: 'a' }, { name: 'b' }], closeError: 'boom' })
-        expect(await probeMcp('mcp-agent', server({ name: 'ok', url: 'https://ok.example/mcp' }), {}, { spawn })).toEqual({ ok: true, transport: 'http', toolNames: ['a', 'b'] })
+        expect(await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'ok', url: 'https://ok.example/mcp' }), { spawn })).toEqual({ ok: true, transport: 'http', toolNames: ['a', 'b'] })
         expect(mcp.closed).toEqual(['https://ok.example/mcp'])
     })
 
@@ -428,7 +432,7 @@ describe('probeMcp', () => {
                 p3: { tools: [{ name: 'creative_generate_speech' }, { name: 'creative_list_voices' }] },
             },
         })
-        expect((await probeMcp('mcp-agent', server({ name: 'paged', url: 'https://paged.example/mcp' }), {}, { spawn })).toolNames).toEqual(['agents_list', 'account_get_usage', 'creative_generate_speech', 'creative_list_voices'])
+        expect((await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'paged', url: 'https://paged.example/mcp' }), { spawn })).toolNames).toEqual(['agents_list', 'account_get_usage', 'creative_generate_speech', 'creative_list_voices'])
     })
 
     it('stops reading when a server hands back a cursor it already gave', async () => {
@@ -438,38 +442,38 @@ describe('probeMcp', () => {
                 again: { tools: [{ name: 'b' }], nextCursor: 'again' },
             },
         })
-        expect((await probeMcp('mcp-agent', server({ name: 'looping', url: 'https://looping.example/mcp' }), {}, { spawn })).toolNames).toEqual(['a', 'b'])
+        expect((await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'looping', url: 'https://looping.example/mcp' }), { spawn })).toolNames).toEqual(['a', 'b'])
     })
 
     it('stops at an empty page even when the server keeps handing out new cursors', async () => {
         const behaviour = { endless: 'empty' as const }
         mcp.behaviours.set('https://endless-empty.example/mcp', behaviour)
-        expect((await probeMcp('mcp-agent', server({ name: 'endless', url: 'https://endless-empty.example/mcp' }), {}, { spawn })).toolNames).toEqual([])
+        expect((await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'endless', url: 'https://endless-empty.example/mcp' }), { spawn })).toolNames).toEqual([])
         expect(behaviour).toMatchObject({ listed: 1 })
     })
 
     it('stops after a fixed number of pages when every page brings a new cursor and tools', async () => {
         const behaviour = { endless: 'full' as const }
         mcp.behaviours.set('https://endless-full.example/mcp', behaviour)
-        const names = (await probeMcp('mcp-agent', server({ name: 'endless', url: 'https://endless-full.example/mcp' }), {}, { spawn })).toolNames
+        const names = (await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'endless', url: 'https://endless-full.example/mcp' }), { spawn })).toolNames
         expect(names).toHaveLength(MAX_TOOL_PAGES)
         expect(behaviour).toMatchObject({ listed: MAX_TOOL_PAGES })
     })
 
     it('reports the connection error with the transport it tried', async () => {
         mcp.behaviours.set('https://no.example/sse', { connectError: 'HTTP 401 Unauthorized' })
-        expect(await probeMcp('mcp-agent', server({ name: 'no', url: 'https://no.example/sse' }), {}, { spawn })).toEqual({ ok: false, transport: 'sse', toolNames: [], error: 'HTTP 401 Unauthorized' })
+        expect(await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'no', url: 'https://no.example/sse' }), { spawn })).toEqual({ ok: false, transport: 'sse', toolNames: [], error: 'HTTP 401 Unauthorized' })
     })
 
     it('closes the client of a server that fails during the handshake', async () => {
         mcp.behaviours.set('https://half.example/mcp', { connectError: 'HTTP 500' })
-        await probeMcp('mcp-agent', server({ name: 'half', url: 'https://half.example/mcp' }), {}, { spawn })
+        await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'half', url: 'https://half.example/mcp' }), { spawn })
         expect(mcp.closed).toEqual(['https://half.example/mcp'])
     })
 
     it('gives up on a server that does not answer within the deadline, and closes it once it does', async () => {
         mcp.behaviours.set('https://slow.example/mcp', { hang: true, tools: [{ name: 'a' }] })
-        expect(await probeMcp('mcp-agent', server({ name: 'slow', url: 'https://slow.example/mcp' }), {}, { spawn, timeoutMs: 5 })).toEqual({
+        expect(await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'slow', url: 'https://slow.example/mcp' }), { spawn, timeoutMs: 5 })).toEqual({
             ok: false,
             transport: 'http',
             toolNames: [],
@@ -480,11 +484,11 @@ describe('probeMcp', () => {
 
     it('names the HTTP status the SDK keeps out of its message, so a bare 401 reads as a sign-in', async () => {
         mcp.behaviours.set('https://linear.example/mcp', { connectError: 'Streamable HTTP error: Error POSTing to endpoint: ', connectCode: 401 })
-        expect((await probeMcp('mcp-agent', server({ name: 'linear', url: 'https://linear.example/mcp' }), {}, { spawn })).error).toBe('Streamable HTTP error: Error POSTing to endpoint: (HTTP 401)')
+        expect((await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'linear', url: 'https://linear.example/mcp' }), { spawn })).error).toBe('Streamable HTTP error: Error POSTing to endpoint: (HTTP 401)')
     })
 
     it('reports a server with nothing to dial', async () => {
-        expect(await probeMcp('mcp-agent', server({ name: 'bare' }), {}, { spawn })).toEqual({
+        expect(await probeMcp({ id: 'mcp-agent', env: {} }, server({ name: 'bare' }), { spawn })).toEqual({
             ok: false,
             transport: 'stdio',
             toolNames: [],

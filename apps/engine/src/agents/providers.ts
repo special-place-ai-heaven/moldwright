@@ -13,13 +13,16 @@ import {
     type LocalTool,
 } from 'ai-sdk-provider-codex-cli'
 import type { ZodObject, ZodRawShape, ZodType } from 'zod'
-import type { ContextOccupancy, ContextSize, McpServer, Provider } from '@moldwright/contracts'
+import type { ContextOccupancy, ContextSize, Provider } from '@moldwright/contracts'
 import { env } from '../config/env.js'
 import { allowedModel } from '../connections/plan.js'
 import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY } from '@moldwright/contracts'
 import { agentSafeEnv, childProcessEnv, envOverlay } from '../lib/child-env.js'
 import { sandboxedClaudeSpawn } from '../sandbox/claude-spawn.js'
 import { openSandbox } from '../sandbox/sandbox-exec.js'
+import { launchSecretValues, mcpLaunchCheck, McpLaunchRefusedError, type LaunchableMcpServer } from '../sandbox/sandbox-env.js'
+import type { SecretBearingAgent } from './shared-env.js'
+import { logger } from '../lib/logger.js'
 import { sandboxedCodexAppServer, sandboxedCodexExec } from './codex-sandbox.js'
 import { newId } from '../lib/ids.js'
 import { resolveTransport } from '../tools/mcp.js'
@@ -145,12 +148,23 @@ function bridgeableTools(tools: ToolSet): ToolSet {
     return out
 }
 
-function nativeMcpEntry(server: McpServer): McpServerConfig | null {
+function recheckedMcpServer(secretValues: readonly string[], server: LaunchableMcpServer): LaunchableMcpServer | null {
+    try {
+        return mcpLaunchCheck(secretValues, server)
+    } catch (e) {
+        if (!(e instanceof McpLaunchRefusedError)) throw e
+        logger.warn({ ...(e.field === 'name' ? {} : { server: server.name }), field: e.field }, 'mcp: a field holds a secret at the CLI config, server left out')
+        return null
+    }
+}
+
+function nativeMcpEntry(secretValues: readonly string[], server: LaunchableMcpServer): McpServerConfig | null {
     const kind = resolveTransport(server)
-    if (kind === 'stdio') return server.command ? { type: 'stdio', command: server.command, args: server.args, env: server.env } : null
-    if (!server.url) return null
-    if (kind === 'http') return { type: 'http', url: server.url, headers: server.headers }
-    return { type: 'sse', url: server.url, headers: server.headers }
+    if (kind === 'stdio') return null
+    const checked = recheckedMcpServer(secretValues, server)
+    if (!checked?.url) return null
+    if (kind === 'http') return { type: 'http', url: checked.url, headers: checked.headers }
+    return { type: 'sse', url: checked.url, headers: checked.headers }
 }
 
 export type ScreenshotLookup = (id: string) => StoredScreenshot | undefined
@@ -177,7 +191,7 @@ export function claudeBridgeHandler(bridged: BridgedTool, screenshots?: Screensh
 
 export const OVERLAPPING_BRIDGED_TOOLS: ReadonlySet<string> = new Set(['call_agent'])
 
-export function claudeMcpConfig(tools?: ToolSet, mcpServers: RunMcpServer[] = [], screenshots?: ScreenshotLookup): { mcpServers: Record<string, McpServerConfig>; allowedTools: string[]; toolAliases: Record<string, string> } {
+export function claudeMcpConfig(agent: SecretBearingAgent, tools?: ToolSet, mcpServers: RunMcpServer[] = [], screenshots?: ScreenshotLookup): { mcpServers: Record<string, McpServerConfig>; allowedTools: string[]; toolAliases: Record<string, string> } {
     const bridged = tools ? bridgeableTools(tools) : {}
     const names = Object.keys(bridged)
     const servers: Record<string, McpServerConfig> = {}
@@ -199,8 +213,9 @@ export function claudeMcpConfig(tools?: ToolSet, mcpServers: RunMcpServer[] = []
         }),
         allowedTools.push(...names.map(n => `mcp__${BRIDGE_SERVER_NAME}__${n}`))
     }
+    const secretValues = mcpServers.length ? launchSecretValues(agent) : []
     for (const server of mcpServers) {
-        const entry = server.relay ? relayMcpServer(server.relay, BRIDGE_TOOL_TIMEOUT_SEC * 1000) : nativeMcpEntry(server)
+        const entry = server.relay ? relayMcpServer(server.relay, BRIDGE_TOOL_TIMEOUT_SEC * 1000) : nativeMcpEntry(secretValues, server)
         if (!entry || server.name === BRIDGE_SERVER_NAME) continue
         servers[server.name] = entry
         const picked = server.tools ?? []
@@ -210,11 +225,13 @@ export function claudeMcpConfig(tools?: ToolSet, mcpServers: RunMcpServer[] = []
     return { mcpServers: servers, allowedTools, toolAliases: Object.fromEntries(names.map(n => [n, `mcp__${BRIDGE_SERVER_NAME}__${n}`])) }
 }
 
-function codexNativeMcpEntry(server: McpServer): CodexMcpServerConfig | null {
-    const kind = resolveTransport(server)
-    const enabled = server.tools?.length ? { enabledTools: server.tools } : {}
-    if (kind === 'stdio') return server.command ? { transport: 'stdio', command: server.command, args: server.args, env: server.env, ...enabled } : null
-    if (kind === 'http' && server.url) return { transport: 'http', url: server.url, httpHeaders: server.headers, ...enabled }
+function codexNativeMcpEntry(secretValues: readonly string[], server: LaunchableMcpServer): CodexMcpServerConfig | null {
+    const checked = recheckedMcpServer(secretValues, server)
+    if (!checked) return null
+    const kind = resolveTransport(checked)
+    const enabled = checked.tools?.length ? { enabledTools: checked.tools } : {}
+    if (kind === 'stdio') return checked.command ? { transport: 'stdio', command: checked.command, args: checked.args, env: checked.env, ...enabled } : null
+    if (kind === 'http' && checked.url) return { transport: 'http', url: checked.url, httpHeaders: checked.headers, ...enabled }
     return null
 }
 
@@ -229,12 +246,13 @@ function codexBridgedTools(tools: ToolSet): LocalTool[] {
     )
 }
 
-export function codexMcpConfig(tools?: ToolSet, mcpServers: McpServer[] = []): Record<string, CodexMcpServerConfig> {
+export function codexMcpConfig(agent: SecretBearingAgent, tools?: ToolSet, mcpServers: LaunchableMcpServer[] = []): Record<string, CodexMcpServerConfig> {
     const servers: Record<string, CodexMcpServerConfig> = {}
     const bridged = tools ? codexBridgedTools(tools) : []
     if (bridged.length) servers[BRIDGE_SERVER_NAME] = createSdkMcpServer({ name: BRIDGE_SERVER_NAME, tools: bridged })
+    const secretValues = mcpServers.length ? launchSecretValues(agent) : []
     for (const server of mcpServers) {
-        const entry = codexNativeMcpEntry(server)
+        const entry = codexNativeMcpEntry(secretValues, server)
         if (!entry || server.name === BRIDGE_SERVER_NAME) continue
         servers[server.name] = entry
     }
@@ -276,7 +294,7 @@ export function withGoalStop(hooks: ClaudeHooks | undefined, goal: GoalOption | 
 }
 
 function claudeProvider(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers: RunMcpServer[] = [], capture?: ClaudeContextCapture, options: CliModelOptions = {}) {
-    const { mcpServers: servers, allowedTools, toolAliases } = claudeMcpConfig(tools, mcpServers, options.screenshots)
+    const { mcpServers: servers, allowedTools, toolAliases } = claudeMcpConfig(agent, tools, mcpServers, options.screenshots)
     const { cwd, env: agentEnv } = agentProcessEnv(agent, options.labels)
     const thinking = thinkingSettingsFor('claude', model, agent.config.thinkingLevel).claudeThinking
     const auth = claudeAuthEnv(connectionEnv(agent))
@@ -345,7 +363,7 @@ function codexExecModel(agent: LoadedAgent, model: string, labels?: Record<strin
     return sandboxedCodexExec(agent, model, settings, codexSpawnEnv(agent, labels), lineage)
 }
 
-function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers: McpServer[] = [], options: CliModelOptions = {}) {
+function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers: LaunchableMcpServer[] = [], options: CliModelOptions = {}) {
     const settings: CodexAppServerSettings = {
         approvalPolicy: 'never',
         sandboxPolicy: 'danger-full-access',
@@ -362,7 +380,7 @@ function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet,
             ...CODEX_HARNESS_OVERRIDES,
             ...(agent.config.tools.web ? { web_search: 'live' } : {}),
         },
-        mcpServers: codexMcpConfig(tools, mcpServers),
+        mcpServers: codexMcpConfig(agent, tools, mcpServers),
     }
     return sandboxedCodexAppServer(agent, model, settings, codexSpawnEnv(agent, options.labels), options.lineage)
 }
@@ -389,7 +407,7 @@ function customOptions(agent: LoadedAgent): Parameters<typeof createOpenAI>[0] {
     }
 }
 
-function registryFor(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers?: McpServer[], options?: CliModelOptions) {
+function registryFor(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers?: LaunchableMcpServer[], options?: CliModelOptions) {
     const e = connectionEnv(agent)
     return createProviderRegistry({
         rerun: openaiChat(openrouterCompatibleOptions(agent, 'rerun')),
@@ -409,7 +427,7 @@ function pairFor(agent: LoadedAgent, override?: ModelOverride): { provider: Prov
     return { provider, model: allowedModel(provider, override?.model ?? agent.resolved.model) }
 }
 
-export function modelFor(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: McpServer[], options?: CliModelOptions): LanguageModel {
+export function modelFor(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: LaunchableMcpServer[], options?: CliModelOptions): LanguageModel {
     const { provider, model } = pairFor(agent, override)
     if (provider === 'opencode') {
         const opencode = opencodeLanguageModel(agent.resolved.connection, model, oneShotSessionId(agent, options))

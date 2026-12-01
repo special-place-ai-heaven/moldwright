@@ -42,7 +42,7 @@ export async function mcpCommand(args: string[], readAll: () => Promise<string> 
             return
         }
         for (const server of agent.config.mcpServers) {
-            const probe = await probeMcp(agentId, server, agent.env, { spawn: agentMcpSpawn(agent) })
+            const probe = await probeMcp(agent, server, { spawn: agentMcpSpawn(agent) })
             const line = probe.ok
                 ? `ok\t${server.name}\t${probe.transport}\t${probe.toolNames.length} tools`
                 : `fail\t${server.name}\t${probe.transport}\t${probe.error}`

@@ -17,8 +17,8 @@ vi.mock('../../tools/mcp-pool.js', () => ({
 }))
 
 vi.mock('../../tools/mcp.js', () => ({
-    probeMcp: async (agentId: string, server: { name: string }, env: unknown, opts: { spawn: unknown }) => {
-        state.events.push(['probe', agentId, server.name, env, opts.spawn])
+    probeMcp: async (agent: { id: string; env: unknown }, server: { name: string }, opts: { spawn: unknown }) => {
+        state.events.push(['probe', agent.id, server.name, agent.env, opts.spawn])
         return state.probes[server.name]
     },
 }))

@@ -238,6 +238,56 @@ server and never the value. Every caller of `agentMcpSpawn` passes the agent wit
 model (the type requires it, `null` when there is none), so the MCP status and tool-list routes filter the
 connection's values as a run does.
 
+### MCP launch check (F-199)
+
+`openSandbox` covers only the servers the engine spawns itself. A Codex run hands its servers to the
+Codex app-server, which starts them in its own sandbox, and a Claude run used to hand a stdio server to
+the Claude CLI when its engine relay failed. Every route therefore goes through one check,
+`mcpLaunchCheck` in `src/sandbox/sandbox-env.ts`, and every launch path takes only the type it returns,
+`LaunchableMcpServer`. The brand symbol is not exported, so a raw `McpServer` does not type-check on a launch
+path and there is no cast to the brand. The producer is `prepareMcpServer` (`src/tools/mcp.ts`), which
+calls the check as its last step with `launchSecretValues(agent)`. Its users are `preparedMcpServers`
+(run), `probeMcp` (status route, `mcp_register`, `mcp_status`, sign-in, `rerun mcp status`) and the
+tool-list route. The consumers are `openMcpClient`, `acquireMcp`, `agentMcpSpawn`,
+`SandboxRequest.mcpServer`, `withPooledRelays`, `claudeMcpConfig` and `codexMcpConfig`. `rerun sandbox-d9`
+builds its test server through `d9McpServer`, which runs the same check.
+
+The check:
+
+- refuses the server when its name, command, any argument, its url or a picked tool name holds a secret
+  value, or when its command, an argument or its url carries URL credentials (`valueCarriesUrlCredentials`:
+  userinfo, or a query or fragment parameter whose name is a secret name). The url gets the value test too,
+  so a secret in a parameter with a benign name or in the path is refused.
+- drops every env entry that fails the sandbox env rule (`passesSecretChecks`).
+- keeps headers as they are. A declared `${VAR}` header is not bound to its origin (F-073).
+
+A refusal is an `McpLaunchRefusedError` (code `launch_refused_secret`). It names the server and the field
+(`name`, `command`, `arg <n>`, `url`, `tool <n>`), never the value, and leaves out the server name when the
+name itself is the field.
+- `probeMcp` returns it as a `config_error` with that code, so the status route shows why the server did
+  not start.
+- The tool-list route answers 409.
+- A run leaves the server out with a warning that carries the same name and field.
+
+The returned server is frozen, along with its `args`, `env`, `headers` and `tools`. A spread copy keeps
+the brand type, so `nativeMcpEntry` and `codexNativeMcpEntry`, the two functions that turn a server into
+CLI config, run the check again and leave out a server that no longer passes. `claudeMcpConfig` never
+emits a native stdio entry, and `withPooledRelays` drops a stdio server whose relay could not start: on
+Claude a stdio server runs through the engine relay or not at all. Codex keeps its native stdio and http
+entries, with the env already reduced.
+
+### Short secret values (F-201)
+
+Containment stays limited to values of 8 or more characters, because shorter agent values ("true",
+"3000") sit inside ordinary values. `shortSecretValues(agent)` (`src/agents/shared-env.ts`) adds the
+values of 4 to 7 characters held under a secret name: the coworker's `.env`, the connection env,
+`shared.env` and the stored MCP tokens. `holdsSecretValue` matches those by exact equality only, so an env
+value, command, argument or url equal to one of them is dropped or refused, while a value that merely
+contains it is kept. `requestEnv` (every sandbox spawn) and the launch check both use
+`launchSecretValues`, the union of the two lists. A short value under a benign name is not a secret value.
+A secret-named entry whose value is ordinary (`AUTH_ENABLED=true`) makes every env value exactly equal to
+it drop from every sandboxed child. Values under 4 characters are out of scope.
+
 `MW_SBX_SPEC`
 carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox
 and that the launcher would otherwise drop, after the bind lines and before `cwd`. More than 64 such names

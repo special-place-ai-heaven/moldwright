@@ -46,7 +46,7 @@ vi.mock('../../sandbox/sandbox-exec.js', async importOriginal => {
 
 vi.mock('../../tools/mcp.js', async importOriginal => ({
     ...(await importOriginal<typeof import('../../tools/mcp.js')>()),
-    probeMcp: async (_agentId: string, server: import('../../agents/types.js').McpServer, _env: Record<string, string>, options: { spawn: import('../../tools/mcp.js').McpSpawn }) => {
+    probeMcp: async (_agent: unknown, server: import('../../sandbox/sandbox-env.js').LaunchableMcpServer, options: { spawn: import('../../tools/mcp.js').McpSpawn }) => {
         const sandbox = await options.spawn.sandbox(server)
         try {
             mocks.childEnvs.push(sandbox.env({ ...options.spawn.env, ...server.env }))

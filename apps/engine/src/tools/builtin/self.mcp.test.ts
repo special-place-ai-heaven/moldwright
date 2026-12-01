@@ -24,8 +24,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../mcp.js', async importOriginal => ({
     ...(await importOriginal<typeof import('../mcp.js')>()),
-    probeMcp: async (agentId: string, server: { name: string }, env: Record<string, string>) => {
-        mocks.probed.push({ agentId, name: server.name, env })
+    probeMcp: async (agent: { id: string; env: Record<string, string> }, server: { name: string }) => {
+        mocks.probed.push({ agentId: agent.id, name: server.name, env: agent.env })
         return mocks.probes.get(server.name) ?? { ok: true, transport: 'http', toolNames: [] }
     },
 }))

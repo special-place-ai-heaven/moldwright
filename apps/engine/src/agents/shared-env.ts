@@ -19,10 +19,15 @@ export async function writeSharedEnv(env: Record<string, string>): Promise<void>
     await writeEnvFile(sharedEnvPath(), withoutLoaderEnvKeys(env, 'shared'))
 }
 
-export function secretValuesOf(env: Record<string, string>): string[] {
-    return Object.entries(env)
-        .filter(([name, value]) => isSecretEnvName(name) && value.length >= SECRET_MIN_LENGTH)
+const SHORT_SECRET_MIN_LENGTH = 4
+
+const secretNamedValues = (env: Record<string, string>): string[] =>
+    Object.entries(env)
+        .filter(([name]) => isSecretEnvName(name))
         .map(([, value]) => value)
+
+export function secretValuesOf(env: Record<string, string>): string[] {
+    return secretNamedValues(env).filter(value => value.length >= SECRET_MIN_LENGTH)
 }
 
 function storedMcpSecrets(agentId: string): string[] {
@@ -49,4 +54,9 @@ export type SecretBearingAgent = Pick<LoadedAgent, 'id' | 'env'> & { resolved?: 
 export function agentSecretValues(agent: SecretBearingAgent): string[] {
     const values = [...Object.values(agent.env), ...Object.values(agent.resolved?.connection?.env ?? {}), ...secretValuesOf(readSharedEnvSync()), ...storedMcpSecrets(agent.id)]
     return [...new Set(values.filter(value => value.length >= SECRET_MIN_LENGTH))]
+}
+
+export function shortSecretValues(agent: SecretBearingAgent): string[] {
+    const values = [...secretNamedValues(agent.env), ...secretNamedValues(agent.resolved?.connection?.env ?? {}), ...secretNamedValues(readSharedEnvSync()), ...storedMcpSecrets(agent.id)]
+    return [...new Set(values.filter(value => value.length >= SHORT_SECRET_MIN_LENGTH && value.length < SECRET_MIN_LENGTH))]
 }

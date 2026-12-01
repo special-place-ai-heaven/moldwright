@@ -111,7 +111,7 @@ describe('fail-closed (C5a)', () => {
         expect(await shell(open, `touch "${mark('shell-ran')}"`)).toEqual(refused)
         expect(await (selfTools(ctxWith(), open).tool_install as any).execute({ packages: ['left-pad'] }, options)).toEqual(refused)
         const server = { name: 'local', command: '/usr/bin/touch', args: [mark('mcp-ran')], env: {}, headers: {} }
-        const probe = await probeMcp(AGENT_ID, server, {}, { spawn: agentMcpSpawn(agent, open) })
+        const probe = await probeMcp({ id: AGENT_ID, env: {} }, server, { spawn: agentMcpSpawn(agent, open) })
         expect(classifyProbe('local', probe)).toMatchObject({ status: 'config_error', error: refused.error })
         expect(await (selfTools(ctxWith(), open).mcp_register as any).execute({ ...server, headers: {} }, options)).toBe(`${refused.error}\nNothing was saved.`)
 
@@ -160,7 +160,7 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
 
     it('a stdio MCP server is SANDBOX_UNAVAILABLE only on the launcher refusal, and spawned once', async () => {
         const server = (script: string) => ({ name: 'local', command: '/bin/sh', args: ['-c', script], env: {}, headers: {} })
-        const probe = (path: string, script: string) => probeMcp(AGENT_ID, server(script), {}, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: path })) })
+        const probe = (path: string, script: string) => probeMcp({ id: AGENT_ID, env: {} }, server(script), { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: path })) })
         const refused = await probe(refusingLauncher, 'exit 0')
         expect(refused.error).toBe(refusal('launcher_refused', LAUNCHER_REFUSED).error)
         expect(spawns('launcher-refusing')).toBeGreaterThan(0)
@@ -181,7 +181,7 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
             '})',
         ].join('\n')
         const server = { name: 'local', command: process.execPath, args: ['-e', answer], env: {}, headers: {} }
-        const probe = await probeMcp(AGENT_ID, server, {}, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: passthroughLauncher })), timeoutMs: 10_000 })
+        const probe = await probeMcp({ id: AGENT_ID, env: {} }, server, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: passthroughLauncher })), timeoutMs: 10_000 })
         expect(probe).toEqual({ ok: true, transport: 'stdio', toolNames: ['ping'] })
         expect(readdirSync(runRoot)).toEqual([])
     })
@@ -373,7 +373,7 @@ describe.skipIf(!aclTools)('environment', () => {
         for (const [name, value] of Object.entries(engineGit)) vi.stubEnv(name, value)
         try {
             await (shellTools({ ...ctxWith(), agent: credentialed } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'git fetch', timeoutMs: 1000 }, options)
-            await probeMcp(AGENT_ID, server, agentEnv, { spawn: agentMcpSpawn(credentialed, opener({ status: available, launcher: dumpingLauncher })), timeoutMs: 10_000 })
+            await probeMcp({ id: AGENT_ID, env: agentEnv }, server, { spawn: agentMcpSpawn(credentialed, opener({ status: available, launcher: dumpingLauncher })), timeoutMs: 10_000 })
         } finally {
             vi.unstubAllEnvs()
         }

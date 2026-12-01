@@ -219,7 +219,7 @@ export const mcpTokenSchema = z.object({
 export const mcpServerStatusSchema = z.object({
     name: z.string(),
     status: z.enum(['connected', 'needs_auth', 'error', 'disabled', 'config_error']),
-    code: z.enum(['stdio_runtime_unpinned', 'env_ref_unresolved']).optional(),
+    code: z.enum(['stdio_runtime_unpinned', 'env_ref_unresolved', 'launch_refused_secret']).optional(),
     missingEnv: z.array(z.string()).optional(),
     transport: z.enum(['stdio', 'sse', 'http']),
     toolCount: z.number().int().nonnegative(),

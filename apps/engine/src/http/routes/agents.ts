@@ -12,6 +12,7 @@ import { COMPACTION_CHARS_PER_TOKEN } from '../../runtime/compaction/config.js'
 import { buildSystemPrompt, systemPromptText } from '../../agents/systemPrompt.js'
 import { McpVersionUnresolvedError, mcpLaunchLine, pinStdioLaunch } from '../../tools/mcp-pin.js'
 import { agentMcpSpawn, errorClassOf, mcpSessionStates, reconnectMcp } from '../../tools/mcp-pool.js'
+import { McpLaunchRefusedError } from '../../sandbox/sandbox-env.js'
 import { announceToAgentRuns } from '../../runtime/run-control.js'
 import { createAgent } from '../../agents/factory.js'
 import { allowAgent, listPendingEveros } from '../../agents/everos-allowlist.js'
@@ -222,7 +223,7 @@ agentRoutes.get('/:id/mcp-servers/status', async c => {
     const names = c.req.queries('name')
     const agent = await loadAgentFromDisk(id)
     const servers = agent.config.mcpServers.filter(server => server.name !== BRIDGE_SERVER_NAME && (!names || names.includes(server.name)))
-    return c.json({ servers: await probeMcpStatuses(id, servers, agent.env, agentMcpSpawn(agent)) })
+    return c.json({ servers: await probeMcpStatuses(agent, servers, agentMcpSpawn(agent)) })
 })
 
 agentRoutes.get('/:id/mcp-servers/session', async c => {
@@ -265,7 +266,7 @@ agentRoutes.get('/:id/mcp-servers/:name/tools', async c => {
     const picks = server.tools ?? []
     let timer: NodeJS.Timeout | undefined
     try {
-        const opening = prepareMcpServer(id, server, agent.env).then(prepared => openMcpClient(prepared, agentMcpSpawn(agent)))
+        const opening = prepareMcpServer(agent, server).then(prepared => openMcpClient(prepared, agentMcpSpawn(agent)))
         const deadline = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new McpProbeTimeoutError(MCP_STATUS_TIMEOUT_MS)), MCP_STATUS_TIMEOUT_MS)
         })
@@ -290,6 +291,7 @@ agentRoutes.get('/:id/mcp-servers/:name/tools', async c => {
             }),
         })
     } catch (e) {
+        if (e instanceof McpLaunchRefusedError) return c.json({ error: e.message, code: e.code }, 409)
         return c.json({ error: errorClassOf(e) }, 502)
     } finally {
         clearTimeout(timer)

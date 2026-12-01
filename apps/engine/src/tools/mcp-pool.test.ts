@@ -501,13 +501,13 @@ describe('stdio env refs', () => {
         await allowAgent('a-env-ref', 'create')
         const servers = [server('github', { url: undefined, command: 'github-mcp-server' }), server('needs-token', { url: undefined, command: 'needs-token-bin', env: { TOKEN: '${ZED_TOKEN}', AUTH: 'Bearer ${ALPHA_TOKEN}', AGAIN: '${ZED_TOKEN}' } }), server('bad-shape', { url: undefined, command: 'bad-shape-bin', env: { LOADER: '--require ${BETA_TOKEN}' } }), server('fine')]
         const agent = { id: 'a-env-ref', env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'ghp_value', AWS_SECRET_ACCESS_KEY: 'unrelated' }, config: { tools: {}, mcpServers: servers } } as unknown as Parameters<typeof pooledMcpServers>[0]
-        const statuses = await probeMcpStatuses(agent.id, servers, agent.env, spawn)
+        const statuses = await probeMcpStatuses(agent, servers, spawn)
         expect(statuses.find(s => s.name === 'needs-token')).toMatchObject({ status: 'config_error', code: 'env_ref_unresolved', missingEnv: ['ALPHA_TOKEN', 'ZED_TOKEN'] })
         expect(statuses.find(s => s.name === 'bad-shape')).toMatchObject({ status: 'config_error', code: 'env_ref_unresolved', missingEnv: ['BETA_TOKEN'] })
         expect(statuses.find(s => s.name === 'fine')?.missingEnv).toBeUndefined()
         const pooled = await pooledMcpServers(agent)
         expect(pooled.map(p => p.name)).toEqual(['github', 'fine'])
-        expect(mcp.stdioEnv['github-mcp-server']).toMatchObject({ GITHUB_PERSONAL_ACCESS_TOKEN: 'ghp_value' })
+        expect(mcp.stdioEnv['github-mcp-server']?.GITHUB_PERSONAL_ACCESS_TOKEN).toBeUndefined()
         expect(mcp.stdioEnv['github-mcp-server']?.AWS_SECRET_ACCESS_KEY).toBeUndefined()
     })
 
@@ -529,7 +529,7 @@ describe('stdio env refs', () => {
         expect(pooled.map(p => p.name)).toEqual(['remote'])
         expect(mcp.connects).not.toContain('npx')
         expect(mcp.stdioEnv['npx']).toBeUndefined()
-        const statuses = await probeMcpStatuses(agent.id, [stdio, http], agent.env, spawn)
+        const statuses = await probeMcpStatuses(agent, [stdio, http], spawn)
         expect(statuses.find(s => s.name === 'archive-npx')).toMatchObject({ status: 'config_error', error: SHELL_NEEDS_CONFIRM, transport: 'stdio' })
         expect(statuses.find(s => s.name === 'remote')?.status).toBe('connected')
     })

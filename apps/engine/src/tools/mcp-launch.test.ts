@@ -77,16 +77,16 @@ describe('prepareMcpServer launch check', () => {
     })
 
     it('drops an env entry equal to a short value held under a secret name (F-201)', async () => {
-        const prepared = await prepareMcpServer(agentWith({ DOOR_TOKEN: SHORT_PIN }), server({ name: 'pin', command: '/bin/echo', env: { PLAIN: SHORT_PIN, AROUND: `x${SHORT_PIN}x` } }))
+        const prepared = await prepareMcpServer(agentWith({ DOOR_TOKEN: SHORT_PIN }), server({ name: 'pin', command: '/bin/echo', env: { PLAIN: '${DOOR_TOKEN}', AROUND: 'x${DOOR_TOKEN}x' } }))
         expect(prepared.env).toEqual({ AROUND: `x${SHORT_PIN}x` })
     })
 })
 
 describe('Codex route', () => {
     it('leaves out a server whose args resolve to an agent secret and the env entry holding a secret under a benign name', async () => {
-        const agent = agentWith({ GH_TOKEN: SECRET }, [
+        const agent = agentWith({ GH_TOKEN: SECRET, KEEP_SETTING: 'ok' }, [
             { name: 'leaky-arg', command: '/bin/echo', args: ['--token', '${GH_TOKEN}'] },
-            { name: 'leaky-env', command: '/bin/echo', env: { PLAIN_SETTING: SECRET, KEEP: 'ok' } },
+            { name: 'leaky-env', command: '/bin/echo', env: { PLAIN_SETTING: '${GH_TOKEN}', KEEP: '${KEEP_SETTING}' } },
         ])
 
         const config = codexMcpConfig(agent, undefined, await preparedMcpServers(agent))

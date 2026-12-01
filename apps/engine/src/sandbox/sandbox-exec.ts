@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { SANDBOX_UNAVAILABLE, type SandboxReason, type SandboxRefusal, type SandboxStatus } from '@moldwright/contracts'
 import type { SecretBearingAgent } from '../agents/shared-env.js'
-import type { AgentConfig, McpServer } from '../agents/types.js'
+import type { AgentConfig } from '../agents/types.js'
 import { env as engineEnv } from '../config/env.js'
 import { mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
@@ -16,7 +16,7 @@ import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
 import { isEverosServer } from '../tools/mcp-everos.js'
 import { startBridgeRelay, startEgressProxy, type EgressDecision } from './egress-proxy.js'
 import { isCanonical, presentToolPaths } from './probe.js'
-import { EGRESS_PORT, holdsSecretValue, requestEnv, type SandboxKind } from './sandbox-env.js'
+import { EGRESS_PORT, holdsSecretValue, requestEnv, valueCarriesUrlCredentials, type LaunchableMcpServer, type SandboxKind } from './sandbox-env.js'
 import { sandboxStatus } from './status.js'
 
 const LAUNCHER_PATH = '/usr/local/libexec/mw-sbx'
@@ -79,7 +79,7 @@ type SandboxRequest = {
     agent: SecretBearingAgent & { hubAgentId?: string; config: AgentConfig }
     kind: SandboxKind
     lineage?: RunLineage
-    mcpServer?: McpServer
+    mcpServer?: LaunchableMcpServer
     pinnedOrigin?: string
     bridgePorts?: number[]
     codexHome?: string
@@ -163,7 +163,7 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
     const { binds, cwd } = await bindLines(request)
     const { secretValues, childEnv, specLines } = requestEnv(request)
     const server = request.mcpServer
-    if (server && [server.command ?? '', ...server.args].some(part => holdsSecretValue(part, secretValues))) throw new Error(`the MCP server "${server.name}" was not started: its command line holds a secret`)
+    if (server && [server.command ?? '', ...server.args].some(part => holdsSecretValue(part, secretValues) || valueCarriesUrlCredentials(part))) throw new Error(`the MCP server "${server.name}" was not started: its command line holds a secret`)
     const dir = join(runRoot, `s-${randomBytes(RUN_ID_BYTES).toString('hex')}`)
     const opened: Closable[] = []
     let closing: Promise<void> | undefined

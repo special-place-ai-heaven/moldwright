@@ -18,7 +18,7 @@ import { deleteAgentIndex } from '../../db/repos/agents.js'
 import { agentSafeEnv, childProcessEnv, withEngineOwnedEnv } from '../../lib/child-env.js'
 import type { RunLineage } from '../../runtime/context.js'
 import { ENGINE_PORT_TARGET, ENV_TARGET, envNames, isDenied, NODE_BIN, PID1_ENVIRON_TARGET, PROBE_SCRIPT, probeResults, toolTokenPaths } from '../../sandbox/probe.js'
-import { SANDBOX_ENV } from '../../sandbox/sandbox-env.js'
+import { launchSecretValues, mcpLaunchCheck, SANDBOX_ENV, type LaunchableMcpServer } from '../../sandbox/sandbox-env.js'
 import { openSandbox, runInSandbox, SandboxUnavailableError, type OpenSandbox, type SandboxDeps } from '../../sandbox/sandbox-exec.js'
 import { secretEnvVerdict } from '../../sandbox/selftest.js'
 import { computeSandboxStatus } from '../../sandbox/status.js'
@@ -160,6 +160,8 @@ async function caseTable({ a, b, jobs }: Fixtures): Promise<Case[]> {
     ]
 }
 
+const d9McpServer = (a: LoadedAgent, command: string, args: string[]): LaunchableMcpServer => mcpLaunchCheck(launchSecretValues(a), mcpServerSchema.parse({ name: D9, transport: 'stdio', command, args }))
+
 function runnerFor(kind: Kind, a: LoadedAgent, open: OpenSandbox): Run {
     const output = (pending: Promise<{ stdout: string }>) => pending.then(({ stdout }) => stdout)
     if (kind === 'shell')
@@ -169,7 +171,7 @@ function runnerFor(kind: Kind, a: LoadedAgent, open: OpenSandbox): Run {
         }
     const mcp = agentMcpSpawn(a, open)
     return (cmd, args) => {
-        const server = mcpServerSchema.parse({ name: D9, transport: 'stdio', command: cmd, args })
+        const server = d9McpServer(a, cmd, args)
         return output(runInSandbox(() => mcp.sandbox(server), { agent: a, kind, mcpServer: server }, cmd, args, { env: withEngineOwnedEnv(mcp.env, server.env), timeout: CASE_TIMEOUT_MS }))
     }
 }
@@ -219,7 +221,7 @@ async function runU3(a: LoadedAgent, sandbox: D9Deps['sandbox'], report: Report,
 async function runEveros(a: LoadedAgent, open: OpenSandbox, report: Report, write: (line: string) => void): Promise<void> {
     if (!readSharedEnvSync().EVEROS_URL) return write('d9: skip everos (not configured)')
     const server = mcpServerSchema.parse(EVEROS_MCP_SERVER)
-    const probe = await probeMcp(a.id, server, a.env, { spawn: agentMcpSpawn(a, open), timeoutMs: U3_TIMEOUT_MS })
+    const probe = await probeMcp(a, server, { spawn: agentMcpSpawn(a, open), timeoutMs: U3_TIMEOUT_MS })
     report('mcp everos', probe.toolNames.length > 0 ? null : 'no tools listed')
 }
 

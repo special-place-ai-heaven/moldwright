@@ -1,4 +1,5 @@
-import { agentSecretValues, isSecretEnvName, type SecretBearingAgent } from '../agents/shared-env.js'
+import type { McpServer } from '@moldwright/contracts'
+import { agentSecretValues, isSecretEnvName, SECRET_MIN_LENGTH, shortSecretValues, type SecretBearingAgent } from '../agents/shared-env.js'
 import { isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
 
 export const EGRESS_PORT = 3128
@@ -37,7 +38,10 @@ export const SANDBOX_ENV: Record<string, string> = {
     GIT_TERMINAL_PROMPT: '0',
 }
 
-export const holdsSecretValue = (value: string, secretValues: readonly string[]): boolean => secretValues.some(secret => value.includes(secret))
+export const holdsSecretValue = (value: string, secretValues: readonly string[]): boolean =>
+    secretValues.some(secret => (secret.length < SECRET_MIN_LENGTH ? value === secret : value.includes(secret)))
+
+export const launchSecretValues = (agent: SecretBearingAgent): string[] => [...agentSecretValues(agent), ...shortSecretValues(agent)]
 
 const holdsSecretParam = (url: URL): boolean => [...url.searchParams.keys(), ...new URLSearchParams(url.hash.slice(1)).keys()].some(key => SECRET_PARAM_NAME_RE.test(key))
 
@@ -72,6 +76,48 @@ const mayReachSandbox = (name: string, value: string): boolean => ENV_LINE_NAME_
 
 const passesSecretChecks = (name: string, value: string, secretValues: readonly string[]): boolean => !holdsSecretValue(value, secretValues) && mayReachSandbox(name, value)
 
+export const valueCarriesUrlCredentials = (value: string): boolean => carriesUrlCredentials('', value)
+
+const launchable = Symbol('launchable')
+
+export type LaunchableMcpServer = McpServer & { readonly [launchable]: true }
+
+export class McpLaunchRefusedError extends Error {
+    readonly code = 'launch_refused_secret'
+
+    constructor(
+        serverName: string,
+        readonly field: string,
+    ) {
+        super(field === 'name' ? 'an MCP server was not started: its name holds a secret' : `the MCP server "${serverName}" was not started: its ${field} holds a secret`)
+        this.name = 'McpLaunchRefusedError'
+    }
+}
+
+const refusesLaunchPart = (value: string, secretValues: readonly string[]): boolean => holdsSecretValue(value, secretValues) || valueCarriesUrlCredentials(value)
+
+function refusedLaunchField(server: McpServer, secretValues: readonly string[]): string | undefined {
+    if (holdsSecretValue(server.name, secretValues)) return 'name'
+    if (server.command !== undefined && refusesLaunchPart(server.command, secretValues)) return 'command'
+    const arg = server.args.flatMap((part, at) => (refusesLaunchPart(part, secretValues) ? [at] : []))[0]
+    if (arg !== undefined) return `arg ${arg}`
+    if (server.url !== undefined && refusesLaunchPart(server.url, secretValues)) return 'url'
+    const tool = (server.tools ?? []).flatMap((name, at) => (holdsSecretValue(name, secretValues) ? [at] : []))[0]
+    return tool === undefined ? undefined : `tool ${tool}`
+}
+
+export function mcpLaunchCheck(secretValues: readonly string[], server: McpServer): LaunchableMcpServer {
+    const field = refusedLaunchField(server, secretValues)
+    if (field !== undefined) throw new McpLaunchRefusedError(server.name, field)
+    const env = Object.freeze(Object.fromEntries(Object.entries(server.env).filter(([name, value]) => passesSecretChecks(name, value, secretValues))))
+    const args = [...server.args]
+    const tools = server.tools && [...server.tools]
+    Object.freeze(args)
+    if (tools) Object.freeze(tools)
+    const checked: LaunchableMcpServer = { ...server, args, env, headers: Object.freeze({ ...server.headers }), ...(tools ? { tools } : {}), [launchable]: true }
+    return Object.freeze(checked)
+}
+
 const isSandboxSetting = (name: string, value: string): boolean => Object.hasOwn(SANDBOX_ENV, name) && SANDBOX_ENV[name] === value
 
 const launcherKeeps = (name: string): boolean => LAUNCHER_KEPT_NAMES.includes(name) || name.startsWith(LOCALE_PREFIX)
@@ -97,7 +143,7 @@ type EnvRequest = { agent: SecretBearingAgent; kind: SandboxKind; codexHome?: st
 type RequestEnv = { secretValues: string[]; childEnv: (base: Record<string, string>) => Record<string, string>; specLines: (env: Record<string, string>) => string[] }
 
 export function requestEnv(request: EnvRequest): RequestEnv {
-    const secretValues = agentSecretValues(request.agent)
+    const secretValues = launchSecretValues(request.agent)
     const extraEnv: Record<string, string> = request.kind === 'codex' && request.codexHome ? { CODEX_HOME: request.codexHome } : {}
     return {
         secretValues,
