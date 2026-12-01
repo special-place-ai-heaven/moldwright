@@ -12,12 +12,14 @@ vi.mock('ai', () => ({ embed: vi.fn(async () => ({ embedding: [0.1, 0.2] })) }))
 
 const originalEmbedKey = process.env.RERUN_EMBED_API_KEY
 const originalOpenRouterKey = process.env.OPENROUTER_API_KEY
+const originalOpenRouterBaseUrl = process.env.RERUN_OPENROUTER_BASE_URL
 
 describe('embedText', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         process.env.OPENROUTER_API_KEY = 'max-key'
         process.env.RERUN_EMBED_API_KEY = 'embedding-key'
+        process.env.RERUN_OPENROUTER_BASE_URL = 'https://operator-router.example.com/api/v1'
     })
 
     afterEach(() => {
@@ -25,9 +27,11 @@ describe('embedText', () => {
         else process.env.RERUN_EMBED_API_KEY = originalEmbedKey
         if (originalOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY
         else process.env.OPENROUTER_API_KEY = originalOpenRouterKey
+        if (originalOpenRouterBaseUrl === undefined) delete process.env.RERUN_OPENROUTER_BASE_URL
+        else process.env.RERUN_OPENROUTER_BASE_URL = originalOpenRouterBaseUrl
     })
 
-    it('uses the dedicated embedding key when the Moldwright key is also configured', async () => {
+    it('sends the dedicated embedding key to the OpenRouter default, not to the operator router of the app', async () => {
         await expect(embedText('hello')).resolves.toEqual([0.1, 0.2])
 
         expect(createOpenAICompatible).toHaveBeenCalledWith({
