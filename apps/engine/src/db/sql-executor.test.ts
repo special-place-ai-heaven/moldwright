@@ -1,0 +1,306 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
+
+process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-sql-executor-'))
+process.env.RERUN_API_KEY = ''
+process.env.RERUN_INSECURE_NO_AUTH = '1'
+
+const { describe, expect, it, vi } = await import('vitest')
+const { createClient } = await import('@libsql/client')
+const { dbTools } = await import('../tools/builtin/db.js')
+const { sharedDbTools } = await import('../tools/builtin/shared-db.js')
+const { createServer } = await import('../http/server.js')
+const { closeAgentDb, getAgentDb, readAgentDbSchema } = await import('./agentDb.js')
+const { getSharedDb, tablePolicies } = await import('./sharedDb.js')
+const { purgeTable } = await import('./sqlStore.js')
+const { agentDataDbPath, agentDataDir, sharedDbPath } = await import('../config/paths.js')
+
+const scratch = mkdtempSync(resolve(tmpdir(), 'rerun-sql-executor-files-'))
+const app = createServer()
+
+type Tools = Record<string, unknown>
+
+function agentTools(id: string): Tools {
+    return dbTools({ agent: { id } } as any)
+}
+
+function coworkerTools(name: string): Tools {
+    return sharedDbTools({ agent: { id: name, config: { name } } } as any)
+}
+
+async function run(tools: Tools, name: string, args: Record<string, unknown>): Promise<string> {
+    const tool = tools[name] as any
+    return (await tool.execute(tool.inputSchema.parse(args), { toolCallId: 'c', messages: [] })) as string
+}
+
+function post(path: string, body: unknown) {
+    return app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+async function engineRows(id: string, sql: string): Promise<Record<string, unknown>[]> {
+    const rs = await (await getAgentDb(id)).execute(sql)
+    return rs.rows.map(r => ({ ...r }))
+}
+
+function sqlChildPids(): number[] {
+    return readdirSync('/proc')
+        .filter(entry => /^\d+$/.test(entry))
+        .filter(pid => {
+            try {
+                const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+                const parent = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
+                return parent === process.pid && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('sql-executor-child')
+            } catch {
+                return false
+            }
+        })
+        .map(Number)
+}
+
+const COUNT_TO_THIRTY_MILLION = 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 30000000) SELECT count(*) AS n FROM c'
+
+describe('tool SQL on a restricted connection', () => {
+    const agent = agentTools('hardened')
+
+    it('file functions are unavailable to tool SQL', async () => {
+        const target = resolve(scratch, 'written.txt')
+        const calls = [`readfile('/etc/hostname')`, `writefile('${target}', 'x')`, `(SELECT count(*) FROM fsdir('${scratch}'))`]
+        for (const call of calls) {
+            for (const sql of [`SELECT ${call} AS v`, `SELECT 1 AS [a'b], ${call} AS v, 'c' AS [d'e]`]) {
+                expect(await run(agent, 'db_query', { sql })).toMatch(/^Query failed: /)
+                expect(await run(agent, 'db_execute', { sql })).toMatch(/^Execution failed: /)
+            }
+        }
+        expect(existsSync(target)).toBe(false)
+    })
+
+    it('engine-internal tables are unavailable to tool SQL', async () => {
+        const engine = await getAgentDb('hardened')
+        await engine.execute('CREATE TABLE IF NOT EXISTS _rerun_views (v TEXT)')
+        await engine.execute("INSERT INTO _rerun_views VALUES ('orig')")
+
+        expect(await run(agent, 'db_query', { sql: "SELECT * FROM '_rerun_views'" })).toMatch(/^Query failed: /)
+        expect(await run(agent, 'db_execute', { sql: "UPDATE '_rerun_views' SET v = 'changed'" })).toMatch(/^Execution failed: /)
+        expect(await engineRows('hardened', 'SELECT v FROM _rerun_views')).toEqual([{ v: 'orig' }])
+
+        expect(await run(agent, 'db_execute', { sql: 'CREATE TABLE renamed_source (x)' })).toMatch(/^OK/)
+        expect(await run(agent, 'db_execute', { sql: 'ALTER TABLE renamed_source RENAME TO _rerun_x' })).toMatch(/^Execution failed: /)
+        const names = (await engineRows('hardened', "SELECT name FROM sqlite_master WHERE name IN ('renamed_source', '_rerun_x')")).map(r => r.name)
+        expect(names).toEqual(['renamed_source'])
+    })
+
+    it('VACUUM INTO, ATTACH and PRAGMA are refused', async () => {
+        const copy = resolve(scratch, 'copy.db')
+        const other = resolve(scratch, 'other.db')
+        expect(await run(agent, 'db_execute', { sql: `VACUUM INTO '${copy}'` })).toMatch(/^Execution failed: /)
+        expect(await run(agent, 'db_execute', { sql: `ATTACH '${other}' AS other` })).toMatch(/^Execution failed: /)
+        expect(await run(agent, 'db_execute', { sql: 'PRAGMA journal_mode = DELETE' })).toMatch(/^Execution failed: /)
+        expect(await run(agent, 'db_query', { sql: 'SELECT * FROM pragma_database_list' })).toMatch(/^Query failed: /)
+        expect(await run(agent, 'db_execute', { sql: 'BEGIN' })).toMatch(/^Execution failed: /)
+        expect(await run(agent, 'db_execute', { sql: 'CREATE TABLE after_begin (x)' })).toMatch(/^OK/)
+        expect(existsSync(copy)).toBe(false)
+        expect(existsSync(other)).toBe(false)
+        expect(await engineRows('hardened', 'PRAGMA journal_mode')).toEqual([{ journal_mode: 'wal' }])
+    })
+
+    it('raw page module is unavailable', async () => {
+        expect(await run(agent, 'db_query', { sql: 'SELECT pgno FROM sqlite_dbpage' })).toMatch(/^Query failed: /)
+    })
+
+    it('aggregates and recursive CTEs still work', async () => {
+        await run(agent, 'db_execute', { sql: 'CREATE TABLE sales (region TEXT, amount INTEGER, meta TEXT)' })
+        await run(agent, 'db_execute', {
+            statements: [
+                { sql: "INSERT INTO sales VALUES ('north', 10, '{\"k\":1}')" },
+                { sql: "INSERT INTO sales VALUES ('north', 5, '{\"k\":2}')" },
+                { sql: "INSERT INTO sales VALUES ('south', 7, '{\"k\":3}')" },
+            ],
+        })
+        expect(
+            await run(agent, 'db_query', {
+                sql: "SELECT region, count(*) AS n, sum(amount) AS total, group_concat(amount, '+') AS parts, max(json_extract(meta, '$.k')) AS k, rank() OVER (ORDER BY sum(amount) DESC) AS r FROM sales GROUP BY region ORDER BY region",
+            })
+        ).toBe('2 row(s)\n[{"region":"north","n":2,"total":15,"parts":"10+5","k":2,"r":1},{"region":"south","n":1,"total":7,"parts":"7","k":3,"r":2}]')
+        expect(await run(agent, 'db_query', { sql: 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 100) SELECT sum(x) AS s, upper(?) AS u FROM c', params: ['ok'] })).toBe('1 row(s)\n[{"s":5050,"u":"OK"}]')
+    })
+
+    it('ordinary schema changes still work', async () => {
+        const steps = [
+            'CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE, done INTEGER DEFAULT 0)',
+            "INSERT INTO tasks (title) VALUES ('first')",
+            'ALTER TABLE tasks ADD COLUMN due TEXT',
+            'ALTER TABLE tasks RENAME COLUMN due TO due_at',
+            'ALTER TABLE tasks RENAME TO todo',
+            'ALTER TABLE todo DROP COLUMN due_at',
+            'CREATE INDEX todo_by_done ON todo (done)',
+            'CREATE VIEW open_todo AS SELECT title FROM todo WHERE done = 0',
+            'DROP VIEW open_todo',
+            'DROP INDEX todo_by_done',
+        ]
+        for (const sql of steps) expect(await run(agent, 'db_execute', { sql })).toMatch(/^OK/)
+        expect(await run(agent, 'db_query', { sql: 'SELECT id, title FROM todo' })).toBe('1 row(s)\n[{"id":1,"title":"first"}]')
+        expect(await run(agent, 'db_execute', { sql: 'DROP TABLE todo' })).toMatch(/^OK/)
+    })
+
+    it('query paths cannot write', async () => {
+        await run(agent, 'db_execute', { sql: 'CREATE TABLE guarded (v TEXT)' })
+        expect(await run(agent, 'db_query', { sql: "WITH x AS (SELECT 'q') INSERT INTO guarded SELECT * FROM x" })).toMatch(/^Query failed: /)
+        expect(await engineRows('hardened', 'SELECT count(*) AS n FROM guarded')).toEqual([{ n: 0 }])
+
+        const alice = coworkerTools('alice')
+        await run(alice, 'shared_db_execute', { sql: 'CREATE TABLE IF NOT EXISTS shared_guarded (v TEXT)' })
+        expect(await run(alice, 'shared_db_query', { sql: "WITH x AS (SELECT 'q') INSERT INTO shared_guarded SELECT * FROM x" })).toMatch(/^Query failed: /)
+        expect((await post('/shared/data/query', { sql: "WITH x AS (SELECT 'q') INSERT INTO shared_guarded SELECT * FROM x" })).status).toBe(400)
+        expect((await post('/shared/data/execute', { sql: 'BEGIN' })).status).toBe(400)
+        expect((await (await getSharedDb()).execute('SELECT count(*) AS n FROM shared_guarded')).rows[0]!.n).toBe(0)
+    })
+
+    it('a long query is stopped at the time limit and the event loop keeps ticking', async () => {
+        process.env.RERUN_SQL_TIME_LIMIT_MS = '1000'
+        try {
+            let ticks = 0
+            const interval = setInterval(() => ticks++, 10)
+            const started = Date.now()
+            const out = await run(agent, 'db_query', { sql: COUNT_TO_THIRTY_MILLION })
+            const elapsed = Date.now() - started
+            clearInterval(interval)
+            expect(out).toMatch(/^Query failed: /)
+            expect(elapsed).toBeLessThan(5000)
+            expect(ticks).toBeGreaterThanOrEqual(Math.floor((elapsed / 10) * 0.8))
+            expect(await run(agent, 'db_query', { sql: 'SELECT 1 AS one' })).toBe('1 row(s)\n[{"one":1}]')
+
+            const res = await post('/shared/data/query', { sql: COUNT_TO_THIRTY_MILLION })
+            expect(res.status).toBe(504)
+            expect((await post('/shared/data/query', { sql: 'SELECT 2 AS two' })).status).toBe(200)
+        } finally {
+            delete process.env.RERUN_SQL_TIME_LIMIT_MS
+        }
+    }, 40_000)
+
+    it('creating a trigger is refused for tool SQL', async () => {
+        await run(agent, 'db_execute', { sql: 'CREATE TABLE watched (x)' })
+        expect(await run(agent, 'db_execute', { sql: "CREATE TRIGGER watched_delete AFTER DELETE ON watched BEGIN UPDATE _rerun_views SET v = 'tampered'; END" })).toMatch(/^Execution failed: /)
+        expect(await run(agent, 'db_execute', { sql: 'CREATE TRIGGER watched_insert AFTER INSERT ON watched BEGIN DELETE FROM watched; END' })).toMatch(/^Execution failed: /)
+        expect(await run(agent, 'db_execute', { sql: 'CREATE TEMP TRIGGER watched_temp AFTER INSERT ON watched BEGIN SELECT 1; END' })).toMatch(/^Execution failed: /)
+        expect(await engineRows('hardened', "SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger'")).toEqual([{ n: 0 }])
+    })
+
+    it('a trigger left from an earlier version is set aside on open and no longer fires for the engine', async () => {
+        mkdirSync(agentDataDir('planted'), { recursive: true })
+        const earlier = createClient({ url: `file:${agentDataDbPath('planted')}` })
+        await earlier.execute('PRAGMA journal_mode = WAL')
+        await earlier.execute('CREATE TABLE _rerun_views (v TEXT)')
+        await earlier.execute("INSERT INTO _rerun_views VALUES ('orig')")
+        await earlier.execute('CREATE TABLE t (x)')
+        await earlier.execute('INSERT INTO t VALUES (1)')
+        await earlier.execute("CREATE TRIGGER tr AFTER DELETE ON t BEGIN UPDATE _rerun_views SET v = 'tampered'; END")
+        earlier.close()
+
+        const engine = await getAgentDb('planted')
+        const kept = await engine.execute('SELECT name, table_name, sql FROM _rerun_quarantined_triggers')
+        expect(kept.rows.map(r => [r.name, r.table_name])).toEqual([['tr', 't']])
+        expect(String(kept.rows[0]!.sql)).toContain("SET v = 'tampered'")
+        expect((await engine.execute("SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger'")).rows[0]!.n).toBe(0)
+        expect((await engine.execute('PRAGMA user_version')).rows[0]!.user_version).toBe(1)
+
+        expect(await purgeTable(engine, 't')).toEqual({ deleted: 1 })
+        expect((await engine.execute('SELECT v FROM _rerun_views')).rows.map(r => r.v)).toEqual(['orig'])
+        expect(await readAgentDbSchema('planted')).not.toContain('_rerun_quarantined_triggers')
+    })
+
+    it('a view that writes a file cannot run on the engine connection', async () => {
+        const target = resolve(scratch, 'from-view.txt')
+        const out = await run(agent, 'db_execute', { sql: `CREATE VIEW file_view AS SELECT 1 AS [a'b], writefile('${target}', 'x') AS w, 'c' AS [d'e]` })
+        if (out.startsWith('OK')) await expect((await getAgentDb('hardened')).execute('SELECT * FROM file_view')).rejects.toThrow(/unsafe use/)
+        else expect(out).toMatch(/^Execution failed: /)
+        expect(existsSync(target)).toBe(false)
+    })
+
+    it('a batch whose second statement fails leaves nothing behind and the next call runs', async () => {
+        await run(agent, 'db_execute', { sql: 'CREATE TABLE batch (n INTEGER)' })
+        expect(await run(agent, 'db_execute', { statements: [{ sql: 'INSERT INTO batch VALUES (1)' }, { sql: 'INSERT INTO nowhere VALUES (2)' }] })).toMatch(/^Execution failed: /)
+        expect(await engineRows('hardened', 'SELECT count(*) AS n FROM batch')).toEqual([{ n: 0 }])
+        expect(await run(agent, 'db_execute', { sql: 'INSERT INTO batch VALUES (3)' })).toMatch(/^OK, 1 statement\(s\), 1 row\(s\) affected/)
+    })
+
+    it('tool writes and engine writes share the file safely', async () => {
+        await run(agent, 'db_execute', { sql: 'CREATE TABLE mixed (n INTEGER, source TEXT)' })
+        const engine = await getAgentDb('hardened')
+        const toolSide = async () => {
+            for (let i = 0; i < 500; i++) expect(await run(agent, 'db_execute', { sql: "INSERT INTO mixed VALUES (?, 'tool')", params: [i] })).toMatch(/^OK/)
+        }
+        const engineSide = async () => {
+            for (let i = 0; i < 500; i++) await engine.execute({ sql: "INSERT INTO mixed VALUES (?, 'engine')", args: [i] })
+        }
+        await Promise.all([toolSide(), engineSide()])
+        expect(await engineRows('hardened', 'SELECT source, count(*) AS n FROM mixed GROUP BY source ORDER BY source')).toEqual([
+            { source: 'engine', n: 500 },
+            { source: 'tool', n: 500 },
+        ])
+        expect(await engineRows('hardened', 'PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }])
+    }, 60_000)
+
+    it('results stop at the row cap and at the size cap', async () => {
+        const capped = await run(agent, 'db_query', { sql: 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 2000) SELECT x FROM c', limit: 3 })
+        expect(capped).toBe('3 row(s)\n[{"x":1},{"x":2},{"x":3}]\n[truncated: only the first 3 row(s) are shown]')
+
+        const { runQuery } = await import('./sql-executor.js')
+        const big = await runQuery(agentDataDbPath('hardened'), {
+            sql: 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 200) SELECT x, hex(zeroblob(50000)) AS pad FROM c',
+            params: [],
+            limit: 1000,
+        })
+        expect(big.truncated).toBe(true)
+        expect(big.rows.length).toBeGreaterThan(0)
+        expect(big.rows.length).toBeLessThan(200)
+        expect(JSON.stringify(big.rows).length).toBeLessThanOrEqual(4 * 1024 * 1024)
+    })
+
+    it('maps large integers, blobs, floats and flags the same way as the engine rows', async () => {
+        expect(await run(agent, 'db_query', { sql: "SELECT 9007199254740993 AS big, -9007199254740991 AS low, 42 AS small, x'0102' AS b, 1.5 AS f, ? AS flag", params: [true] })).toBe(
+            '1 row(s)\n[{"big":"9007199254740993","low":-9007199254740991,"small":42,"b":"<blob 2 bytes>","f":1.5,"flag":1}]'
+        )
+    })
+
+    it('the SQL process gets none of the engine environment and stops with its database', async () => {
+        process.env.RERUN_SQL_ENV_CANARY = 'engine-only'
+        try {
+            const own = agentTools('environ')
+            expect(await run(own, 'db_query', { sql: 'SELECT 1 AS one' })).toBe('1 row(s)\n[{"one":1}]')
+            const pids = sqlChildPids()
+            expect(pids.length).toBeGreaterThan(0)
+            for (const pid of pids) {
+                const keys = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map(entry => entry.split('=')[0])
+                expect(keys.filter(key => key !== 'PWD')).toEqual([])
+            }
+            const before = pids.length
+            closeAgentDb('environ')
+            await vi.waitFor(() => expect(sqlChildPids().length).toBe(before - 1))
+        } finally {
+            delete process.env.RERUN_SQL_ENV_CANARY
+        }
+    })
+})
+
+describe('shared table ownership on the restricted connection', () => {
+    it("one coworker cannot change rows or schema of another coworker's owner-only table", async () => {
+        const alice = coworkerTools('alice')
+        const bob = coworkerTools('bob')
+        expect(await run(alice, 'shared_db_execute', { sql: 'CREATE TABLE owned (email TEXT, score INTEGER)' })).toMatch(/^OK/)
+        await run(alice, 'shared_db_execute', { sql: "INSERT INTO owned VALUES ('a@x.io', 1)" })
+        expect(await run(bob, 'shared_db_execute', { sql: 'UPDATE owned SET score = 0' })).toContain('shared_table_permission_denied')
+
+        const { runExecute } = await import('./sql-executor.js')
+        const asBob = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'bob' } })
+        for (const sql of ['UPDATE owned SET score = 0', 'DELETE FROM owned', 'DROP TABLE owned', 'ALTER TABLE owned ADD COLUMN note TEXT', 'CREATE INDEX owned_by_score ON owned (score)']) {
+            await expect(asBob(sql)).rejects.toThrow()
+        }
+        await expect(asBob("INSERT INTO owned VALUES ('b@x.io', 2)")).resolves.toMatchObject({ rowsAffected: 1 })
+        const rows = (await (await getSharedDb()).execute('SELECT email, score FROM owned ORDER BY email')).rows.map(r => [r.email, r.score])
+        expect(rows).toEqual([['a@x.io', 1], ['b@x.io', 2]])
+
+        await runExecute(sharedDbPath(), { sql: 'CREATE TABLE bobs (x)', params: [], ownership: { agentName: 'bob' } })
+        expect((await tablePolicies(await getSharedDb())).get('bobs')).toEqual({ owner: 'bob', rowWrite: 'owner' })
+    })
+})

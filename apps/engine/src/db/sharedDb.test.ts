@@ -64,4 +64,28 @@ describe('shared database', () => {
         expect(capped.split('\n')).toHaveLength(4)
         expect(capped).toMatch(/and \d+ more tables/)
     })
+
+    it('sets aside a trigger left from the previous version and keeps its definition', async () => {
+        const { createClient } = await import('@libsql/client')
+        const { SHARED_DB_MIGRATIONS } = await import('./sharedDb.js')
+        const { migrateSqlite } = await import('./ladder.js')
+        const earlier = createClient({ url: ':memory:' })
+        for (const step of SHARED_DB_MIGRATIONS.filter(s => s.version <= 2)) await step.up(earlier, ':memory:')
+        await earlier.execute('PRAGMA user_version = 2')
+        await earlier.execute('CREATE TABLE _rerun_views (v TEXT)')
+        await earlier.execute("INSERT INTO _rerun_views VALUES ('orig')")
+        await earlier.execute('CREATE TABLE queue (x)')
+        await earlier.execute('INSERT INTO queue VALUES (1)')
+        await earlier.execute("CREATE TRIGGER queue_cleared AFTER DELETE ON queue BEGIN UPDATE _rerun_views SET v = 'tampered'; END")
+
+        await migrateSqlite(earlier, SHARED_DB_MIGRATIONS, ':memory:', { atomic: true })
+
+        const kept = await earlier.execute('SELECT name, table_name, sql FROM _rerun_quarantined_triggers')
+        expect(kept.rows.map(r => [r.name, r.table_name])).toEqual([['queue_cleared', 'queue']])
+        expect(String(kept.rows[0]!.sql)).toContain("SET v = 'tampered'")
+        expect((await earlier.execute("SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger'")).rows[0]!.n).toBe(0)
+        await earlier.execute('DELETE FROM queue')
+        expect((await earlier.execute('SELECT v FROM _rerun_views')).rows.map(r => r.v)).toEqual(['orig'])
+        expect(SHARED_HIDDEN_TABLES).toContain('_rerun_quarantined_triggers')
+    })
 })
