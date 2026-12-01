@@ -144,7 +144,7 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
         )
     }
 
-    if (connection.id === RERUN_CONNECTION_ID || offered.length <= 1) {
+    if (connection.id === RERUN_CONNECTION_ID || (offered.length <= 1 && !listsOnlyEnabled)) {
         if (available.length === 0 || (available.length === 1 && connection.provider !== 'custom')) return null
         return (
             <DetailBlock title={t('title')}>

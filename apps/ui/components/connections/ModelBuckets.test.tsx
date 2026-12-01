@@ -95,6 +95,12 @@ describe('ModelBuckets search', () => {
         expect(container!.textContent).not.toContain('next update')
     })
 
+    it('still says a model turned off comes back after an update when an older engine lists only the one left on', () => {
+        render(connectionSummarySchema.parse({ id: 'cnx-claude-key', name: 'Anthropic', provider: 'anthropic', models: ['vendor/model-0'], createdAt: '', connected: true }))
+        expect(chipLabels()).toEqual(['vendor/model-0'])
+        expect(container!.textContent).toContain('next update')
+    })
+
     it('has no search field for a short list', () => {
         render(openrouter(FILLER.slice(0, 5), ['vendor/model-0', 'vendor/model-1']))
         expect(searchField()).toBeNull()
