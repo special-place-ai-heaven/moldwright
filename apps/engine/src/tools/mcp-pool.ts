@@ -9,7 +9,6 @@ import { agentProcessEnv } from '../agents/process-env.js'
 import { readSharedEnvSync } from '../agents/shared-env.js'
 import { openSandbox, type OpenSandbox } from '../sandbox/sandbox-exec.js'
 import { isEverosServer } from './mcp-everos.js'
-import { childProcessEnv } from '../lib/child-env.js'
 import { mcpCwdDir } from '../config/paths.js'
 import { logger } from '../lib/logger.js'
 import { isAuthError } from './mcp-auth.js'
@@ -171,7 +170,7 @@ export function agentMcpSpawn(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' |
     const cwd = mcpCwdDir(agent.id)
     mkdirSync(cwd, { recursive: true })
     const sandbox = (server: McpServer) => open({ agent, kind: 'mcp', mcpServer: server, pinnedOrigin: isEverosServer(server) ? everosOrigin() : undefined })
-    return { cwd, env: childProcessEnv(engineLabels(env)), sandbox }
+    return { cwd, env: engineLabels(env), sandbox }
 }
 
 export async function preparedMcpServers(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'>): Promise<McpServer[]> {

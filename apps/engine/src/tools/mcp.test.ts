@@ -19,11 +19,15 @@ const mcp = vi.hoisted(() => ({
     closed: [] as string[],
 }))
 
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
-    StdioClientTransport: class {
+vi.mock('./mcp-stdio.js', () => ({
+    SandboxedStdioTransport: class {
         constructor(options: { args: string[] }) {
             Object.assign(this, { kind: 'stdio', target: options.args[0], options })
             mcp.transports.push(this as unknown as FakeTransport)
+        }
+        async close() {}
+        failureOf(error: unknown) {
+            return error
         }
     },
 }))
@@ -221,7 +225,8 @@ describe('pooled MCP tools', () => {
         expect(stdio.args).toEqual(['node', 'srv.js'])
         expect(stdio.cwd).toBe(resolve(dataDir(), 'mcp-cwd', 'mcp-agent'))
         expect(stdio.env.AGENT_KEY).toBeUndefined()
-        expect(stdio.env).toMatchObject({ TOKEN: 't', PATH: process.env.PATH, HOME: process.env.HOME, RERUN_WORKSPACE: workspaceDir('mcp-agent') })
+        expect(stdio.env).toMatchObject({ TOKEN: 't', RERUN_WORKSPACE: workspaceDir('mcp-agent') })
+        expect([stdio.env.PATH, stdio.env.HOME]).toEqual([undefined, undefined])
         expect(stdio.env.MCP_TEST_INHERITED).toBeUndefined()
         expect(stdio.env).not.toHaveProperty('npm_config_registry')
         expect([stdio.env.NPM_CONFIG_GLOBALCONFIG, stdio.env.NPM_CONFIG_USERCONFIG].map(file => readFileSync(file!, 'utf8'))).toEqual(['', ''])

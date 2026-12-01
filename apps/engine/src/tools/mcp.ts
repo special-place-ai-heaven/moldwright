@@ -1,7 +1,6 @@
 import { dynamicTool, jsonSchema, type ToolSet } from 'ai'
 import { outsideAgentDir, spawnSafeEnv, templateRefusedEnvKeys, withEngineOwnedEnv } from '../lib/child-env.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js'
@@ -19,7 +18,8 @@ import { toToolInputSchema } from './mcp-schema.js'
 import { logger } from '../lib/logger.js'
 import { readSharedEnvSync } from '../agents/shared-env.js'
 import { EVEROS_MCP_SERVER, isEverosServer } from './mcp-everos.js'
-import { launcherFailure, type Sandbox } from '../sandbox/sandbox-exec.js'
+import type { Sandbox } from '../sandbox/sandbox-exec.js'
+import { SandboxedStdioTransport } from './mcp-stdio.js'
 import { isAllowlisted, trustRefusal, SHELL_NEEDS_CONFIRM } from '../agents/everos-allowlist.js'
 
 export type McpSpawn = { cwd: string; env: Record<string, string>; sandbox: (server: McpServer) => Promise<Sandbox> }
@@ -40,42 +40,13 @@ export function resolveTransport(server: McpServer): McpTransport {
     return 'stdio'
 }
 
-const STDERR_HEAD_BYTES = 4096
-
-class SandboxedStdioTransport extends StdioClientTransport {
-    private stderrHead = ''
-
-    constructor(
-        command: string,
-        args: string[],
-        env: Record<string, string>,
-        private readonly sandbox: Sandbox,
-    ) {
-        super({ command: sandbox.command, args: sandbox.argv(command, args), env: sandbox.env(env), cwd: sandbox.cwd, stderr: 'pipe' })
-        this.stderr?.on('data', (chunk: Buffer) => {
-            if (this.stderrHead.length < STDERR_HEAD_BYTES) this.stderrHead += chunk.toString()
-        })
-    }
-
-    override async close(): Promise<void> {
-        try {
-            await super.close()
-        } finally {
-            await this.sandbox.close()
-        }
-    }
-
-    failureOf(error: unknown): unknown {
-        return launcherFailure((error as { code?: unknown }).code === 'ENOENT' ? 'ENOENT' : undefined, this.stderrHead) ?? error
-    }
-}
-
 async function buildTransport(server: McpServer, spawn: McpSpawn): Promise<Transport | null> {
     if (!isEnabledMcpServer(server)) throw new McpServerDisabledError(server.name)
     const kind = resolveTransport(server)
     if (kind === 'stdio') {
         if (!server.command) return null
-        return new SandboxedStdioTransport(server.command, server.args, withEngineOwnedEnv(spawn.env, server.env), await spawn.sandbox(server))
+        const sandbox = await spawn.sandbox(server)
+        return new SandboxedStdioTransport({ command: sandbox.command, args: sandbox.argv(server.command, server.args), env: sandbox.env(withEngineOwnedEnv(spawn.env, server.env)), cwd: sandbox.cwd }, sandbox)
     }
     if (!server.url) return null
     const url = new URL(server.url)

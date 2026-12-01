@@ -27,7 +27,7 @@ import { mcpSignInTool } from './hitl.js'
 import { taintRefusal } from './taint.js'
 import { trustRefusal } from '../../agents/everos-allowlist.js'
 import { agentProcessEnv } from '../../agents/process-env.js'
-import { childProcessEnv } from '../../lib/child-env.js'
+import { agentSafeEnv } from '../../lib/child-env.js'
 import { openSandbox, runInSandbox, SandboxUnavailableError, type OpenSandbox } from '../../sandbox/sandbox-exec.js'
 
 export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): ToolSet {
@@ -79,12 +79,12 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                 if (refusal) return refusal
                 const flag = packages.find(name => name.startsWith('-'))
                 if (flag) return `Install refused: ${flag} is not a package name.`
-                const env = childProcessEnv(agentProcessEnv(ctx.agent).env)
+                const env = agentSafeEnv(agentProcessEnv(ctx.agent).env)
                 try {
                     const { stdout, stderr } = await runInSandbox(open, { agent: ctx.agent, kind: 'shell' }, 'npm', ['install', '--no-fund', '--no-audit', '--', ...packages], { env, timeout: 300_000, maxBuffer: 10_000_000 })
                     return `Installed ${packages.join(', ')}\n${stdout}${stderr ? `\n${stderr}` : ''}`.slice(0, 20_000)
                 } catch (e) {
-                    if (e instanceof SandboxUnavailableError) return e.message
+                    if (e instanceof SandboxUnavailableError) return e.refusal()
                     return `Install failed: ${(e as Error).message}`.slice(0, 20_000)
                 }
             },

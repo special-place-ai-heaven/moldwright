@@ -61,17 +61,26 @@ it.
 
 ### Git worktree (C12)
 
-The engine binds a worktree `<wt>` under `/data/work/wt/` with this pattern, in this order:
+Job worktree grants are disabled in this release and fail closed (GROVE-0f08). `openSandbox` emits no
+spec line for a job worktree (`<wt>`, `<wt>/.git` or anything below it) and binds no `/data/work` and no
+extra root. When the run has a `jobRef` and a job worktree exists for it, the spawn is refused before
+anything is prepared or launched: `legacy_worktree` ("legacy worktree") when `<wt>/.git` is a gitlink
+file, `worktree_grants_disabled` otherwise. Spawns without a `jobRef` (agent workspace, MCP cwd,
+`/data/shared`) are unchanged.
+
+A later change that enables the grants must emit, in this order:
 
 1. `rw <wt>`
 2. `rw <wt>/.git`: a bind on top of the first makes `.git` a mountpoint, so the coworker cannot rename
    or remove it (`rename` and `rmdir` fail with EBUSY) while it can still write inside it.
-3. `ro` for `<wt>/.git/config`, `<wt>/.git/hooks`, `<wt>/.git/info` and
-   `<wt>/.git/objects/info/alternates`: writes there fail with EROFS.
+3. `ro <wt>/.git/config`
+4. `ro <wt>/.git/hooks`
+5. `ro <wt>/.git/info`
+6. `rw <wt>/.git/objects`
+7. `ro <wt>/.git/objects/info`
 
-A bind needs a source, so the engine pre-creates an empty `objects/info/alternates` file before the
-spawn. A gitlink `.git` (a file pointing elsewhere, not a directory) is refused by the engine. The C12.1
-selftest step (below) proves the EBUSY and EROFS results on the real kernel.
+A gitlink `.git` (a file pointing elsewhere, not a directory) stays refused. The C12.1 selftest step
+(below) proves the EBUSY and EROFS results on the real kernel.
 
 ### Job-scoped roots (C14)
 
@@ -81,7 +90,8 @@ selftest step (below) proves the EBUSY and EROFS results on the real kernel.
   followed. The ladder creates `/data/work` and `/data/sbx-home` (`0711`) when missing; on `/data/work`,
   `/data/work/repos` and `/data/sbx-home` it drops group and other write and the coworker entries, without
   recursing. Step v10 stays as shipped, so a fresh install walks twice.
-- Per spawn, `prepareJobTree(<root>/<folder>/<job>)` grants the coworker on one job tree. It refuses a
+- `prepareJobTree(<root>/<folder>/<job>)` grants the coworker on one job tree; the spawn path does not
+  call it while job worktree grants are disabled (C12). It refuses a
   path that is not canonical, not exactly two levels below a configured extra root, or under a root
   holding the data dir; a gitlink `.git` (`legacy worktree`); a missing `.git` (`not a git checkout`); and
   a `.git`, `.git/config` or C12 folder that is a symlink or not engine-owned. It creates
@@ -99,6 +109,27 @@ selftest step (below) proves the EBUSY and EROFS results on the real kernel.
   with mode `0711` (`selftest_failed`, "the egress directory is not set up").
 
 ## Environment
+
+The engine builds the child environment from a keep-list, never from its own environment minus a
+deny-list: `LANG`, `TERM`, `TZ` and `LC_*` from the engine; the coworker's own configured variables
+that pass `isSpawnRefusedEnvKey` (`isMcpRefusedEnv` for a stdio MCP server, which also admits the
+`MCP_ONLY_ENV_VALUES` pairs); per kind, the git credential helper for `shell` (`engineGitEnv`, only when
+the coworker has `GH_TOKEN`) and `CODEX_HOME` for `codex`; then the fixed `PATH`
+(`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`), `HOME=/tmp/home`, `TMPDIR=/tmp`, the
+caches under `/tmp`, every proxy variable pointing at `127.0.0.1:3128`, and the `MW_SBX_*` names. The
+stdio MCP path spawns the launcher itself instead of through the SDK transport, which would merge
+`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the engine.
+
+### Exit contract (GROVE-18db2)
+
+A spawn is never re-run, sandboxed or not, after a nonzero exit. It is `SANDBOX_UNAVAILABLE`
+(`launcher_refused`, fixed reason; the stderr line goes only to the logger) only when it exits 125 with
+a first stderr line starting `mw-sbx: refused:`, or exits 1 with a first stderr line starting
+`bwrap: `. A launcher spawn failing with ENOENT or EACCES is `launcher_missing`. Every other exit,
+including 125 or 1 with another first line and 127, is the command's own failure. The stdio MCP path
+takes the code from the child's `exit` event; a server stopped by a signal has no code and is an
+ordinary server failure. The refusal returned by `shell_exec` and `tool_install` is
+`sandboxRefusalSchema` (`error`, `errorCode: sandbox_unavailable`, `sandboxReason`), with no path in it.
 
 The launcher builds a new environment for bwrap instead of passing its own: entries without `=` are
 dropped, so are names starting with `LD_` or `MALLOC_` and the names `GCONV_PATH`, `GLIBC_TUNABLES`,

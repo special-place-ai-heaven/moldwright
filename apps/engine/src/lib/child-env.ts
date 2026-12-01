@@ -35,7 +35,7 @@ export const MCP_ONLY_ENV_VALUES: Readonly<Record<string, readonly string[]>> = 
 
 const mcpOnly = (key: string): boolean => Object.hasOwn(MCP_ONLY_ENV_VALUES, key)
 
-const mcpRefused = (key: string, value: string): boolean => (mcpOnly(key) ? !MCP_ONLY_ENV_VALUES[key]!.includes(value) : isSpawnRefusedEnvKey(key))
+export const isMcpRefusedEnv = (key: string, value: string): boolean => (mcpOnly(key) ? !MCP_ONLY_ENV_VALUES[key]!.includes(value) : isSpawnRefusedEnvKey(key))
 
 const ENV_REF_RE = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/g
 
@@ -47,7 +47,7 @@ const templatedEnvValue = (value: string): boolean => hasEnvRef(value) && !TEMPL
 
 export function templateRefusedEnvKeys(env: Record<string, string>): string[] {
     return Object.entries(env)
-        .filter(([key, value]) => !mcpRefused(key, value) && !named(key) && !mcpOnly(key) && hasEnvRef(value) && !templatedEnvValue(value))
+        .filter(([key, value]) => !isMcpRefusedEnv(key, value) && !named(key) && !mcpOnly(key) && hasEnvRef(value) && !templatedEnvValue(value))
         .map(([key]) => key)
 }
 
@@ -56,10 +56,10 @@ const NPM_CONFIG_RE = /^npm_config_/i
 const ENGINE_LABEL_RE = /^RERUN_[A-Z0-9_]+$/
 
 export function spawnSafeEnv(env: Record<string, string>): Record<string, string> {
-    return Object.fromEntries(Object.entries(env).filter(([key, value]) => !mcpRefused(key, value) && (templatedEnvValue(value) || named(key) || mcpOnly(key))))
+    return Object.fromEntries(Object.entries(env).filter(([key, value]) => !isMcpRefusedEnv(key, value) && (templatedEnvValue(value) || named(key) || mcpOnly(key))))
 }
 
-function agentSafeEnv(env: Record<string, string>): Record<string, string> {
+export function agentSafeEnv(env: Record<string, string>): Record<string, string> {
     const root = env.RERUN_WORKSPACE ? dirname(env.RERUN_WORKSPACE) : undefined
     return Object.fromEntries(Object.entries(env).filter(([key, value]) => !isSpawnRefusedEnvKey(key) && (ENGINE_LABEL_RE.test(key) || !(root && pointsInto(value, root)))))
 }
@@ -104,7 +104,7 @@ function pointsInto(value: string, root: string): boolean {
 
 export function withEngineOwnedEnv(spawnEnv: Record<string, string>, serverEnv: Record<string, string>): Record<string, string> {
     const agentRoot = spawnEnv.RERUN_WORKSPACE ? dirname(spawnEnv.RERUN_WORKSPACE) : undefined
-    const declared = Object.entries(serverEnv).filter(([key, value]) => !mcpRefused(key, value) && (!agentRoot || !pointsInto(value, agentRoot)))
+    const declared = Object.entries(serverEnv).filter(([key, value]) => !isMcpRefusedEnv(key, value) && (!agentRoot || !pointsInto(value, agentRoot)))
     const spawned = Object.entries(spawnEnv).filter(([key]) => !NPM_CONFIG_RE.test(key))
     return { ...Object.fromEntries(spawned), ...Object.fromEntries(declared), ...engineOwned(spawnEnv), ...engineNpmEnv() }
 }

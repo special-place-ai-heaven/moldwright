@@ -172,6 +172,20 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
         expect(readdirSync(runRoot)).toEqual([])
     })
 
+    it('a stdio MCP server that answers connects through the launcher, lists its tools and is closed', async () => {
+        const answer = [
+            "require('readline').createInterface({ input: process.stdin }).on('line', line => {",
+            '  const m = JSON.parse(line); if (m.id === undefined) return',
+            "  const result = m.method === 'initialize' ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } } : { tools: [{ name: 'ping', inputSchema: { type: 'object' } }] }",
+            "  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n')",
+            '})',
+        ].join('\n')
+        const server = { name: 'local', command: process.execPath, args: ['-e', answer], env: {}, headers: {} }
+        const probe = await probeMcp(AGENT_ID, server, {}, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: passthroughLauncher })), timeoutMs: 10_000 })
+        expect(probe).toEqual({ ok: true, transport: 'stdio', toolNames: ['ping'] })
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
     it('the prelude starts the egress relay, waits a bounded time, then runs the command', async () => {
         const result = await shell(opener({ status: available, launcher: preludeLauncher }), 'echo ran; echo "$HOME $MW_SBX_RUN_DIR"')
         expect(result).toBe(`ran\n${preludeHome} \n`)

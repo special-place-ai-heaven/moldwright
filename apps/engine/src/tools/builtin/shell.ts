@@ -4,7 +4,7 @@ import { assertCommandAllowed } from '../sandbox.js'
 import { agentProcessEnv } from '../../agents/process-env.js'
 import { agentSecretValues } from '../../agents/shared-env.js'
 import { sessionLabels } from '../../agents/session-labels.js'
-import { childProcessEnv } from '../../lib/child-env.js'
+import { agentSafeEnv } from '../../lib/child-env.js'
 import { redactSecrets } from '../../lib/redact-secrets.js'
 import { HostBreaker, hostsOf, httpFailureInOutput, withHostBreaker, type HostAttempt } from '../host-breaker.js'
 import type { RunContext } from '../../runtime/context.js'
@@ -27,7 +27,7 @@ export function shellTools(ctx: RunContext, run?: SandboxRunner, open: OpenSandb
             copyIndex: ctx.lineage?.copyIndex,
         }),
     )
-    const env = childProcessEnv(agentEnv)
+    const env = agentSafeEnv(agentEnv)
     const breaker = ctx.hostBreaker ?? new HostBreaker()
     return {
         shell_exec: tool({
@@ -42,21 +42,25 @@ export function shellTools(ctx: RunContext, run?: SandboxRunner, open: OpenSandb
                 assertCommandAllowed(command)
                 const refusal = taintRefusal(ctx, 'shell_exec', command)
                 if (refusal) return refusal
-                return withHostBreaker(breaker, hostsOf(command), async (): Promise<HostAttempt> => {
-                    const secrets = agentSecretValues(ctx.agent)
-                    try {
-                        const { stdout, stderr } = await runInSandbox(open, { agent: ctx.agent, kind: 'shell', lineage: ctx.lineage }, '/bin/sh', ['-c', command], { env, timeout: timeoutMs, maxBuffer: 10_000_000, signal: ctx.abortSignal }, run)
-                        const text = redactSecrets(`${stdout}${stderr ? `\n[stderr]\n${stderr}` : ''}`, secrets).slice(0, 50_000) || '(no output)'
-                        return { text, failed: httpFailureInOutput(`${stdout}\n${stderr}`) }
-                    } catch (e) {
-                        if (e instanceof SandboxUnavailableError) return { text: e.message, failed: false }
-                        if (ctx.abortSignal?.aborted) throw e
-                        const err = e as ShellError
-                        const timedOut = err.killed === true && err.signal === 'SIGTERM'
-                        const head = timedOut ? `Command timed out after ${Math.round(timeoutMs / 1000)} s and was killed` : `Command failed: ${err.message}`
-                        return { text: redactSecrets(`${head}\n${err.stdout ?? ''}\n${err.stderr ?? ''}`, secrets).slice(0, 50_000), failed: true }
-                    }
-                })
+                try {
+                    return await withHostBreaker(breaker, hostsOf(command), async (): Promise<HostAttempt> => {
+                        const secrets = agentSecretValues(ctx.agent)
+                        try {
+                            const { stdout, stderr } = await runInSandbox(open, { agent: ctx.agent, kind: 'shell', lineage: ctx.lineage }, '/bin/sh', ['-c', command], { env, timeout: timeoutMs, maxBuffer: 10_000_000, signal: ctx.abortSignal }, run)
+                            const text = redactSecrets(`${stdout}${stderr ? `\n[stderr]\n${stderr}` : ''}`, secrets).slice(0, 50_000) || '(no output)'
+                            return { text, failed: httpFailureInOutput(`${stdout}\n${stderr}`) }
+                        } catch (e) {
+                            if (e instanceof SandboxUnavailableError || ctx.abortSignal?.aborted) throw e
+                            const err = e as ShellError
+                            const timedOut = err.killed === true && err.signal === 'SIGTERM'
+                            const head = timedOut ? `Command timed out after ${Math.round(timeoutMs / 1000)} s and was killed` : `Command failed: ${err.message}`
+                            return { text: redactSecrets(`${head}\n${err.stdout ?? ''}\n${err.stderr ?? ''}`, secrets).slice(0, 50_000), failed: true }
+                        }
+                    })
+                } catch (e) {
+                    if (e instanceof SandboxUnavailableError) return e.refusal()
+                    throw e
+                }
             },
         }),
     }
