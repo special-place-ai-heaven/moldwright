@@ -5,11 +5,11 @@ import { vi } from 'vitest'
 
 const sbx = vi.hoisted(() => {
     const root = `${process.env.TMPDIR ?? '/tmp'}/rerun-cli-sbx-${process.pid}`
-    return { root, launcher: `${root}/bin/launcher`, runRoot: `${root}/run`, available: true, codex: [] as Array<Record<string, any>> }
+    return { root, launcher: `${root}/bin/launcher`, runRoot: `${root}/run`, available: true, code: 'selftest_failed', codex: [] as Array<Record<string, any>> }
 })
 
 vi.mock('./status.js', () => ({
-    sandboxStatus: () => (sbx.available ? { available: true, checkedAt: '2026-12-01T00:00:00.000Z' } : { available: false, code: 'selftest_failed', reason: 'x', checkedAt: '2026-12-01T00:00:00.000Z' }),
+    sandboxStatus: () => (sbx.available ? { available: true, checkedAt: '2026-12-01T00:00:00.000Z' } : { available: false, code: sbx.code, reason: 'x', checkedAt: '2026-12-01T00:00:00.000Z' }),
 }))
 
 vi.mock('./sandbox-exec.js', async importOriginal => {
@@ -32,7 +32,9 @@ vi.mock('ai-sdk-provider-codex-cli', async importOriginal => {
 
 const EXECUTABLE = 0o755
 const dataDir = realpathSync(mkdtempSync(resolve(tmpdir(), 'rerun-cli-sbx-data-')))
+const workTree = resolve(dataDir, 'work', 'wt')
 process.env.RERUN_DATA_DIR = dataDir
+process.env.RERUN_FS_EXTRA_ROOTS = workTree
 process.env.RERUN_LOG_LEVEL = 'fatal'
 const marks = resolve(sbx.root, 'marks')
 for (const dir of [resolve(sbx.root, 'bin'), sbx.runRoot, marks]) mkdirSync(dir, { recursive: true })
@@ -71,6 +73,7 @@ const { classifyProviderError } = await import('../runtime/provider-errors.js')
 const { workspaceDir } = await import('../config/paths.js')
 
 const AGENT_ID = 'cli-agent'
+const JOB_AGENT_ID = 'cli-job-agent'
 const CONNECTION_ID = 'codex-cnx'
 const ACCOUNT = 'acct-1'
 const T0 = '2026-12-01T10:00:00.000Z'
@@ -78,6 +81,8 @@ const T1 = '2026-12-01T11:00:00.000Z'
 const config = agentConfigSchema.parse({ name: 'cli', tools: { shared: false } })
 const codexConnection = { id: CONNECTION_ID, env: {}, config: { provider: 'codex' } }
 const agentOn = (provider: 'claude' | 'codex') => ({ id: AGENT_ID, env: {}, config, resolved: { provider, model: provider === 'claude' ? 'opus' : 'gpt-5.5', connection: provider === 'codex' ? codexConnection : null } }) as any
+const jobAgentOn = (provider: 'claude' | 'codex') => ({ ...agentOn(provider), id: JOB_AGENT_ID, config: agentConfigSchema.parse({ name: 'cli-job', tools: { shell: true, shared: false } }) })
+const jobProjectedAuth = resolve(dataDir, 'sbx-home', JOB_AGENT_ID, `codex-${CONNECTION_ID}`, 'auth.json')
 const connectionHome = resolve(dataDir, 'connections', CONNECTION_ID, '.codex')
 const connectionAuth = resolve(connectionHome, 'auth.json')
 const projectedHome = resolve(dataDir, 'sbx-home', AGENT_ID, `codex-${CONNECTION_ID}`)
@@ -104,7 +109,11 @@ const codexTurn = async () => {
 beforeAll(async () => {
     const { allowAgent } = await import('../agents/everos-allowlist.js')
     await allowAgent(AGENT_ID, 'create')
+    await allowAgent(JOB_AGENT_ID, 'create')
     mkdirSync(workspaceDir(AGENT_ID), { recursive: true })
+    mkdirSync(resolve(workTree, 'acme+app', '12-fix', '.git'), { recursive: true })
+    mkdirSync(resolve(workTree, 'acme+app', '13-old'), { recursive: true })
+    writeFileSync(resolve(workTree, 'acme+app', '13-old', '.git'), 'gitdir: /elsewhere\n')
     mkdirSync(resolve(dataDir, 'sbx-home'), { recursive: true })
     mkdirSync(connectionHome, { recursive: true })
     writeFileSync(resolve(workspaceDir(AGENT_ID), 'shot.png'), 'png')
@@ -112,6 +121,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
     sbx.available = true
+    sbx.code = 'selftest_failed'
     sbx.codex.length = 0
     mode('ok')
     for (const path of [connectionAuth, ...(existsSync(projectedHome) ? [resolve(projectedHome, 'auth.json')] : [])]) writeFileSync(path, auth(ACCOUNT, T0, 'old'), { mode: 0o600 })
@@ -234,5 +244,44 @@ describe('Codex exec and app-server spawn only through the engine wrapper (C3)',
         mode('ok')
         await failure(codexOneShot())
         expect(readFileSync(resolve(projectedHome, 'config.toml'), 'utf8')).not.toContain('planted_key')
+    })
+})
+
+describe('Claude and Codex runs with a job worktree, and the status check before projecting (GROVE-0f08)', () => {
+    it.each([
+        ['acme/app#12', 'job worktree grants are disabled in this release', 'worktree_grants_disabled'],
+        ['acme/app#13', 'legacy worktree', 'legacy_worktree'],
+    ])('a Claude run, a vision call and a Codex turn on job %s are refused, spawn nothing and project no token', async (jobRef, reason, code) => {
+        const lineage = { jobRef }
+        const before = spawns('launcher.spawns')
+        const claude = await failure(generateText({ model: resolveModel(jobAgentOn('claude'), undefined, undefined, undefined, { lineage }).model, prompt: 'hi', maxRetries: 0 }))
+        expect(claude?.message).toContain(`${SANDBOX_UNAVAILABLE}: ${reason}`)
+        const seen = await (visionTools({ agent: jobAgentOn('claude'), sessionId: 's', logger: { warn() {} }, lineage } as never).vision_analyze as any).execute({ imagePath: 'shot.png', prompt: 'what is it' }, { toolCallId: 'v', messages: [] })
+        expect(seen).toMatchObject({ errorCode: 'sandbox_unavailable', sandboxReason: code })
+        const resolved = resolveModel(jobAgentOn('codex'), undefined, undefined, undefined, { lineage })
+        const turn = await failure(generateText({ model: resolved.model, prompt: 'hi', maxRetries: 0 }))
+        await resolved.close()
+        const oneShot = await failure(generateText({ model: modelFor(jobAgentOn('codex'), undefined, undefined, undefined, { lineage }), prompt: 'hi', maxRetries: 0 }))
+        for (const err of [turn, oneShot]) expect(err?.message).toContain(`${SANDBOX_UNAVAILABLE}: ${reason}`)
+        expect([spawns('launcher.spawns') - before, spawns('codex.spawns')]).toEqual([0, 0])
+        expect(existsSync(jobProjectedAuth)).toBe(false)
+    })
+
+    it('a Codex turn checks the sandbox status before projecting, so a refused run copies no token and reports the status code', async () => {
+        sbx.available = false
+        sbx.code = 'coworker_absent'
+        for (const turn of [() => generateText({ model: modelFor(jobAgentOn('codex')), prompt: 'hi', maxRetries: 0 }), async () => {
+            const resolved = resolveModel(jobAgentOn('codex'))
+            try {
+                return await generateText({ model: resolved.model, prompt: 'hi', maxRetries: 0 })
+            } finally {
+                await resolved.close()
+            }
+        }]) {
+            const err = await failure(turn())
+            expect(err?.message).toContain(`${SANDBOX_UNAVAILABLE}: the sandbox user is absent`)
+            expect(classifyProviderError('codex', err)).toBe('sandbox_unavailable')
+        }
+        expect(existsSync(jobProjectedAuth)).toBe(false)
     })
 })
