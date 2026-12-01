@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { CLAUDE_OAUTH_CLIENT_ID, CLAUDE_OAUTH_TOKEN_URL } from '@moldwright/contracts'
 
 export const CLAUDE_OAUTH = {
-    clientId: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
+    clientId: CLAUDE_OAUTH_CLIENT_ID,
     authorizeUrl: 'https://claude.ai/oauth/authorize',
-    tokenUrl: 'https://platform.claude.com/v1/oauth/token',
+    tokenUrl: CLAUDE_OAUTH_TOKEN_URL,
     redirectUri: 'https://platform.claude.com/oauth/code/callback',
     scope: 'org:create_api_key user:profile user:inference',
 } as const

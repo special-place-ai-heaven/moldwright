@@ -1,8 +1,10 @@
+import { CODEX_OAUTH_CLIENT_ID, CODEX_OAUTH_TOKEN_URL } from '@moldwright/contracts'
+
 export const CODEX_OAUTH = {
-    clientId: 'app_EMoamEEZ73f0CkXaXp7hrann',
+    clientId: CODEX_OAUTH_CLIENT_ID,
     deviceCodeUrl: 'https://auth.openai.com/api/accounts/deviceauth/usercode',
     devicePollUrl: 'https://auth.openai.com/api/accounts/deviceauth/token',
-    tokenUrl: 'https://auth.openai.com/oauth/token',
+    tokenUrl: CODEX_OAUTH_TOKEN_URL,
     verificationUrl: 'https://auth.openai.com/codex/device',
     redirectUri: 'https://auth.openai.com/deviceauth/callback',
 } as const
