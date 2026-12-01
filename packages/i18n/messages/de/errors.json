@@ -462,5 +462,19 @@
     "factoryProjectQuotaUnset": "Lege in den Einstellungen ein Projektkontingent fest, um Projekte hinzuzufügen",
     "factoryProjectQuotaExceeded": "Dieser Workspace hat sein Limit von {max} Projekten erreicht: Entferne eines oder erhöhe das Kontingent in den Einstellungen",
     "factoryProjectNotReady": "{name} ist noch nicht bereit: Warte, bis die Factory das Kopieren abgeschlossen hat",
-    "factoryProjectUploadRetry": "Lade den Ordner erneut hoch."
+    "factoryProjectUploadRetry": "Lade den Ordner erneut hoch.",
+    "twoStepConfirmFirst": "Bestätige zuerst mit einer deiner Methoden, dass du es bist.",
+    "twoStepLoadFailed": "Deine Sicherheitseinstellungen konnten nicht geladen werden.",
+    "twoStepSetupFailed": "Die Bestätigung in zwei Schritten konnte nicht eingeschaltet werden. Bitte versuch es erneut.",
+    "twoStepRemoveFailed": "Diese Methode konnte nicht entfernt werden.",
+    "twoStepCodesFailed": "Neue Backup-Codes konnten nicht erstellt werden.",
+    "twoStepNotYours": "Diese Methode gehört nicht zu deinem Konto.",
+    "backupCodeWrong": "Dieser Code funktioniert nicht. Prüfe ihn oder versuch einen anderen.",
+    "backupCodeTooManyTries": "Zu viele Versuche. Warte ein paar Minuten und versuch es dann erneut.",
+    "passkeyNameRequired": "Gib diesem Passkey einen Namen.",
+    "passkeyNameTooLong": "Der Name darf höchstens {max} Zeichen lang sein.",
+    "passkeySaveFailed": "Dieser Name konnte nicht gespeichert werden.",
+    "passkeyRefused": "Der Passkey hat nicht geantwortet. Versuch es erneut oder nutze eine andere Methode.",
+    "passkeyLimit": "Du kannst bis zu {max} Passkeys hinzufügen. Entferne zuerst einen.",
+    "signOutSessionFailed": "Diese Sitzung konnte nicht abgemeldet werden."
 }

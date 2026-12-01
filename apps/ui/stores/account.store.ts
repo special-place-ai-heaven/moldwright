@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type AccountTab = 'profile' | 'sign-in' | 'language' | 'desktop' | 'delete'
+export type AccountTab = 'profile' | 'sign-in' | 'security' | 'language' | 'desktop' | 'delete'
 
 export type AccountSignInStart = 'list' | 'phone'
 

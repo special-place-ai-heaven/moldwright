@@ -1,5 +1,6 @@
 import { isPkceChallenge } from '@/app/api/_services/desktop-auth.service'
 import { Card } from '@/components/ui/card'
+import { readSettledUser } from '@/lib/auth/two-step/gate'
 import { createClient } from '@/supabase/server'
 import { isDesktopShellChannel, type DesktopSignInProvider } from '@moldwright/contracts'
 import { getTranslations } from 'next-intl/server'
@@ -20,8 +21,8 @@ export default async function DesktopAuthPage({ searchParams }: { searchParams: 
             </Card>
         )
     }
-    const { data } = await (await createClient()).auth.getUser()
-    const user = data.user && !data.user.is_anonymous ? data.user : null
+    const settled = await readSettledUser(await createClient())
+    const user = settled && !settled.is_anonymous ? settled : null
     const signInProvider: DesktopSignInProvider | null = provider === 'google' || provider === 'apple' ? provider : null
     return <DesktopHandoff challenge={challenge} state={state} channel={channel} provider={signInProvider} account={user ? (user.email ?? user.phone ?? '') : null} />
 }

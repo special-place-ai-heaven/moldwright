@@ -6,6 +6,7 @@ import { CLIENT_HEADER } from '@moldwright/contracts'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { ApiError } from '@/lib/api-error'
+import { awaitsSecondStep, readSettledUser } from '@/lib/auth/two-step/gate'
 
 type AuthLevel = 'public' | 'user' | 'member' | 'admin'
 
@@ -39,15 +40,27 @@ export function deniedStatus(code: DeniedCode | undefined, fallback: number): nu
     return fallback
 }
 
+const TWO_STEP_REQUIRED_TEXT = 'This account asks for a second step at sign-in, which this app cannot finish yet.'
+
 function errorResponse(status: number, error: string, extra?: Record<string, unknown>): Response {
     return Response.json({ error, ...extra }, { status })
 }
 
 async function authenticateUser(): Promise<UserContext> {
     const supabase = await createClient()
-    const { data } = await supabase.auth.getUser((await getRequestAccessToken()) ?? undefined)
-    if (!data.user || data.user.is_anonymous) throw new UnauthenticatedError()
-    return { user: data.user, supabase }
+    const user = await readSettledUser(supabase, await getRequestAccessToken())
+    if (!user || user.is_anonymous) throw new UnauthenticatedError()
+    return { user, supabase }
+}
+
+async function awaitsItsSecondStep(): Promise<boolean> {
+    try {
+        const [supabase, token] = await Promise.all([createClient(), getRequestAccessToken()])
+        const { data } = await supabase.auth.getClaims(token ?? undefined)
+        return !!data?.claims && awaitsSecondStep(data.claims.app_metadata, data.claims.aal)
+    } catch {
+        return false
+    }
 }
 
 async function authenticate<A extends AuthLevel>(level: A): Promise<ContextFor<A>> {
@@ -78,7 +91,7 @@ export function apiRoute<A extends AuthLevel, B extends z.ZodType | undefined = 
         try {
             ctx = await authenticate(options.auth)
         } catch (err) {
-            if (err instanceof UnauthenticatedError) return errorResponse(401, 'Unauthorized')
+            if (err instanceof UnauthenticatedError) return errorResponse(401, (await awaitsItsSecondStep()) ? TWO_STEP_REQUIRED_TEXT : 'Unauthorized')
             if (err instanceof AuthorizationError) return errorResponse(403, err.message)
             console.error(`[api/v1] ${req.method} ${path} auth failed`, err)
             return errorResponse(500, 'Internal error')
