@@ -18,7 +18,7 @@ function setAccounts(passwd: string, group: string) {
 const { beforeEach, describe, expect, it, vi } = await import('vitest')
 const { chmod, mkdir, rm, symlink, writeFile } = await import('node:fs/promises')
 const { execFileSync, spawnSync } = await import('node:child_process')
-const { sandboxStatusSchema } = await import('@moldwright/contracts')
+const { sandboxRefusalSchema, sandboxReasonSchema, sandboxStatusSchema } = await import('@moldwright/contracts')
 
 type StatusModule = typeof import('./status.js')
 type Selftest = NonNullable<NonNullable<Parameters<StatusModule['computeSandboxStatus']>[0]>['selftest']>
@@ -267,5 +267,19 @@ describe('sandboxStatusSchema', () => {
     it('keeps a null check time for the pending and running states only', () => {
         expect(() => sandboxStatusSchema.parse({ available: false, code: 'launcher_missing', reason: 'x', checkedAt: null })).toThrow()
         expect(() => sandboxStatusSchema.parse({ available: false, code: 'selftest_pending', reason: 'x', checkedAt: '2026-12-01T00:00:00.000Z' })).toThrow()
+    })
+})
+
+describe('sandboxRefusalSchema', () => {
+    const refusal = (sandboxReason: string) => ({ error: 'SANDBOX_UNAVAILABLE: x', errorCode: 'sandbox_unavailable', sandboxReason })
+
+    it('accepts every sandbox reason, the worktree ones included, and rejects an unknown string', () => {
+        expect(sandboxReasonSchema.options).toEqual(expect.arrayContaining(['legacy_worktree', 'worktree_grants_disabled']))
+        for (const reason of sandboxReasonSchema.options) expect(sandboxRefusalSchema.parse(refusal(reason))).toEqual(refusal(reason))
+        expect(sandboxRefusalSchema.safeParse(refusal('not_a_reason')).success).toBe(false)
+    })
+
+    it('leaves the status variants without the worktree reasons', () => {
+        for (const code of ['legacy_worktree', 'worktree_grants_disabled']) expect(sandboxStatusSchema.safeParse({ available: false, code, reason: 'x', checkedAt: '2026-12-01T00:00:00.000Z' }).success).toBe(false)
     })
 })

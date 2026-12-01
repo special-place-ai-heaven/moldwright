@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { vi } from 'vitest'
 
 const EXECUTABLE = 0o755
@@ -30,10 +31,13 @@ writeFileSync(resolve(fakeBin, 'group'), 'coworker:x:10002:\n')
 script('npm', `touch "${marks}/npm-ran"`)
 process.env.PATH = `${fakeBin}${delimiter}${process.env.PATH ?? ''}`
 
-const passthroughLauncher = script('launcher-passthrough', 'shift 5\nexec "$@"')
+const spawnLog = (name: string) => resolve(marks, `${name}.spawns`)
+const launcher = (name: string, body: string) => script(name, `echo x >> "${spawnLog(name)}"\n${body}`)
+const spawns = (name: string) => (existsSync(spawnLog(name)) ? readFileSync(spawnLog(name), 'utf8').split('\n').length - 1 : 0)
+const passthroughLauncher = launcher('launcher-passthrough', 'shift 5\nexec "$@"')
 const markingLauncher = script('launcher-marking', `touch "${marks}/launcher-ran"`)
-const refusingLauncher = script('launcher-refusing', `echo 'mw-sbx: refused: spec: path does not resolve: /data/agents/x' >&2\nexit 125`)
-const bwrapLauncher = script('launcher-bwrap', `echo 'bwrap: setting up uid map: Permission denied' >&2\nexit 1`)
+const refusingLauncher = launcher('launcher-refusing', `echo 'mw-sbx: refused: spec: x' >&2\nexit 125`)
+const bwrapLauncher = launcher('launcher-bwrap', `echo 'bwrap: Race condition binding dirfd' >&2\nexit 1`)
 const socatLog = resolve(marks, 'socat.log')
 const preludeHome = resolve(marks, 'home')
 const socatBin = mkdtempSync(resolve(tmpdir(), 'rerun-sbx-exec-socat-'))
@@ -62,11 +66,13 @@ const { agentMcpSpawn } = await import('../tools/mcp-pool.js')
 const { classifyProbe } = await import('../tools/mcp-status.js')
 const { EVEROS_MCP_SERVER } = await import('../tools/mcp-everos.js')
 const { openSandbox } = await import('./sandbox-exec.js')
+const execFileAsync = promisify(execFile) as unknown as Runner
 
 type Status = NonNullable<NonNullable<Parameters<typeof openSandbox>[1]>['status']>
 type Runner = NonNullable<Parameters<typeof shellTools>[1]>
 
 const AGENT_ID = 'sbx-agent'
+const SANDBOX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 const aclTools = spawnSync('getfacl', ['--version']).status === 0
 const available: Status = () => ({ available: true, checkedAt: '2026-12-01T00:00:00.000Z' })
 const failedCheck: Status = () => ({ available: false, code: 'selftest_failed', reason: 'the launcher refused: mw-sbx: refused: spec: /data/agents/sbx-agent/.env', checkedAt: '2026-12-01T00:00:00.000Z' })
@@ -80,6 +86,10 @@ const opener = (deps: Parameters<typeof openSandbox>[1]) => (request: Parameters
 const ctxWith = (lineage?: { jobRef: string }) => ({ agent, sessionId: 's', logger: { warn() {} }, hostBreaker: new HostBreaker(), lineage }) as never
 const shell = (open: ReturnType<typeof opener>, command: string, run?: Runner) => (shellTools(ctxWith(), run, open).shell_exec as any).execute({ command, timeoutMs: 10_000 }, options) as Promise<string>
 const specLines = (env: Record<string, string>) => env.MW_SBX_SPEC!.split('\n')
+const spawning = () => vi.fn<Runner>((file, args, opts) => execFileAsync(file, args, opts))
+const refusal = (sandboxReason: string, reason: string) => ({ error: `${SANDBOX_UNAVAILABLE}: ${reason}`, errorCode: 'sandbox_unavailable', sandboxReason })
+const shellIn = (lineage: { jobRef: string } | undefined, open: ReturnType<typeof opener>, run: Runner) => (shellTools(ctxWith(lineage), run, open).shell_exec as any).execute({ command: `touch "${mark('job-ran')}"`, timeoutMs: 10_000 }, options) as Promise<unknown>
+const LAUNCHER_REFUSED = 'the sandbox launcher refused the command'
 
 beforeAll(async () => {
     const { allowAgent } = await import('../agents/everos-allowlist.js')
@@ -96,36 +106,69 @@ beforeEach(() => {
 describe('fail-closed (C5a)', () => {
     it('shell_exec, tool_install and a stdio MCP connect refuse with a fixed reason and spawn nothing while the sandbox is unavailable', async () => {
         const open = opener({ status: failedCheck, launcher: markingLauncher })
-        const refusal = `${SANDBOX_UNAVAILABLE}: the sandbox check failed`
+        const refused = refusal('selftest_failed', 'the sandbox check failed')
 
-        expect(await shell(open, `touch "${mark('shell-ran')}"`)).toBe(refusal)
-        expect(await (selfTools(ctxWith(), open).tool_install as any).execute({ packages: ['left-pad'] }, options)).toBe(refusal)
+        expect(await shell(open, `touch "${mark('shell-ran')}"`)).toEqual(refused)
+        expect(await (selfTools(ctxWith(), open).tool_install as any).execute({ packages: ['left-pad'] }, options)).toEqual(refused)
         const server = { name: 'local', command: '/usr/bin/touch', args: [mark('mcp-ran')], env: {}, headers: {} }
         const probe = await probeMcp(AGENT_ID, server, {}, { spawn: agentMcpSpawn(agent, open) })
-        expect(classifyProbe('local', probe)).toMatchObject({ status: 'config_error', error: refusal })
-        expect(await (selfTools(ctxWith(), open).mcp_register as any).execute({ ...server, headers: {} }, options)).toBe(`${refusal}\nNothing was saved.`)
+        expect(classifyProbe('local', probe)).toMatchObject({ status: 'config_error', error: refused.error })
+        expect(await (selfTools(ctxWith(), open).mcp_register as any).execute({ ...server, headers: {} }, options)).toBe(`${refused.error}\nNothing was saved.`)
 
         expect(['shell-ran', 'npm-ran', 'mcp-ran', 'launcher-ran'].filter(name => existsSync(mark(name)))).toEqual([])
         expect(readdirSync(runRoot)).toEqual([])
     })
 })
 
-describe.skipIf(!aclTools)('launcher result', () => {
+describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
     it.each([
-        ['refuses with its refusal line', refusingLauncher, 'the sandbox launcher refused the command'],
-        ['fails in bwrap setup', bwrapLauncher, 'the sandbox launcher refused the command'],
-        ['is not installed', resolve(fakeBin, 'missing-launcher'), 'the sandbox launcher is not installed'],
-    ])('a launcher that %s turns the call into SANDBOX_UNAVAILABLE and runs nothing', async (_, launcher, reason) => {
-        const result = await shell(opener({ status: available, launcher }), `touch "${mark('refused-ran')}"`)
-        expect(result).toBe(`${SANDBOX_UNAVAILABLE}: ${reason}`)
+        ['exits 125 with its refusal line first', refusingLauncher, 'launcher-refusing'],
+        ['exits 1 with a bwrap line first', bwrapLauncher, 'launcher-bwrap'],
+    ])('a launcher that %s is SANDBOX_UNAVAILABLE, spawned once, and nothing else ran', async (_, path, name) => {
+        const run = spawning()
+        const result = await shell(opener({ status: available, launcher: path }), `touch "${mark('refused-ran')}"`, run)
+        expect(result).toEqual(refusal('launcher_refused', LAUNCHER_REFUSED))
+        expect(JSON.stringify(result)).not.toContain('/')
+        expect(run).toHaveBeenCalledTimes(1)
+        expect(run.mock.calls[0]![0]).toBe(path)
+        expect(spawns(name)).toBe(1)
         expect(existsSync(mark('refused-ran'))).toBe(false)
         expect(readdirSync(runRoot)).toEqual([])
     })
 
-    it('a command that itself exits 125 is an ordinary failure', async () => {
-        const open = opener({ status: available, launcher: passthroughLauncher })
-        expect(await shell(open, 'echo ok')).toBe('ok\n')
-        expect(await shell(open, 'echo boom >&2; exit 125')).toMatch(/^Command failed: [\s\S]*boom/)
+    it('a launcher that is not installed is launcher_missing and runs nothing', async () => {
+        const run = spawning()
+        expect(await shell(opener({ status: available, launcher: resolve(fakeBin, 'missing-launcher') }), `touch "${mark('missing-ran')}"`, run)).toEqual(refusal('launcher_missing', 'the sandbox launcher is not installed'))
+        expect(run).toHaveBeenCalledTimes(1)
+        expect(existsSync(mark('missing-ran'))).toBe(false)
+    })
+
+    it.each([
+        ['exits 3', 'echo boom >&2; exit 3'],
+        ['exits 125 with another first line', "echo hello >&2; echo 'mw-sbx: refused: x' >&2; exit 125"],
+        ['exits 1 with another first line', "echo oops >&2; echo 'bwrap: x' >&2; exit 1"],
+        ['exits 127', 'exit 127'],
+    ])('a command that %s is its own failure, spawned once and never rerun', async (_, command) => {
+        const run = spawning()
+        const before = spawns('launcher-passthrough')
+        expect(await shell(opener({ status: available, launcher: passthroughLauncher }), command, run)).toMatch(/^Command failed: /)
+        expect(run).toHaveBeenCalledTimes(1)
+        expect(run.mock.calls[0]![0]).toBe(passthroughLauncher)
+        expect(spawns('launcher-passthrough') - before).toBe(1)
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('a stdio MCP server is SANDBOX_UNAVAILABLE only on the launcher refusal, and spawned once', async () => {
+        const server = (script: string) => ({ name: 'local', command: '/bin/sh', args: ['-c', script], env: {}, headers: {} })
+        const probe = (path: string, script: string) => probeMcp(AGENT_ID, server(script), {}, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: path })) })
+        const refused = await probe(refusingLauncher, 'exit 0')
+        expect(refused.error).toBe(refusal('launcher_refused', LAUNCHER_REFUSED).error)
+        expect(spawns('launcher-refusing')).toBeGreaterThan(0)
+        const before = spawns('launcher-passthrough')
+        const own = await probe(passthroughLauncher, "echo hello >&2; echo 'mw-sbx: refused: x' >&2; exit 125")
+        expect(own.ok).toBe(false)
+        expect(own.error).not.toMatch(new RegExp(`^${SANDBOX_UNAVAILABLE}`))
+        expect(spawns('launcher-passthrough') - before).toBe(1)
         expect(readdirSync(runRoot)).toEqual([])
     })
 
@@ -137,36 +180,33 @@ describe.skipIf(!aclTools)('launcher result', () => {
     }, PRELUDE_WAIT_MS)
 })
 
-describe.skipIf(!aclTools)('spec', () => {
-    it('binds a job worktree with the C12 pattern and nothing above it, then the egress dir and the workspace cwd', async () => {
-        const sandbox = await openSandbox({ agent, kind: 'shell', lineage: { jobRef: 'acme/app#12' } }, { status: available, launcher: passthroughLauncher, runRoot })
-        const env = sandbox.env({})
-        const app = existsSync('/app') && realpathSync('/app') === '/app' ? ['ro /app'] : []
-        expect(specLines(env)).toEqual([
-            ...app,
-            `ro ${dataDir}/tools/bin`,
-            `rw ${workspace}`,
-            `rw ${job}`,
-            `rw ${job}/.git`,
-            `ro ${job}/.git/config`,
-            `ro ${job}/.git/hooks`,
-            `ro ${job}/.git/info`,
-            `ro ${job}/.git/objects/info`,
-            `ro ${env.MW_SBX_RUN_DIR}`,
-            `cwd ${workspace}`,
-        ])
-        expect(env.MW_SBX_RUN_DIR).toMatch(new RegExp(`^${runRoot}/s-[0-9a-f]{16}$`))
-        await sandbox.close()
-    })
-
-    it('binds no worktree without a job, and refuses a gitlink worktree as legacy', async () => {
-        const plain = await openSandbox({ agent, kind: 'shell' }, { status: available, launcher: passthroughLauncher, runRoot })
-        expect(specLines(plain.env({})).filter(line => line.includes(workTree))).toEqual([])
-        await plain.close()
-        await expect(openSandbox({ agent, kind: 'shell', lineage: { jobRef: 'acme/app#13' } }, { status: available, runRoot })).rejects.toMatchObject({ message: `${SANDBOX_UNAVAILABLE}: legacy worktree`, code: 'permissions_not_prepared' })
+describe.skipIf(!aclTools)('job worktree (GROVE-0f08)', () => {
+    it.each([
+        ['a clone worktree', 'acme/app#12', 'worktree_grants_disabled', 'job worktree grants are disabled in this release'],
+        ['a gitlink worktree', 'acme/app#13', 'legacy_worktree', 'legacy worktree'],
+    ])('an agent with a jobRef on %s is refused and the launcher never spawns', async (_, jobRef, code, reason) => {
+        const run = spawning()
+        const result = await shellIn({ jobRef }, opener({ status: available, launcher: markingLauncher }), run)
+        expect(result).toEqual(refusal(code, reason))
+        expect(JSON.stringify(result)).not.toContain('/')
+        expect(run).not.toHaveBeenCalled()
+        expect(existsSync(mark('launcher-ran'))).toBe(false)
+        expect(existsSync(mark('job-ran'))).toBe(false)
+        await expect(openSandbox({ agent, kind: 'shell', lineage: { jobRef } }, { status: available, launcher: markingLauncher, runRoot })).rejects.toMatchObject({ code })
         expect(readdirSync(runRoot)).toEqual([])
     })
 
+    it('an agent without a jobRef spawns normally and no spec line names a worktree or the work root', async () => {
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        expect(await shellIn(undefined, opener({ status: available, launcher: passthroughLauncher }), run)).toBe('(no output)')
+        expect(run).toHaveBeenCalledTimes(1)
+        const env = run.mock.calls[0]![2].env as Record<string, string>
+        expect(specLines(env).filter(line => line.includes(workTree) || line.includes(resolve(dataDir, 'work')))).toEqual([])
+        expect(specLines(env).at(-1)).toBe(`cwd ${workspace}`)
+    })
+})
+
+describe.skipIf(!aclTools)('spec', () => {
     it('accepts a pinned origin only for the EverOS MCP spawn', async () => {
         const everos = { ...EVEROS_MCP_SERVER, args: [...EVEROS_MCP_SERVER.args], env: { ...EVEROS_MCP_SERVER.env }, headers: {} }
         const other = { ...everos, command: '/usr/bin/python3' }
@@ -182,7 +222,7 @@ describe.skipIf(!aclTools)('spec', () => {
 describe.skipIf(!aclTools)('environment', () => {
     it('drops loader, display and agent-set sandbox names and points every proxy variable at the local relay', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
-        const ctx = { ...ctxWith(), agent: { ...agent, env: { MW_SBX_SPEC: 'rw /', LD_PRELOAD: '/evil.so', TMPDIR: '/evil', DISPLAY: ':9', LINEAR_API_KEY: 'lin' } } } as never
+        const ctx = { ...ctxWith(), agent: { ...agent, env: { MW_SBX_SPEC: 'rw /', LD_PRELOAD: '/evil.so', TMPDIR: '/evil', HOME: '/evil', PATH: '/evil', LINEAR_API_KEY: 'lin' } } } as never
         await (shellTools(ctx, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, options)
         const [file, args, seen] = run.mock.calls[0]!
         const env = seen.env as Record<string, string>
@@ -190,10 +230,27 @@ describe.skipIf(!aclTools)('environment', () => {
         expect([args.slice(0, 3), args.slice(4)]).toEqual([['--', '/bin/sh', '-c'], ['mw-sbx', '/bin/sh', '-c', 'env']])
         expect(args[3]).toMatch(/exec "\$@"$/)
         expect(env.MW_SBX_SPEC).toBe([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `ro ${env.MW_SBX_RUN_DIR}`, `cwd ${workspace}`].join('\n'))
-        expect([env.LD_PRELOAD, env.DISPLAY, env.TMPDIR, env.HOME, env.LINEAR_API_KEY, env.RERUN_WORKSPACE]).toEqual([undefined, undefined, '/tmp', '/tmp/home', 'lin', workspace])
+        expect([env.LD_PRELOAD, env.TMPDIR, env.HOME, env.PATH, env.LINEAR_API_KEY, env.RERUN_WORKSPACE]).toEqual([undefined, '/tmp', '/tmp/home', SANDBOX_PATH, 'lin', workspace])
         for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'npm_config_proxy', 'npm_config_https_proxy']) expect(env[name]).toBe('http://127.0.0.1:3128')
         expect(seen.cwd).toBe(workspace)
         expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('is built from the keep-list only: nothing else from the engine env reaches the child', async () => {
+        const engineOnly = { RERUN_HUB_TOKEN: 'hub', OPENAI_API_KEY: 'oa', ANTHROPIC_API_KEY: 'an', GH_TOKEN: 'gh', AWS_SECRET_ACCESS_KEY: 'aws', FOO: 'foo', USER: 'rerun', LOGNAME: 'rerun', SHELL: '/bin/bash', SSL_CERT_FILE: '/etc/ssl/x.pem', XDG_CONFIG_HOME: '/home/rerun/.config', LANGUAGE: 'en', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', DISPLAY: ':0' }
+        const locale = { LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'xterm', TZ: 'UTC' }
+        for (const [name, value] of Object.entries({ ...engineOnly, ...locale })) vi.stubEnv(name, value)
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        try {
+            await shell(opener({ status: available, launcher: passthroughLauncher }), 'env', run)
+        } finally {
+            vi.unstubAllEnvs()
+        }
+        const env = run.mock.calls[0]![2].env as Record<string, string>
+        expect(Object.keys(env).filter(name => name in engineOnly)).toEqual([])
+        expect(Object.fromEntries(Object.keys(locale).map(name => [name, env[name]]))).toEqual(locale)
+        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|MW_SBX_(SPEC|RUN_DIR|BRIDGE_PORTS)|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
+        expect(Object.keys(env).filter(name => !kept.test(name))).toEqual([])
     })
 })
 
