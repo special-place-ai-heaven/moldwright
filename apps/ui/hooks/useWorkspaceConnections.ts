@@ -30,6 +30,7 @@ function subscribe(listener: () => void) {
 
 function fetchList(): Promise<void> {
     if (inflight) return inflight
+    if (snapshot.failed) setState({ failed: false })
     inflight = listAiConnectionsAction()
         .then(list => setState(list ? { connections: list.connections, boxDefault: list.default, opencodeOffered: list.opencodeOffered, customOffered: list.customOffered, loaded: true, failed: false } : { failed: true }))
         .catch(() => setState({ failed: true }))
