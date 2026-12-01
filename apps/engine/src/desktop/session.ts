@@ -232,16 +232,6 @@ export async function ensureDesktop(agentId: string, options: DesktopOptions = {
     return { display, vncPort }
 }
 
-export function trackDesktopChild(agentId: string, child: ChildProcess): void {
-    void screens
-        .get(agentId)
-        ?.desktop?.then(running => {
-            running.children.push(child)
-            liveChildren.add(child)
-        })
-        .catch(() => {})
-}
-
 export async function stopDesktop(agentId: string): Promise<void> {
     const screen = screens.get(agentId)
     dropDesktopToken(agentId)

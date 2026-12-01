@@ -2,8 +2,6 @@ import type { DesktopApp } from '@moldwright/contracts'
 
 export const DOCK_APPS: Array<{ app: DesktopApp; label: string; windowClass: string }> = [
     { app: 'browser', label: 'Chrome', windowClass: '[Cc]hrom' },
-    { app: 'files', label: 'Files', windowClass: 'Thunar' },
-    { app: 'terminal', label: 'Terminal', windowClass: 'Xfce4-terminal' },
 ]
 
 export const DOCK_WINDOW_NAME = 'rerun-dock'

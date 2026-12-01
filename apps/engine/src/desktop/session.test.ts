@@ -233,15 +233,6 @@ describe('desktop session', () => {
         expect(killed()).toEqual([true, true])
     })
 
-    it('stops the apps opened on the screen with it', async () => {
-        const session = await freshModule()
-        await session.ensureDesktop('a1')
-        const app = fakeChild()
-        session.trackDesktopChild('a1', app as never)
-        await session.stopDesktop('a1')
-        expect(app.killed).toBe(true)
-    })
-
     it('forgets a screen whose VNC server died, and starts a fresh one on the next ask', async () => {
         const session = await freshModule()
         await session.ensureDesktop('a1')

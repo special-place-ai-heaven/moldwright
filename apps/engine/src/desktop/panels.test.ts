@@ -4,7 +4,7 @@ import { barConfig, DOCK_APPS, dockConfig, OPENBOX_EMPTY_MENU, openboxConfig } f
 describe('desktop panels', () => {
     it('gives the dock one item per app, with its icon, its open state and the call that opens it', () => {
         const config = dockConfig('/opt/rerun/apps/engine/assets/desktop/icons')
-        expect(config).toContain('panel_items = EEE')
+        expect(config).toContain('panel_items = E')
         expect(config).toContain('panel_position = bottom center horizontal')
         for (const { app, label, windowClass } of DOCK_APPS) {
             expect(config).toContain(`execp_tooltip = ${label}`)
