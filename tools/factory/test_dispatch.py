@@ -23,6 +23,9 @@ PR_LINE = "Done.\nPR: https://github.com/o/r/pull/42"
 ACCEPT = "".join("EVIDENCE %d: shown\n" % n for n in range(1, 21)) + "VERDICT: ACCEPT @abcdef1"
 
 
+DEV_TIP = "d" * 40
+
+
 class World:
     def __init__(self, issues=None):
         self.issues = issues if issues is not None else [{"number": 5, "title": "Fix x", "body": ready(), "comments": []}]
@@ -260,6 +263,8 @@ class World:
             if self.ref_error:
                 raise D.Error(self.ref_error)
             name = a[1].split("/git/ref/heads/", 1)[1]
+            if name == "dev" and name not in self.branches and not getattr(self, "dev_missing", False):
+                return json.dumps({"object": {"sha": DEV_TIP, "type": "commit"}})
             if name not in self.branches:
                 raise D.Error("gh api failed: exit 1: Not Found")
             return json.dumps({"object": {"sha": self.branches[name]}})
@@ -329,6 +334,17 @@ class Base(unittest.TestCase):
         self.w.ledger = self.cfg["ledger_file"]
         self.out = io.StringIO()
         self.addCleanup(self.close)
+        import gate
+        self.gate_changed, self.gate_calls = [], []
+        patch = unittest.mock.patch.object(gate, "changed_gatefiles", self.fake_changed_gatefiles)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fake_changed_gatefiles(self, full, bases, h, files=None):
+        self.gate_calls.append((full, bases, h))
+        if isinstance(self.gate_changed, Exception):
+            raise self.gate_changed
+        return list(self.gate_changed)
 
     def close(self):
         if getattr(self, "d", None):

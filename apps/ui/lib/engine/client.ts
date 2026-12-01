@@ -10,7 +10,6 @@ import {
     type CustomProbeInput,
     type CustomProbeResult,
     takeoverResultSchema,
-    type DesktopApp,
     type DesktopStatus,
     type TakeoverResult,
     ENGINE_CAPABILITY_FILES_STREAM,
@@ -651,10 +650,6 @@ const DESKTOP_TIMEOUT_MS = 45_000
 
 export async function startDesktop(conn: EngineConnection, agentId: string, timeZone?: string): Promise<DesktopStatus> {
     return request(conn, `/agents/${encodeURIComponent(agentId)}/desktop/session`, { method: 'POST', body: JSON.stringify(timeZone ? { timeZone } : {}), signal: AbortSignal.timeout(DESKTOP_TIMEOUT_MS) }, d => desktopStatusSchema.parse(d))
-}
-
-export async function openDesktopApp(conn: EngineConnection, agentId: string, app: DesktopApp): Promise<void> {
-    await request(conn, `/agents/${encodeURIComponent(agentId)}/desktop/apps`, { method: 'POST', body: JSON.stringify({ app }), signal: AbortSignal.timeout(DESKTOP_TIMEOUT_MS) }, () => undefined)
 }
 
 export async function startTakeover(conn: EngineConnection, agentId: string, url?: string): Promise<void> {

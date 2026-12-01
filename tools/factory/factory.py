@@ -72,6 +72,9 @@ def die(msg, code=2):
     sys.exit(code)
 
 
+STOP_PATH = "the team lands it through the gate: LINUS + BRUCE (+ JEZ) ACCEPT on the head, green CI, GROVE go, JUNIO merges"
+
+
 def run(cmd, cwd="/tmp", check=True, timeout=300):
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
     if check and r.returncode:
@@ -924,7 +927,7 @@ def cmd_ci_wait(a):
 
 
 RULES = [
-    ("STOP", r"^\.github/(workflows|actions)/|^\.github/(CODEOWNERS|dependabot\.yml)$", "workflow or GitHub settings file: Rob only"),
+    ("STOP", r"^\.github/(workflows|actions)/|^\.github/(CODEOWNERS|dependabot\.yml)$", "workflow or GitHub settings file: the factory never lands it; the team lands it through the gate: LINUS + BRUCE (+ JEZ) ACCEPT on the head, green CI, GROVE go, JUNIO merges"),
     ("BRUCE", r"auth|oidc|keycloak|login|session|token|secret|password|crypto|permission|guard|role|cors|csrf|sanitize|upload", "auth, secrets or trust boundary"),
     ("BRUCE", r"(^|/)(package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.(toml|lock)|requirements[^/]*\.txt|pyproject\.toml|Dockerfile[^/]*|docker-compose[^/]*\.yml)$", "dependencies or image"),
     ("CODD", r"migration|schema|\.sql$|\.entity\.ts$|prisma|typeorm|seed", "schema, migration or data"),
@@ -1211,14 +1214,18 @@ def cmd_merge_dev(a):
         die("PR is %s%s" % (pr["state"], " (draft)" if pr["draft"] else ""))
     files = api("repos/%s/pulls/%s/files?per_page=100" % (full, n)) or []
     if any(re.match(WF, f["filename"]) for f in files):
-        die("PR changes workflow files. Rob only.")
+        die("PR changes workflow files: the factory never lands it; %s." % STOP_PATH)
+    tip = base_tip(full, base)
     cs = checks(full, pr["head"]["sha"])
     s = ci_state(cs)
     if s != "GREEN":
         die("CI is %s on %s, not GREEN. Reviewers never wait on CI: return BLOCKED to @boss.\n%s" % (s, pr["head"]["sha"][:8], ci_table(cs)))
-    g = run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.py"), full, n], check=False)
+    g = run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.py"), full, n, "--base-tip", tip], check=False)
     if g.returncode:
         die("gate did not pass at %s (exit %s), not merging.\n%s" % (pr["head"]["sha"][:8], g.returncode, (g.stdout or g.stderr).strip()[-600:]), 1)
+    now = api("repos/%s/pulls/%s" % (full, n)) or {}
+    if (now.get("head") or {}).get("sha") != pr["head"]["sha"] or (now.get("base") or {}).get("ref") != base or base_tip(full, base) != tip:
+        die("head or base moved since the gate (gated head %s, base %s @%s), not merging: run merge-dev again to re-gate" % (pr["head"]["sha"][:8], base, tip[:8]), 1)
     if "--note" in a:
         run([GH, "pr", "comment", n, "-R", full, "--body", "Review ACCEPT @%s: %s" % (pr["head"]["sha"][:8], a[a.index("--note") + 1][:60000])], check=False)
     r = run([GH, "pr", "merge", n, "-R", full, "--merge", "--match-head-commit", pr["head"]["sha"]], check=False)
@@ -1230,6 +1237,14 @@ def cmd_merge_dev(a):
     mm = re.fullmatch(r"chunk/(\d+)-([a-z0-9]+)", head)
     if mm and os.path.isdir(os.path.join(WT, folder(full), "%s-%s" % mm.groups())):
         print("folder %s/%s-%s stays; the janitor removes it" % (folder(full), mm.group(1), mm.group(2)))
+
+
+def base_tip(full, ref):
+    r = api("repos/%s/git/ref/heads/%s" % (full, urllib.parse.quote(ref)))
+    o = r.get("object") if isinstance(r, dict) else None
+    if not isinstance(o, dict) or o.get("type") != "commit" or not re.fullmatch(r"[0-9a-f]{40}", str(o.get("sha"))):
+        die("cannot read the tip of %s on %s, not merging" % (ref, full), 1)
+    return o["sha"]
 
 
 def cmd_job_open(a):

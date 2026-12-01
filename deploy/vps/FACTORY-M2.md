@@ -63,8 +63,19 @@ sudo docker compose -f deploy/vps/factory-runner.yml up -d
 For a Factory job PR, `gate <repo> <PR>` (also called by `merge-dev`) needs the **live Runner receipt database**, not the dispatcher ledger. The stock `factory-gate` one-shot service mounts `factory-runner-ledger` **read-only** at `/state/ledger`, including the active WAL and SHM. It never mounts `factory-runner-data`, receives no Runner secret or engine key, and writes its own temporary report under `/tmp`. Set `FACTORY_GATE_READ_TOKEN` to a **separate read-only forge credential** with access to the repository, PRs, issues, checks and Actions logs. Do not reuse the publisher or trigger token. Pass the reviewer map as above. From the same Compose project, replace `OWNER/REPO` and `NUMBER`:
 
 ```sh
-sudo docker compose -f deploy/vps/factory-runner.yml run --rm --no-deps --build factory-gate OWNER/REPO NUMBER
+sudo deploy/vps/factory-gate.sh OWNER/REPO NUMBER
 ```
+
+`factory-gate.sh` refuses to run if `tools/factory` has local changes. It passes the checkout's commit as `GATE_SHA`, so the gate's first line names the code that judged the PR (`| gate <sha>`). A run without it prints `UNVERIFIED`.
+
+### Manual merge (JUNIO, H-4)
+
+A gate PASS is bound to the head H and the base tip T it was computed on. `factory.py merge-dev` enforces this itself. When JUNIO merges by hand (for example a workflow-file PR, which the factory never lands itself), follow these steps. Merges follow the gate: LINUS + BRUCE (+ JEZ) ACCEPT on the exact head, green CI, then GROVE gives the go and JUNIO merges.
+
+1. Read T: `gh api repos/OWNER/REPO/git/ref/heads/dev --jq .object.sha`.
+2. Gate on it: `sudo deploy/vps/factory-gate.sh OWNER/REPO NUMBER --base-tip T`. Only a `GATE PASS ... @H` line counts. For a STOP PR, the line names the reviews still needed.
+3. Just before merging, read T again and the PR head again. If either moved, go back to step 1.
+4. Merge pinned to the head: `gh pr merge NUMBER -R OWNER/REPO --merge --match-head-commit H`.
 
 Other trusted installations use `store_file` in `runner.json` (stock: `/state/ledger/ledger.db`); if mounted elsewhere set `FACTORY_PUBLICATION_DB` to the absolute DB path. Mount **only the dedicated ledger volume** read-only. Never mount the Runner state volume, even read-only, or use a PR checkout, exported receipt, stale database copy or dispatcher state.
 

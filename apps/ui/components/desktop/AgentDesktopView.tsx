@@ -1,12 +1,12 @@
 'use client'
 
 import { useErrorText, type Refusal } from '@/hooks/useErrorText'
-import type { DesktopApp, DesktopViewMode } from '@moldwright/contracts'
+import type { DesktopViewMode } from '@moldwright/contracts'
 import { useTranslations } from 'next-intl'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
-import { finishTakeoverAction, launchDesktopAppAction, openDesktopAction, startTakeoverAction } from '@/app/api/_actions/desktop.actions'
+import { finishTakeoverAction, openDesktopAction, startTakeoverAction } from '@/app/api/_actions/desktop.actions'
 import { DesktopNotch } from '@/components/desktop/DesktopNotch'
 import { DesktopScreenLoader } from '@/components/desktop/DesktopScreenLoader'
 import { DesktopViewer, type DesktopViewerHandle } from '@/components/desktop/DesktopViewer'
@@ -92,8 +92,6 @@ function DesktopSession({ agentId, takeover }: { agentId: string; takeover: Take
         return result.ok
     }
 
-    const openApp = (app: DesktopApp) => void run(() => launchDesktopAppAction(agentId, app))
-
     const toggleBrowser = async () => {
         const next = !browsing
         if (!(await run(() => (next ? startTakeoverAction(agentId) : finishTakeoverAction(agentId)))) && next) return
@@ -138,7 +136,6 @@ function DesktopSession({ agentId, takeover }: { agentId: string; takeover: Take
                 browserLockedReason={takeover ? t('session.takeoverHoldsBrowser') : undefined}
                 disabled={!live || busy}
                 takeoverReason={takeover?.reason}
-                onOpenApp={openApp}
                 onToggleBrowser={() => void toggleBrowser()}
                 onPaste={() => void paste()}
                 onDone={takeover ? () => void done() : undefined}

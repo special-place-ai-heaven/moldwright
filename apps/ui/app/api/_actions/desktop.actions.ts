@@ -1,12 +1,12 @@
 'use server'
 
-import { desktopAppSchema, desktopViewModeSchema, takeoverUrlSchema, type DesktopApp, type DesktopViewMode, type TakeoverResult } from '@moldwright/contracts'
+import { desktopViewModeSchema, takeoverUrlSchema, type DesktopViewMode, type TakeoverResult } from '@moldwright/contracts'
 
 import { assertAgentInWorkspace, deniedCode, type DeniedCode } from '@/app/api/_auth/access'
 import { requireWorkspaceContext } from '@/app/api/_auth/ownership'
 import { DesktopUnavailableError, desktopSocketUrl, resolveWorkspaceDesktop, type WorkspaceDesktop } from '@/app/api/_services/desktop.service'
 import { NoEngineError } from '@/app/api/_services/workspace-engine.service'
-import { finishTakeover, openDesktopApp, startDesktop, startTakeover } from '@/lib/engine/client'
+import { finishTakeover, startDesktop, startTakeover } from '@/lib/engine/client'
 import { failure, failureOf, type ActionFailure } from '@/lib/i18n/action-error'
 
 type Failure = ActionFailure & { denied?: DeniedCode }
@@ -39,16 +39,6 @@ export async function openDesktopAction(agentId: string, mode: DesktopViewMode, 
         const { screens } = await startDesktop(desktop.conn, engineId, timeZone)
         const dock = screens.find(screen => screen.agentId === engineId)?.dock ?? false
         return { ok: true, socketUrl: desktopSocketUrl(desktop, engineId, desktopViewModeSchema.parse(mode)), dock }
-    } catch (err) {
-        return failed(err)
-    }
-}
-
-export async function launchDesktopAppAction(agentId: string, app: DesktopApp): Promise<{ ok: true } | Failure> {
-    try {
-        const [desktop, engineId] = await Promise.all([memberDesktop(), engineAgentId(agentId)])
-        await openDesktopApp(desktop.conn, engineId, desktopAppSchema.parse(app))
-        return { ok: true }
     } catch (err) {
         return failed(err)
     }

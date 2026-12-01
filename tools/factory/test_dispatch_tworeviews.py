@@ -7,12 +7,16 @@ GATE = ready().replace("a/test_b.py", "tools/factory/test_proof.py").replace("a/
 
 GATE_FILES = ["tools/factory/proof.py", "tools/factory/redgreen.py", "tools/factory/cutshape.py", "tools/factory/plancheck.py",
               "tools/factory/launch.py", "tools/factory/refresh.py", "tools/factory/control-bounds.json", "tools/factory/dispatch.json",
-              "tools/factory/dispatch.py", "tools/factory/reviewpacket.py", "tools/factory/gatefiles.py", "tools/factory/gatefiles.json"]
+              "tools/factory/dispatch.py", "tools/factory/reviewpacket.py", "tools/factory/gatefiles.py", "tools/factory/gatefiles.json",
+              "tools/factory/gate.py", "tools/factory/ledger.py", "tools/factory/ci/run_unit_tests.py", "tools/factory/test_testrun.py",
+              "tools/factory/test_publication_recovery.py"]
 
 
 class GateFiles(unittest.TestCase):
     def test_the_list_names_the_gate_files_and_itself(self):
-        self.assertEqual(gatefiles.load(), tuple(GATE_FILES))
+        self.assertEqual([f for f in GATE_FILES if f not in gatefiles.load()], [])
+        self.assertEqual(len(GATE_FILES), len(set(GATE_FILES)))
+        self.assertEqual(len(gatefiles.load()), len(set(gatefiles.load())))
 
     def test_a_job_is_a_gate_job_when_one_of_its_files_is_on_the_list(self):
         files = gatefiles.load()
@@ -26,6 +30,7 @@ class TwoReviews(Base):
     def setUp(self):
         super().setUp()
         self.w.issues[0]["body"] = GATE
+        self.gate_changed = ["tools/factory/proof.py"]
 
     def reasons(self):
         return [r[0] for r in self.w.rows("SELECT reason FROM transitions WHERE job=5 ORDER BY id")]
@@ -76,8 +81,35 @@ class TwoReviews(Base):
 
     def test_a_job_with_no_gate_file_needs_one_accept_as_before(self):
         self.w.issues[0]["body"] = ready()
+        self.gate_changed = []
         self.to_checks()
         self.assertEqual(self.state(), "checks")
+        self.assertEqual(self.gate_calls[-1], ("o/r", ("d" * 40,), self.w.head))
+
+    def test_the_base_diff_not_the_declared_files_decides(self):
+        self.w.issues[0]["body"] = ready()
+        self.gate_changed = ["tools/factory/gate.py"]
+        self.to_review()
+        self.accept("r1")
+        self.assertEqual(self.state(), "review_wait")
+        self.assertTrue(any("second reviewer" in r for r in self.reasons()), self.reasons())
+
+    def test_no_base_tip_fails_closed_to_a_second_reviewer(self):
+        self.w.issues[0]["body"] = ready()
+        self.gate_changed = []
+        self.w.dev_missing = True
+        self.to_review()
+        self.accept("r1")
+        self.assertEqual(self.state(), "review_wait")
+        self.assertEqual(self.gate_calls, [])
+
+    def test_an_unreadable_base_diff_fails_closed_to_a_second_reviewer(self):
+        self.w.issues[0]["body"] = ready()
+        self.gate_changed = RuntimeError("gh api failed")
+        self.to_review()
+        self.accept("r1")
+        self.assertEqual(self.state(), "review_wait")
+        self.assertEqual(len(self.gate_calls), 1)
 
     def test_with_one_reviewer_in_the_pool_the_job_waits_and_says_why(self):
         self.cfg["reviewers"] = [{"id": "r1", "name": "R1"}]

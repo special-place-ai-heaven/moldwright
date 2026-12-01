@@ -100,7 +100,46 @@ class StatusScript(unittest.TestCase):
                 self.assertNotIn("docker exec -e", line)
 
 
+class GateSha(unittest.TestCase):
+    def test_the_gate_service_gets_the_checkout_sha_and_refuses_a_dirty_tree(self):
+        import shutil, subprocess, tempfile
+        self.assertRegex(code(read("factory-runner.yml")).split("\n  factory-gate:")[1], r"(?m)^      GATE_SHA: \$\{GATE_SHA:-\}$")
+        with tempfile.TemporaryDirectory() as td:
+            repo, fake = os.path.join(td, "repo"), os.path.join(td, "bin")
+            os.makedirs(os.path.join(repo, "deploy", "vps"))
+            os.makedirs(os.path.join(repo, "tools", "factory"))
+            os.makedirs(fake)
+            shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "deploy", "vps", "factory-gate.sh"), os.path.join(repo, "deploy", "vps"))
+            with open(os.path.join(repo, "tools", "factory", "gate.py"), "w") as f:
+                f.write("x = 1\n")
+            with open(os.path.join(fake, "docker"), "w") as f:
+                f.write('#!/bin/sh\necho "$GATE_SHA $*"\n')
+            os.chmod(os.path.join(fake, "docker"), 0o755)
+            g = lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.email=t@t", "-c", "user.name=t"] + list(a), check=True, capture_output=True, text=True).stdout.strip()
+            g("init", "-q")
+            g("add", "-A")
+            g("commit", "-qm", "x")
+            env = {k: v for k, v in os.environ.items() if k != "GATE_SHA"}
+            env["PATH"] = fake + os.pathsep + os.environ["PATH"]
+            run = lambda: subprocess.run(["bash", os.path.join(repo, "deploy", "vps", "factory-gate.sh"), "o/r", "5"], env=env, capture_output=True, text=True)
+            r = run()
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, g("rev-parse", "HEAD") + " compose -f deploy/vps/factory-runner.yml run --rm --no-deps --build factory-gate o/r 5"))
+            with open(os.path.join(repo, "tools", "factory", "gate.py"), "a") as f:
+                f.write("y = 2\n")
+            r = run()
+            self.assertEqual((r.returncode, r.stdout), (1, ""))
+
+
 class FactoryM2Doc(unittest.TestCase):
+    def test_manual_merge_rebinds_head_and_base_tip(self):
+        t = read("FACTORY-M2.md")
+        note = t[t.index("### Manual merge (JUNIO, H-4)"):]
+        for step in ("git/ref/heads/dev --jq .object.sha", "factory-gate.sh OWNER/REPO NUMBER --base-tip T",
+                     "read T again and the PR head again", "--match-head-commit H"):
+            self.assertIn(step, note)
+        self.assertLess(note.index("--base-tip T"), note.index("read T again"))
+        self.assertLess(note.index("read T again"), note.index("--match-head-commit H"))
+
     def setUp(self):
         self.t = read("FACTORY-M2.md")
     def test_setup_is_one_sudo_line_in_its_own_block_and_no_heredoc(self):

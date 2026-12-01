@@ -145,6 +145,9 @@ H = "abcdef0123456789abcdef0123456789abcdef01"
 S8 = H[:8]
 
 
+UNCHANGED = lambda *a: (False, ".github unchanged")
+
+
 def _run_gate(files, comments, roster, builder="code"):
     import tempfile
     calls = []
@@ -165,7 +168,7 @@ def _run_gate(files, comments, roster, builder="code"):
         return {"sha": H}
 
     out = io.StringIO()
-    with RF.assignments(), tempfile.TemporaryDirectory() as td, mock.patch.object(G, "gh_json", fake), mock.patch.object(G, "head_checks", lambda *a: []), \
+    with RF.assignments(), tempfile.TemporaryDirectory() as td, mock.patch.object(G, "gh_json", fake), mock.patch.object(G, "roots_changed", UNCHANGED), mock.patch.object(G, "changed_gatefiles", lambda *a, **k: []), mock.patch.object(G, "head_checks", lambda *a: []), \
             mock.patch.object(G.F, "STATE", td), mock.patch.object(G.F, "base_roster", roster), contextlib.redirect_stdout(out):
         G.gate("special-place-ai-heaven/rerun", "5")
     return next(l for l in out.getvalue().splitlines() if l.startswith("REVIEWS ")), calls

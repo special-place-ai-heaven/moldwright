@@ -4,10 +4,12 @@ from urllib.parse import urlparse, parse_qs
 
 
 class Fake:
-    def __init__(self, issues=None, comments=None, commits=None, statuses=None, checks=None, diffs=None, pulls=None, files=None):
+    def __init__(self, issues=None, comments=None, commits=None, statuses=None, checks=None, diffs=None, pulls=None, files=None,
+                 runs=None, contents=None, errors=None, paths=None):
         self.issues, self.comments, self.commits = dict(issues or {}), comments or {}, commits or {}
         self.diffs, self.statuses, self.checks, self.calls, self.next = dict(diffs or {}), statuses or {}, checks or {}, [], 72
         self.pulls, self.files, self.queries = list(pulls or []), dict(files or {}), []
+        self.runs, self.contents, self.errors, self.paths = dict(runs or {}), dict(contents or {}), dict(errors or {}), dict(paths or {})
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -21,7 +23,7 @@ class Fake:
                 fake.calls.append((self.command, u.path, body, self.headers.get("Authorization")))
                 fake.queries.append(parse_qs(u.query))
                 code, out, link = fake.route(self.command, u.path.split("/")[4:], parse_qs(u.query))
-                data = out.encode() if isinstance(out, str) else json.dumps(out).encode()
+                data = out if isinstance(out, bytes) else out.encode() if isinstance(out, str) else json.dumps(out).encode()
                 self.send_response(code)
                 self.send_header("Content-Length", str(len(data)))
                 if link:
@@ -35,6 +37,17 @@ class Fake:
         self.url = "http://127.0.0.1:%d" % self.srv.server_address[1]
 
     def route(self, m, p, q):
+        for prefix, code in self.errors.items():
+            if "/".join(p).startswith(prefix):
+                return code, {"message": "injected error"}, None
+        if m == "GET" and "/".join(p) in self.paths:
+            return 200, self.paths["/".join(p)], None
+        if m == "GET" and p == ["actions", "runs"] and "check_suite_id" in q:
+            got = self.runs.get(int(q["check_suite_id"][0]))
+            return (200, got, None) if got is not None else (404, {"message": "Not Found"}, None)
+        if m == "GET" and len(p) > 1 and p[0] == "contents":
+            got = self.contents.get(("/".join(p[1:]), q.get("ref", [None])[0]))
+            return (200, got, None) if got is not None else (404, {"message": "Not Found"}, None)
         if m == "POST" and p in (["issues"], ["pulls"]):
             self.next += 1
             return 201, {"number": self.next - 1}, None

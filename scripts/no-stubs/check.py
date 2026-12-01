@@ -36,7 +36,7 @@ def find(diff):
 
 
 def main(base):
-    diff = subprocess.run(["git", "diff", "--unified=0", base, "HEAD", "--", ".", ":!*.md"], capture_output=True, check=True).stdout.decode("utf-8", "replace")
+    diff = subprocess.run(["git", "diff", "--text", "--no-ext-diff", "--no-textconv", "--unified=0", base, "HEAD", "--", ".", ":!*.md"], capture_output=True, check=True).stdout.decode("utf-8", "replace")
     hits = find(diff)
     for h in hits:
         print("%s:%s: %s left in: %s" % (h["path"], h["line"] or "?", h["kind"], h["text"]))
