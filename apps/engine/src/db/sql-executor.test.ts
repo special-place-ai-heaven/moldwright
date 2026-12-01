@@ -16,7 +16,9 @@ const { createServer } = await import('../http/server.js')
 const { closeAgentDb, getAgentDb, readAgentDbSchema } = await import('./agentDb.js')
 const { getSharedDb, tablePolicies } = await import('./sharedDb.js')
 const { purgeTable } = await import('./sqlStore.js')
-const { agentDataDbPath, agentDataDir, sharedDbPath } = await import('../config/paths.js')
+const { agentDataDbPath, agentDataDir, agentDir, sharedDbPath } = await import('../config/paths.js')
+const { agentConfigSchema } = await import('../agents/types.js')
+const { writeAgentConfig } = await import('../agents/config-write.js')
 
 const scratch = mkdtempSync(resolve(tmpdir(), 'rerun-sql-executor-files-'))
 const app = createServer()
@@ -91,8 +93,6 @@ setInterval(() => {}, 1000)
 `
 
 const NODE_AND_SHELL_KEYS = new Set(['PWD', 'NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE'])
-
-const COUNT_TO_THIRTY_MILLION = 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 30000000) SELECT count(*) AS n FROM c'
 
 describe('tool SQL on a restricted connection', () => {
     const agent = agentTools('hardened')
@@ -242,13 +242,19 @@ describe('tool SQL on a restricted connection', () => {
     })
 
     it('query paths cannot write', async () => {
+        const toolWrite = (table: string) => `WITH c AS (SELECT 1 AS [a'b]) INSERT INTO ${table} VALUES ('tool-write')`
+        mkdirSync(agentDir('hardened'), { recursive: true })
+        await writeAgentConfig('hardened', agentConfigSchema.parse({ name: 'hardened' }))
         await run(agent, 'db_execute', { sql: 'CREATE TABLE guarded (v TEXT)' })
         expect(await run(agent, 'db_query', { sql: "WITH x AS (SELECT 'q') INSERT INTO guarded SELECT * FROM x" })).toMatch(/^Query failed: /)
+        expect(await run(agent, 'db_query', { sql: toolWrite('guarded') })).toMatch(/^Query failed: /)
+        expect((await post('/agents/hardened/data/query', { sql: toolWrite('guarded') })).status).toBe(400)
         expect(await engineRows('hardened', 'SELECT count(*) AS n FROM guarded')).toEqual([{ n: 0 }])
 
         const alice = coworkerTools('alice')
         await run(alice, 'shared_db_execute', { sql: 'CREATE TABLE IF NOT EXISTS shared_guarded (v TEXT)' })
         expect(await run(alice, 'shared_db_query', { sql: "WITH x AS (SELECT 'q') INSERT INTO shared_guarded SELECT * FROM x" })).toMatch(/^Query failed: /)
+        expect(await run(alice, 'shared_db_query', { sql: toolWrite('shared_guarded') })).toMatch(/^Query failed: /)
         expect((await post('/shared/data/query', { sql: "WITH x AS (SELECT 'q') INSERT INTO shared_guarded SELECT * FROM x" })).status).toBe(400)
         expect((await post('/shared/data/execute', { sql: 'BEGIN' })).status).toBe(400)
         expect((await (await getSharedDb()).execute('SELECT count(*) AS n FROM shared_guarded')).rows[0]!.n).toBe(0)
@@ -262,7 +268,7 @@ describe('tool SQL on a restricted connection', () => {
             let ticks = 0
             const interval = setInterval(() => ticks++, 10)
             const started = Date.now()
-            const out = await run(agent, 'db_query', { sql: COUNT_TO_THIRTY_MILLION })
+            const out = await run(agent, 'db_query', { sql: ENDLESS_QUERY })
             const elapsed = Date.now() - started
             clearInterval(interval)
             expect(out).toMatch(/^Query failed: /)
@@ -272,7 +278,7 @@ describe('tool SQL on a restricted connection', () => {
             expect(await run(agent, 'db_query', { sql: 'SELECT 1 AS one' })).toBe('1 row(s)\n[{"one":1}]')
 
             process.env.RERUN_SQL_TIME_LIMIT_MS = SHORT_LIMIT_MS
-            const res = await post('/shared/data/query', { sql: COUNT_TO_THIRTY_MILLION })
+            const res = await post('/shared/data/query', { sql: ENDLESS_QUERY })
             expect(res.status).toBe(504)
             process.env.RERUN_SQL_TIME_LIMIT_MS = FOLLOW_UP_LIMIT_MS
             expect((await post('/shared/data/query', { sql: 'SELECT 2 AS two' })).status).toBe(200)
