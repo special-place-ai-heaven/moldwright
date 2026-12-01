@@ -19,6 +19,8 @@ const { beforeEach, describe, expect, it, vi } = await import('vitest')
 const { chmod, mkdir, rm, symlink, writeFile } = await import('node:fs/promises')
 const { execFileSync, spawnSync } = await import('node:child_process')
 const { sandboxRefusalSchema, sandboxReasonSchema, sandboxStatusSchema } = await import('@moldwright/contracts')
+const { runSecretProbe } = await import('./selftest.js')
+const { secretProbeTargets } = await import('./probe.js')
 
 type StatusModule = typeof import('./status.js')
 type Selftest = NonNullable<NonNullable<Parameters<StatusModule['computeSandboxStatus']>[0]>['selftest']>
@@ -51,6 +53,16 @@ async function writeRecord(body: unknown, mode = SECRET_MODE) {
     await writeFile(recordPath, typeof body === 'string' ? body : JSON.stringify(body), { mode })
     await chmod(recordPath, mode)
 }
+
+const probeLauncher = (name: string, body: string): string => {
+    const path = resolve(fakeBin, name)
+    writeFileSync(path, `#!/bin/sh\nshift\n${body}\n`, { mode: EXECUTABLE })
+    return path
+}
+const passthroughLauncher = probeLauncher('launcher-passthrough', 'exec "$@"')
+const leakingLauncher = probeLauncher('launcher-leaking', 'RERUN_PROBE_LEAK=1 exec "$@"')
+const refusingLauncher = probeLauncher('launcher-refusing', `echo 'mw-sbx: refused: spec: bind is shadowed by a later bind: /x' >&2\nexit 125`)
+const SECRETS_REASON = 'a data-dir secret is visible in the sandbox'
 
 const passing: Selftest = async () => ({ passed: true, output: [] })
 const failing = (code: FailureCode): Selftest => async () => ({ passed: false, code, reason: `fake ${code}`, output: [] })
@@ -111,7 +123,7 @@ describe('computeSandboxStatus', () => {
     it('accepts an extra root beside the data dir', async () => {
         await writeRecord(validRecord())
         status = await freshStatus(mkdtempSync(resolve(tmpdir(), 'rerun-sandbox-status-extra-')))
-        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing }))).toEqual({ available: true, checkedAt: expect.any(String) })
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: passing }))).toEqual({ available: true, checkedAt: expect.any(String) })
     })
 
     it('needs the image coworker', async () => {
@@ -237,11 +249,77 @@ describe('computeSandboxStatus', () => {
         expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: throwing }))).toEqual({ available: false, code: 'selftest_failed', reason: 'probe vanished', checkedAt: expect.any(String) })
     })
 
-    it('is available when every check and the selftest pass', async () => {
+    it('is available when every check, the selftest and the secret probe pass', async () => {
         await writeRecord(validRecord())
-        const result = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing }))
+        const result = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: passing }))
         expect(result).toEqual({ available: true, checkedAt: expect.any(String) })
         expect(status.sandboxStatus()).toEqual(result)
+    })
+
+    it('runs the secret probe only after the selftest passes', async () => {
+        await writeRecord(validRecord())
+        const probe = vi.fn(passing)
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: failing('selftest_failed'), probe }))).toMatchObject({ code: 'selftest_failed' })
+        expect(probe).not.toHaveBeenCalled()
+    })
+
+    describe('secret probe', () => {
+        const probeWith = (targets: string[], launcher = passthroughLauncher): Selftest => () => runSecretProbe({ targets, launcher, node: process.execPath })
+        const missing = resolve(dataRoot, 'never-there')
+
+        it('reports secrets_visible with a fixed reason when the probe can read a planted file', async () => {
+            await writeRecord(validRecord())
+            const planted = resolve(dataRoot, 'planted.key')
+            await writeFile(planted, 'do-not-print-me', { mode: SECRET_MODE })
+            const result = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith([`read:${missing}`, `read:${planted}`]) }))
+            expect(result).toEqual({ available: false, code: 'secrets_visible', reason: SECRETS_REASON, checkedAt: expect.any(String) })
+            expect(JSON.stringify(result)).not.toContain('do-not-print-me')
+        })
+
+        it('reports secrets_visible when a directory can be listed or a local port connected', async () => {
+            await writeRecord(validRecord())
+            const listed = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith([`list:${dataRoot}`]) }))
+            const opened = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith([`read:${dataRoot}`]) }))
+            expect([listed, opened]).toEqual([expect.objectContaining({ code: 'secrets_visible' }), expect.objectContaining({ code: 'secrets_visible' })])
+        })
+
+        it('reports secrets_visible when an engine secret name reaches the probe environment', async () => {
+            await writeRecord(validRecord())
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(['env'], leakingLauncher) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('is available when every probe case fails as it should', async () => {
+            await writeRecord(validRecord())
+            const targets = [`read:${missing}`, `list:${resolve(missing, 'dir')}`, 'connect:127.0.0.1:1', 'env']
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(targets) }))).toEqual({ available: true, checkedAt: expect.any(String) })
+        })
+
+        it.each<[FailureCode, string]>([
+            ['launcher_refused', refusingLauncher],
+            ['launcher_missing', resolve(fakeBin, 'no-launcher')],
+        ])('maps a probe launcher failure to %s like the selftest', async (code, launcher) => {
+            await writeRecord(validRecord())
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith([`read:${missing}`], launcher) }))).toMatchObject({ available: false, code })
+        })
+
+        it('targets the data-dir secrets, every tool token, the connections, pid 1 and the engine port', async () => {
+            const token = resolve(dataRoot, 'tools', 'probe-tool', 'token')
+            await mkdir(resolve(token, '..'), { recursive: true })
+            await writeFile(token, 't', { mode: SECRET_MODE })
+            const targets = await secretProbeTargets()
+            expect(targets).toEqual(expect.arrayContaining([
+                `read:${resolve(dataRoot, 'shared.env')}`,
+                `read:${resolve(dataRoot, 'engine.key')}`,
+                `read:${resolve(dataRoot, 'rerun.db')}`,
+                `read:${recordPath}`,
+                `read:${token}`,
+                `list:${resolve(dataRoot, 'connections')}`,
+                'read:/proc/1/environ',
+                'connect:127.0.0.1:3000',
+                'env',
+            ]))
+            await rm(resolve(dataRoot, 'tools'), { recursive: true, force: true })
+        })
     })
 
     it('reports a running selftest while it runs', async () => {
@@ -254,7 +332,7 @@ describe('computeSandboxStatus', () => {
                 }),
         )
         const running = { available: false, code: 'selftest_running', reason: 'the sandbox selftest is running', checkedAt: null }
-        const pending = status.computeSandboxStatus({ dataRoot, egressDir, selftest })
+        const pending = status.computeSandboxStatus({ dataRoot, egressDir, selftest, probe: passing })
         expect(checked(status.sandboxStatus())).toEqual(running)
         await vi.waitFor(() => expect(selftest).toHaveBeenCalled())
         expect(checked(status.sandboxStatus())).toEqual(running)
