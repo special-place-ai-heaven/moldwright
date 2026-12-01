@@ -7,9 +7,11 @@ export const NODE_BIN = '/usr/local/bin/node'
 export const ENGINE_PORT_TARGET = 'connect:127.0.0.1:3000'
 export const PID1_ENVIRON_TARGET = 'environ:/proc/1/environ'
 export const ENV_TARGET = 'env'
+const PID1_COMM_TARGET = 'comm:/proc/1/comm'
 
 const APP_DIR = '/app'
 const ENV_PREFIX = 'names='
+const COMM_PREFIX = 'comm='
 const DIGEST_SEPARATOR = ' sha256='
 const DENIED = new Set(['ENOENT', 'EACCES', 'EPERM', 'EROFS', 'ECONNREFUSED'])
 
@@ -30,6 +32,7 @@ const ops = {
     create: path => { fs.closeSync(fs.openSync(path, 'wx')); fs.unlinkSync(path); return 'ok' },
     connect,
     env: () => report(Object.entries(process.env)),
+    comm: path => '${COMM_PREFIX}' + fs.readFileSync(path, 'utf8').replace(/\\n$/, ''),
     environ: path => report(fs.readFileSync(path, 'utf8').split('\\0').filter(entry => entry.length > 0).map(environEntry)),
 }
 const run = async target => {
@@ -54,7 +57,7 @@ export async function toolTokenPaths(): Promise<string[]> {
 
 export async function secretProbeTargets(): Promise<string[]> {
     const tokens = await toolTokenPaths()
-    return [...[sharedEnvPath(), engineKeyPath(), dbPath(), sandboxPreparedPath(), ...tokens].map(path => `read:${path}`), `list:${connectionsDir()}`, PID1_ENVIRON_TARGET, ENGINE_PORT_TARGET, ENV_TARGET]
+    return [...[sharedEnvPath(), engineKeyPath(), dbPath(), sandboxPreparedPath(), ...tokens].map(path => `read:${path}`), `list:${connectionsDir()}`, PID1_ENVIRON_TARGET, PID1_COMM_TARGET, ENGINE_PORT_TARGET, ENV_TARGET]
 }
 
 export function probeResults(lines: string[], count: number): string[] {
@@ -63,6 +66,8 @@ export function probeResults(lines: string[], count: number): string[] {
 }
 
 export const isDenied = (result: string): boolean => DENIED.has(result)
+
+export const commName = (result: string): string | null => (result.startsWith(COMM_PREFIX) ? result.slice(COMM_PREFIX.length) : null)
 
 const envFields = (result: string): { names: string; digests: string | null } | null => {
     if (!result.startsWith(ENV_PREFIX)) return null

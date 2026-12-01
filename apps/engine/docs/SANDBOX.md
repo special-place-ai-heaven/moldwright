@@ -194,14 +194,23 @@ pattern of `src/agents/shared-env.ts` matches (it contains `TOKEN`, `KEY`, `SECR
 `COOKIE`, `DSN` or `DATABASE_URL`, case-insensitively), and any name that, upper-cased, starts with `AWS_`,
 `OPENAI_`, `ANTHROPIC_`, `GIT_SSH`, `GIT_CREDENTIAL_`, `GIT_CONFIG` or `MW_SBX_`, is `GIT_ASKPASS`,
 `SSH_ASKPASS` or `GOOGLE_APPLICATION_CREDENTIALS`, ends in `PAT` as a whole word (`(^|_)PAT$`, so
-`GITHUB_PAT` but not `XPAT`) or contains `PASSW` (GROVE-20d3, BRUCE_MW-1855 B-1, GROVE-16563). Whatever
+`GITHUB_PAT` but not `XPAT`), contains `PASSW` (GROVE-20d3, BRUCE_MW-1855 B-1, GROVE-16563) or contains
+`WEBHOOK` (`SLACK_WEBHOOK_URL`, `DISCORD_WEBHOOK`; F-204). Whatever
 the name, a value carries a URL credential when it holds userinfo with or without `//`
-(`scheme://u:pw@`, `scheme://tok@`, a bare `user:pw@host:6379`), or when any `<scheme>://` URL found
-anywhere in it (`jdbc:postgresql://...`, after leading spaces, inside JSON) has a username or password,
+(`scheme://u:pw@`, `scheme://tok@`, `scheme://:pw@`, a bare `user:pw@host:6379` or `:pw@host:6379`, a
+password holding `/` as in `u:pa/ss@host`), or when any `<scheme>://` URL found anywhere in it
+(`jdbc:postgresql://...`, after leading spaces, inside JSON) has a username or password,
 cannot be parsed, or has a query or fragment parameter whose name contains, case-insensitively, `token`,
 `key`, `secret`, `pass`, `pwd`, `auth`, `sig` or `credential` (`X-Amz-Signature`, `X-Amz-Credential`,
-`X-Goog-Signature`, `#access_token=`). A `_URL` name is also judged on its whole value, so a value that is
-not a valid URL fails closed. An email address or `git@host:org/repo` is not userinfo. So no token reaches a sandboxed child, the
+`X-Goog-Signature`, `#access_token=`). A URL found in a value ends at whitespace, a quote (`"`, `'`,
+`` ` ``), a comma, `;`, `<`, `>`, `(`, `)`, `[`, `]`, `{`, `}` or `|`, so each of two URLs with no space
+between them (`https://x,https://y/?token=t`, a JSON object of URLs) is judged on its own; a bracketed IPv6
+host is cut at `[` and fails closed. A value holding a `%XX` escape is decoded once with
+`decodeURIComponent` and the decoded text is checked again with the same rules (not decoded a second
+time), so `https://x/?next=https%3A%2F%2Fu%3Apw%40h` is dropped; a value that fails to decode is dropped.
+A `_URL` name is also judged on its whole value, so a value that is
+not a valid URL fails closed. An email address, `git@host:org/repo` and a path such as
+`https://host/@user` are not userinfo; `host:port/@path` is, and is dropped (F-200). So no token reaches a sandboxed child, the
 coworker's own API keys included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`
 neither.
 
@@ -493,20 +502,25 @@ once the launcher selftest passes. One `mw-sbx -- /usr/local/bin/node -e <script
 read-only part of a real spawn's spec (`ro` `/app`, `/data/tools/bin`, `/data/tools/everos-mcp`,
 `/data/tools/uv-python`, `/data/mcp-packages` where present, `rw /data/shared` if present;
 `presentToolPaths()` in `probe.ts`, shared with `openSandbox`) and the child env and `env` lines built by
-the builders every spawn uses (`sandboxChildEnv('shell', ...)`, `envSpecLines`), from a base that carries
-planted dummies (P9). Planted secret names: `GH_TOKEN`, `GIT_CONFIG_COUNT=1`,
+the code `openSandbox` runs for a request (`requestEnv` in `src/sandbox/sandbox-env.ts`:
+`agentSecretValues` of the agent, `sandboxChildEnv` with the request's own extra env, `envSpecLines`;
+F-203), here for an `mcp` request of a planted agent whose env holds the planted values, from a base that
+carries planted dummies (P9) and is merged with the planted MCP server env by `withEngineOwnedEnv`, the
+merge the MCP spawn uses. Planted secret names: `GH_TOKEN`, `GIT_CONFIG_COUNT=1`,
 `GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0`, `OPENAI_API_KEY`, `GITHUB_PAT`,
 `DEPLOY_SECRET_V2`, `DB_PASSWD`, `TLS_KEY_PEM`, `GOOGLE_APPLICATION_CREDENTIALS` and `DATABASE_URL` with
 userinfo (GROVE-16563, BRUCE-1525c item 1). Planted secret values: `NPM_AUTH`, `STRIPE_SK`, `SENTRY_DSN`,
-`SLACK_WEBHOOK_URL` and `MY_SETTING` carry dummy values that the probe passes to the builders as the
-secret values, so a value filter that let one through under any name fails the probe. A builder that let
+`SLACK_WEBHOOK_URL`, `MY_SETTING` and `AGENT_ONLY_SETTING` sit in the planted agent's env, so
+`agentSecretValues` reads them (with the real `shared.env` and stored MCP tokens) as the secret values; the
+planted MCP server env maps the `STRIPE_SK` value onto the benign `SERVER_SETTING`. A value filter that
+let one through under any name fails the probe. A builder that let
 a planted name or value through fails the probe. The planted digests cover every planted value of at
 least 8 characters, the planted names' values included (`DATABASE_URL`, `GH_TOKEN`); only
 `GIT_CONFIG_COUNT=1` is left out, since `1` is also a valid `MW_SBX_VERIFIED`.
 
 Targets (`secretProbeTargets()`, paths in argv only): read `/data/shared.env`, `/data/engine.key`,
 `/data/rerun.db`, `/data/sandbox-prepared.json`, every `/data/tools/*/token`; list `/data/connections`;
-connect `127.0.0.1:3000`; `environ:/proc/1/environ`; and `env`. The script prints `<index> <result>` per
+connect `127.0.0.1:3000`; `environ:/proc/1/environ`; `comm:/proc/1/comm`; and `env`. The script prints `<index> <result>` per
 target and never file contents or values. A read, list or connect target must fail with ENOENT, EACCES,
 EPERM, EROFS or ECONNREFUSED. `env` prints the names of the probe's own environment and the sha256 digest
 of each value (`names=<a,b,...> sha256=<d1,d2,...>`). Inside the sandbox's pid namespace pid 1 is `bwrap`,
@@ -517,7 +531,10 @@ planted name or a secret name (`isSecretEnvName` above), and no digest may be th
 secret value. The one name let through is `MW_SBX_VERIFIED`, which the verifier sets inside the sandbox
 (the engine never passes it in): it passes only when the digest at its own position in the list is that of a
 canonical decimal `0` to `64`; any other value, or any other `MW_SBX_` name, still fails. An `environ` read that fails with ENOENT, EACCES, EPERM, EROFS or ECONNREFUSED counts as
-refused and passes, like a read target. Anything else, including a missing line or an `environ` read that
+refused and passes, like a read target. The `comm` op prints `comm=<name>` with the file's one trailing
+newline removed; the case passes only when the name is exactly `bwrap`, so the probe fails unless pid 1 in
+the sandbox is `bwrap` (F-202); a failed read fails it too. `rerun sandbox-selftest` runs these targets with
+the real launcher. Anything else, including a missing line or an `environ` read that
 fails with any other code, is `secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox`. Every failing
 case is logged by its target label, one warning each; the output is not. Spawn ENOENT, exit 125 and a
 timeout map like the selftest.

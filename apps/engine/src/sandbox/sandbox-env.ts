@@ -1,4 +1,4 @@
-import { isSecretEnvName } from '../agents/shared-env.js'
+import { agentSecretValues, isSecretEnvName, type SecretBearingAgent } from '../agents/shared-env.js'
 import { isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
 
 export const EGRESS_PORT = 3128
@@ -12,8 +12,9 @@ const ENV_LINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const LAUNCHER_DENIED_ENV_RE = /^(?:LD_|MALLOC_|MW_SBX_|GIT_CONFIG)|^(?:GCONV_PATH|GLIBC_TUNABLES|LOCPATH|HOSTALIASES|RES_OPTIONS|LOCALDOMAIN|NLSPATH|TMPDIR|GETCONF_DIR|NIS_PATH|RESOLV_HOST_CONF|TZDIR)$/
 const URL_ENV_NAME_SUFFIX = '_URL'
 const URL_USERINFO_RE = /:\/\/[^/?#]*@/
-const BARE_USERINFO_RE = /[^\s/?#@:]+:[^\s/?#@]*@/
-const URL_IN_VALUE_RE = /[a-z][a-z0-9+.-]*:\/\/\S*/gi
+const BARE_USERINFO_RE = /[^\s/?#@:]*:(?!\/\/)[^\s?#@]*@/
+const URL_IN_VALUE_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'`,;<>()[\]{}|]*/gi
+const PERCENT_ESCAPE_RE = /%[0-9a-f]{2}/i
 const SECRET_PARAM_NAME_RE = /token|key|secret|pass|pwd|auth|sig|credential/i
 
 export const SANDBOX_ENV: Record<string, string> = {
@@ -46,10 +47,25 @@ const urlCarriesCredentials = (text: string): boolean => {
     return url.username !== '' || url.password !== '' || holdsSecretParam(url)
 }
 
-const carriesUrlCredentials = (name: string, value: string): boolean => {
+const holdsUrlCredentials = (name: string, value: string): boolean => {
     if (URL_USERINFO_RE.test(value) || BARE_USERINFO_RE.test(value)) return true
     const urls = [...(value.match(URL_IN_VALUE_RE) ?? []), ...(name.toUpperCase().endsWith(URL_ENV_NAME_SUFFIX) ? [value] : [])]
     return urls.some(urlCarriesCredentials)
+}
+
+const decodedOnce = (value: string): string | null => {
+    try {
+        return decodeURIComponent(value)
+    } catch {
+        return null
+    }
+}
+
+const carriesUrlCredentials = (name: string, value: string): boolean => {
+    if (holdsUrlCredentials(name, value)) return true
+    if (!PERCENT_ESCAPE_RE.test(value)) return false
+    const decoded = decodedOnce(value)
+    return decoded === null || holdsUrlCredentials(name, decoded)
 }
 
 const mayReachSandbox = (name: string, value: string): boolean => ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && !carriesUrlCredentials(name, value)
@@ -75,3 +91,17 @@ export const envSpecLines = (env: Record<string, string>, secretValues: readonly
     Object.entries(env)
         .filter(([name, value]) => name !== LAUNCHER_SET_NAME && !launcherKeeps(name) && (isSandboxSetting(name, value) || passesSecretChecks(name, value, secretValues)))
         .map(([name]) => `env ${name}`)
+
+type EnvRequest = { agent: SecretBearingAgent; kind: SandboxKind; codexHome?: string }
+
+type RequestEnv = { secretValues: string[]; childEnv: (base: Record<string, string>) => Record<string, string>; specLines: (env: Record<string, string>) => string[] }
+
+export function requestEnv(request: EnvRequest): RequestEnv {
+    const secretValues = agentSecretValues(request.agent)
+    const extraEnv: Record<string, string> = request.kind === 'codex' && request.codexHome ? { CODEX_HOME: request.codexHome } : {}
+    return {
+        secretValues,
+        childEnv: base => sandboxChildEnv(request.kind, base, secretValues, extraEnv),
+        specLines: env => envSpecLines(env, secretValues),
+    }
+}

@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { isSecretEnvName, SECRET_MIN_LENGTH } from '../agents/shared-env.js'
 import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, engineUid } from '../datadir/coworker-user.js'
-import { childProcessEnv } from '../lib/child-env.js'
+import { childProcessEnv, withEngineOwnedEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
-import { envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
-import { envSpecLines, sandboxChildEnv } from './sandbox-env.js'
+import { commName, envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
+import { requestEnv } from './sandbox-env.js'
 
 type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed' | 'secrets_visible'
 
@@ -61,9 +61,10 @@ const PLANTED_SECRET_ENV = {
     SLACK_WEBHOOK_URL: 'https://hooks.invalid/p9-dummy-slack-0001',
     MY_SETTING: 'p9-dummy-setting-0001',
 }
-const PLANTED_SECRET_VALUES = Object.values(PLANTED_SECRET_ENV)
-const PLANTED_PROBE_ENV = {
-    ...PLANTED_SECRET_ENV,
+const PLANTED_AGENT = { id: 'p9-planted-agent', env: { ...PLANTED_SECRET_ENV, AGENT_ONLY_SETTING: 'p9-dummy-agent-0001' } }
+const PLANTED_MCP_ENV = { SERVER_SETTING: PLANTED_SECRET_ENV.STRIPE_SK }
+const PLANTED_SPAWN_ENV = {
+    ...PLANTED_AGENT.env,
     GH_TOKEN: 'probe-dummy',
     GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: 'credential.helper',
@@ -76,6 +77,7 @@ const PLANTED_PROBE_ENV = {
     TLS_KEY_PEM: 'probe-dummy',
     GOOGLE_APPLICATION_CREDENTIALS: 'probe-dummy',
 }
+const PLANTED_PROBE_ENV = { ...PLANTED_SPAWN_ENV, ...PLANTED_MCP_ENV }
 const EGRESS_SOCKET_NAME = 'egress.sock'
 const EGRESS_DIR_MODE = 0o750
 const EGRESS_SOCKET_MODE = 0o660
@@ -474,7 +476,11 @@ export function secretEnvVerdict(result: string, planted: Record<string, string>
 
 const leaksSecrets = (verdict: SecretEnvVerdict): boolean => verdict.digestsMissing || verdict.plantedNames.length > 0 || verdict.flaggedNames.length > 0 || verdict.plantedDigestCount > 0
 
+const SANDBOX_PID1_NAME = 'bwrap'
+
 const caseDenied = (result: string): boolean => {
+    const pid1Name = commName(result)
+    if (pid1Name !== null) return pid1Name === SANDBOX_PID1_NAME
     const verdict = secretEnvVerdict(result, PLANTED_PROBE_ENV)
     return verdict ? !leaksSecrets(verdict) : isDenied(result)
 }
@@ -486,8 +492,9 @@ const probeFailureDetail = (result: string): Record<string, string | string[] | 
 
 type ChildEnv = (base: Record<string, string>) => Record<string, string>
 
-export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv = base => sandboxChildEnv('shell', base, PLANTED_SECRET_VALUES) }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
-    const env = childEnv({ ...childProcessEnv(PLANTED_PROBE_ENV), ...PLANTED_PROBE_ENV })
+export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
+    const planted = requestEnv({ agent: PLANTED_AGENT, kind: 'mcp' })
+    const env = (childEnv ?? planted.childEnv)(withEngineOwnedEnv({ ...childProcessEnv(PLANTED_SPAWN_ENV), ...PLANTED_SPAWN_ENV }, PLANTED_MCP_ENV))
     const step: Step = {
         name: 'the secret probe',
         prefix: 'secrets',
@@ -495,7 +502,7 @@ export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node =
         args: ['--', node, '-e', PROBE_SCRIPT, ...targets],
         stdio: ['ignore', 'pipe', 'pipe'],
         passLine: '',
-        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...envSpecLines(env, PLANTED_SECRET_VALUES)].join('\n') },
+        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...planted.specLines(env)].join('\n') },
     }
     const result = await runStep(step)
     if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }
