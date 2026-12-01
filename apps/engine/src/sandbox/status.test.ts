@@ -306,6 +306,17 @@ describe('computeSandboxStatus', () => {
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
+        it('passes the pid-1 environ case when the read environ holds no planted secret name or value (P9)', async () => {
+            expect(await runSecretProbe({ targets: ['environ:/proc/self/environ'], launcher: passthroughLauncher, node: process.execPath })).toEqual({ passed: true, output: [] })
+        })
+
+        it('reports secrets_visible when the read environ carries the planted MY_SETTING value under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'p9-dummy-setting-0001' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['environ:/proc/self/environ'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
         it('is available when every probe case fails as it should', async () => {
             await writeRecord(validRecord())
             const targets = [`read:${missing}`, `list:${resolve(missing, 'dir')}`, 'connect:127.0.0.1:1', 'env']
@@ -332,7 +343,7 @@ describe('computeSandboxStatus', () => {
                 `read:${recordPath}`,
                 `read:${token}`,
                 `list:${resolve(dataRoot, 'connections')}`,
-                'read:/proc/1/environ',
+                'environ:/proc/1/environ',
                 'connect:127.0.0.1:3000',
                 'env',
             ]))
