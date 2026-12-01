@@ -471,6 +471,13 @@ const AGENT_TOOL_DEFS = [
                 thinkingLevel: { type: 'string', enum: ['low', 'medium', 'high'] },
                 copyIndex: { type: 'integer', minimum: 1, maximum: 64, description: 'Copy number of this run among parallel runs of the same coworker; the run sees it as RERUN_COPY.' },
                 contextSize: { type: 'string', enum: ['small', 'medium', 'large', 'off'], description: 'When this run compacts its context: small at 240k, medium at 480k, large at 940k tokens, off never. Default: the coworker\'s own setting, else small.' },
+                reviewNote: {
+                    type: 'object',
+                    description: 'Lets this run stage one review note for the commit `head` with its stage_review_note tool. get_run returns the note as `reviewNote` only once the run is done.',
+                    properties: { head: { type: 'string', pattern: '^[0-9a-f]{40}$', description: 'The full lowercase commit the run reviews.' } },
+                    required: ['head'],
+                    additionalProperties: false,
+                },
                 goal: {
                     type: 'object',
                     description: 'The final state the run must end in; checked by the engine after each answer.',

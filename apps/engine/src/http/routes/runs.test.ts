@@ -282,6 +282,34 @@ describe('GET /agents/:id/runs/:rid', () => {
         expect(await (await api(`/runs/${second.id}`)).json()).toMatchObject({ finalOutput: 'second' })
     })
 
+    it('returns the review note the run committed when it finished, and nothing else', async () => {
+        const head = 'a'.repeat(40)
+        const session = await createSession(id, 'review note')
+        const run = await startRun(id, session.id)
+        expect(await (await api(`/runs/${run.id}`)).json()).toMatchObject({ reviewNote: null })
+        await finishRun(id, run.id, null, 1, null, undefined, undefined, null, { head, body: 'EVIDENCE 1: kept' })
+        await finishRun(id, run.id, null, 1, null, undefined, undefined, null, { head, body: 'EVIDENCE 1: replaced' })
+        const detail = (await (await api(`/runs/${run.id}`)).json()) as Record<string, unknown>
+        expect(detail.reviewNote).toEqual({ head, body: 'EVIDENCE 1: kept' })
+        expect(detail).not.toHaveProperty('reviewNoteJson')
+        const listed = ((await (await api(`/runs?session=${session.id}`)).json()) as { runs: Record<string, unknown>[] }).runs
+        expect(listed).toHaveLength(1)
+        expect(listed[0]).not.toHaveProperty('reviewNote')
+        expect(listed[0]).not.toHaveProperty('reviewNoteJson')
+    })
+
+    it('withholds a review note from a run that did not finish or holds a note out of contract', async () => {
+        const session = await createSession(id, 'withheld note')
+        const { client } = await getSystemDb(id)
+        const stored = JSON.stringify({ head: 'b'.repeat(40), body: 'EVIDENCE 1: x' })
+        const rows: [string, string][] = [['cancelled', stored], ['error', stored], ['running', stored], ['done', JSON.stringify({ head: 'B'.repeat(40), body: 'x' })], ['done', JSON.stringify({ head: 'b'.repeat(40), body: 'x', runId: 'other' })], ['done', '{not json']]
+        for (const [status, json] of rows) {
+            const rid = await seedRun(id, session.id, { status })
+            await client.execute({ sql: 'UPDATE runs SET review_note_json = ? WHERE id = ?', args: [json, rid] })
+            expect(await (await api(`/runs/${rid}`)).json()).toMatchObject({ reviewNote: null })
+        }
+    })
+
     it('lists the steps and tool calls of a run', async () => {
         const rid = await seedRun(id, sessionId)
         const createdAt = new Date().toISOString()

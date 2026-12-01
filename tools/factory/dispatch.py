@@ -42,6 +42,7 @@ import refresh
 import registry
 import renewal
 import resolver
+import review_note
 import sifter
 import slots
 import stops
@@ -368,13 +369,15 @@ def first_brief(j):
     return build_brief(j)
 
 
-def evidence_brief(asks):
+def evidence_brief(asks, noted=False):
     if not asks:
         return []
     return [
         'The asks of the Change, in order:',
         *["ASK %d: %s" % (n, a) for n, a in enumerate(asks, 1)],
-        'Above your verdict line write one line per ask: `EVIDENCE <n>: <what you ran or read and what it showed>` (a test name and its result, a file and line, a command and its last line). An ACCEPT with fewer EVIDENCE lines than asks is not an ACCEPT. A REJECT needs only its sentence.',
+        'Above your verdict line write one line per ask: `EVIDENCE <n>: <what you ran or read and what it showed>` (a test name and its result, a file and line, a command and its last line). An ACCEPT with fewer EVIDENCE lines than asks is not an ACCEPT. A REJECT needs only its sentence.'
+        + (' Only your answer, or the one note you stage with stage_review_note, counts; never a note you post yourself.' if noted
+           else ' Only your answer counts, never a note on the pull request.'),
         '',
     ]
 
@@ -394,7 +397,7 @@ def review_brief(j, pr, head):
         *([WEB_GUIDE_REVIEW, ''] if ui_job(j) else []),
         'When the pull request body has a `## Tests adapted` section, judge every test file listed there: it may change only what the change of the issue requires. An assertion weakened or removed without that need is wrong behaviour let through, and a REJECT.',
         '',
-        *evidence_brief(proof.change_asks(j.get("body"))),
+        *evidence_brief(proof.change_asks(j.get("body")), noted=bool(review_note.launch_head(dict(j, head=head)))),
         'When the diff is right and the issue is wrong (its text, its Files or its Run block), the last line is `VERDICT: REJECT (plan) @<first 7 characters>: <one sentence>`.',
         '',
         'On GitHub write coworker names without the at-sign.',
@@ -1598,7 +1601,8 @@ class Dispatcher:
             holds.arm(self.store, self.store.get_all("-").get("room_kind") or "load", self.now() + ROOM_PROBE_S)
             self.store.set("-", "room_probe", "sent")
             log(j["issue"], "this build tests the room; other sends wait %d s" % ROOM_PROBE_S)
-        j.update(agent=agent, copy=copy, run=None, sending=step, state=state, not_before=None, lost_beats=0)
+        j.update(agent=agent, copy=copy, run=None, sending=step, state=state, not_before=None, lost_beats=0,
+                 review_head=review_note.launch_head(j) if state == "reviewing" else None, review_run=None)
         self.tier_job(j, state)
         requested = j.get("run_model") or {}
         tier_model = route["provider"] == "claude" and requested.get("model") in route["models"]
@@ -1624,6 +1628,8 @@ class Dispatcher:
             args["copyIndex"] = copy
         if state in GOALS:
             args["goal"] = {"lastLineForms": GOALS[state], "turnLimit": 3}
+        if j["review_head"]:
+            args["reviewNote"] = {"head": j["review_head"]}
         if thinking:
             args["thinkingLevel"] = thinking
         try:
@@ -1672,7 +1678,8 @@ class Dispatcher:
 
     def ack_send(self, j, rid, why):
         replanning = j["state"] == "returned" and j.get("sending") == "replan"
-        j.update(run=rid, intent_stage=j["sending"], sending=None)
+        j.update(run=rid, intent_stage=j["sending"], sending=None,
+                 review_run=rid if j["state"] == "reviewing" and j.get("review_head") else None)
         j.pop("handover", None)
         if replanning:
             return self.record_replan(j, j.get("replans", 0) + 1)
@@ -1881,7 +1888,7 @@ class Dispatcher:
         if remember and result is not None and result.get('status') in intent_drain.TERMINAL:
             if fire['terminal_reply']:
                 return result == stops.saved_terminal(fire, j)
-            reply = {k: result[k] for k in ('runId', 'agentId', 'status', 'output', 'error', 'errorCode',
+            reply = {k: result[k] for k in ('runId', 'agentId', 'status', 'output', 'reviewNote', 'error', 'errorCode',
                                          'handoverPath', 'finishedAt', 'startedAt', 'goal', 'inputTokens', 'outputTokens',
                                          'cachedInputTokens') if k in result}
             details['terminal_reply'] = {'dispatcherFollowOnV2': reply}
@@ -2236,11 +2243,15 @@ class Dispatcher:
             stale = (plan or bool(re.match(r"VERDICT:\s*ACCEPT", verdict))) and named != j["head"][:7]
             asks = proof.change_asks(j.get("body"))
             got = proof.evidence(out, len(asks))
+            noted, note_why = (False, None)
             if re.match(r"VERDICT:\s*ACCEPT", verdict) and not stale and got < len(asks):
+                noted, note_why = self.review_note_credit(j, len(asks))
+                log(j["issue"], "review note of run %s %s: %s" % (j["run"], "credited" if noted else "not credited", note_why or "none staged"))
+            if re.match(r"VERDICT:\s*ACCEPT", verdict) and not stale and got < len(asks) and not noted:
                 why = "accept with %d of %d evidence lines" % (got, len(asks))
                 if j.get("evidence_asked"):
-                    return self.end(j, "blocked", "review without evidence twice: " + why)
-                return self.to(j, "review_wait", why + ": asked again", evidence_asked=1)
+                    return self.end(j, "blocked", "review without evidence twice: " + why + ("; " + note_why if note_why else ""))
+                return self.to(j, "review_wait", why + ": asked again" + ("; " + note_why if note_why else ""), evidence_asked=1)
             accept = bool(re.match(r"VERDICT:\s*ACCEPT", verdict)) and not stale
             first = j.get("first_accept") or {}
             second = accept and first.get("head") == j["head"] and first.get("by") != j.get("reviewer")
@@ -2315,6 +2326,15 @@ class Dispatcher:
                 self.senior(j, "proof failed: " + gist(why, 300), "The proof of this pull request failed: %s.\n%s" % (why, str(out)[-1300:]))
             else:
                 self.end(j, "rejected", "proof: " + why[:190])
+
+    def review_note_credit(self, j, asks):
+        if not j.get("review_head"):
+            return False, None
+        fire = self.job_fire(j, running=False)
+        if fire is None:
+            return False, "the reviewer run has no owned fire"
+        ledger = review_note.Ledger(self.store, self.gh, Error, self.repo, lambda: iso(self.now()))
+        return ledger.credit(j, fire, self.names.get(j["agent"], j["agent"]), asks)
 
     def posted_proof(self, j, out, kind, why):
         try:
