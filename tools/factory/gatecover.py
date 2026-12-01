@@ -206,7 +206,9 @@ def check(root):
     files, problems = closure(root)
     problems += ratchet(root)
     with open(os.path.join(root, "tools/factory/gatefiles.json"), encoding="utf-8") as fh:
-        listed = set(json.load(fh)["files"])
+        entries = json.load(fh)["files"]
+    listed = set(entries)
+    problems += ["%s: listed in gatefiles.json %d times" % (f, entries.count(f)) for f in sorted(listed) if entries.count(f) > 1]
     problems += ["%s: in the gate closure but not in gatefiles.json" % f for f in sorted(files - listed)]
     problems += ["%s: is a symlink; gate files must be regular files" % f for f in sorted(files | listed) if _linked(root, f)]
     problems += ["%s: listed in gatefiles.json but missing" % f for f in sorted(listed) if not os.path.isfile(os.path.join(root, f))]

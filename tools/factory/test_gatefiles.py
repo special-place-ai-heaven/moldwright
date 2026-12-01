@@ -37,6 +37,14 @@ class GateCover(unittest.TestCase):
             os.remove(os.path.join(td, "scripts/strip-comments/strip-ts.mjs"))
             self.assertIn("scripts/strip-comments/strip-ts.mjs: listed in gatefiles.json but missing", gatecover.check(td))
         self.fails({}, "tools/factory/ledger.py: in the gate closure but not in gatefiles.json", unlisted=("tools/factory/ledger.py",))
+        with tempfile.TemporaryDirectory() as td:
+            tree(td, {})
+            path = os.path.join(td, "tools/factory/gatefiles.json")
+            with open(path) as f:
+                data = json.load(f)
+            with open(path, "w") as f:
+                json.dump({"files": data["files"] + ["tools/factory/ledger.py"]}, f)
+            self.assertIn("tools/factory/ledger.py: listed in gatefiles.json 2 times", gatecover.check(td))
 
     def test_an_unlisted_gate_import_fails(self):
         helper = {"tools/factory/helper.py": ""}
