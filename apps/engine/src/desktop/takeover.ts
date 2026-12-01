@@ -1,6 +1,6 @@
 import type { BrowserContext } from 'patchright'
 import type { TakeoverResult } from '@moldwright/contracts'
-import { browserProfileDir } from '../config/paths.js'
+import { browserProfileDir, workspaceDir } from '../config/paths.js'
 import { withKeyedLock } from '../lib/lock.js'
 import { logger } from '../lib/logger.js'
 import { assertPublicUrl } from '../lib/public-fetch.js'
@@ -72,7 +72,7 @@ export async function startTakeover(agentId: string, url?: string, { endWhenUnwa
         let watch: NodeJS.Timeout | undefined
         let unwatchedChecks = 0
         try {
-            context = await launchContext(browserProfileDir(agentId), display, { viewport: null, args: ['--start-maximized'] })
+            context = await launchContext(browserProfileDir(agentId), display, { viewport: null, args: ['--start-maximized'], downloadsPath: workspaceDir(agentId) })
             context.once('close', finish)
             const page = context.pages()[0] ?? (await context.newPage())
             if (url && (await openable(url))) await page.goto(url, { waitUntil: 'domcontentloaded', timeout: OPEN_TIMEOUT_MS }).catch(() => {})

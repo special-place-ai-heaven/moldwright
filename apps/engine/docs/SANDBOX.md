@@ -148,6 +148,61 @@ scrub does not rely on the launcher's own startup cleanup either. `TMPDIR` is se
 glibc's secure-exec strips it from the launcher (it has file caps), so the command would otherwise run
 with no `TMPDIR` at all (F12).
 
+## Claude CLI (U2)
+
+`claudeProvider` sets `spawnClaudeCodeProcess` (`src/sandbox/claude-spawn.ts`), so runs, sub-runs and
+vision start the CLI only as `mw-sbx -- /bin/sh -c <prelude> mw-sbx <command> <args>` (kind `claude`), in
+the workspace, with the sandbox env. The SDK hook is synchronous: it returns a stand-in process at once
+and starts the real child once `openSandbox` resolves. A refusal (gate closed, or the exit contract above)
+emits the `SandboxUnavailableError` and then exits with no code, so the SDK reports that error rather than
+an exit code. The run then fails with `sandbox_unavailable`, its text is the fixed `SANDBOX_UNAVAILABLE:`
+message, and the run's terminal event carries `sandboxReason`. `vision_analyze` returns the refusal object
+instead. The sandbox closes when the child exits. The env is the provider's own names (agent env, harness
+switches, `CLAUDE_CODE_OAUTH_TOKEN`, compaction, `MCP_TOOL_TIMEOUT`) plus the non-empty `CLAUDE_*` names
+the SDK adds; `HOME` stays `/tmp/home`. The SDK cannot read the CLI's stderr through a custom spawn, so
+its exit errors carry no stderr tail.
+
+## Codex CLI (C3)
+
+`codexPath` is `<data>/engine-bin/codex`, a wrapper the engine writes (folder `0700`, file `0700`,
+rewritten when its content differs). `/data/engine-bin` is not a tree `mw-sbx` binds. The wrapper keeps
+only the names listed in `MW_SBX_KEEP` (the sandbox env; the library merges the engine's whole
+`process.env` into the child) and then runs `env -i <kept> mw-sbx -- /bin/sh -c <prelude> mw-sbx
+<codex> "$@"`. A path that follows `--output-schema` or `--image` is a file the library wrote to the
+engine's `/tmp`: the wrapper copies it into the per-spawn run dir (read-only in the sandbox, `0640`,
+group 10002) and passes that path instead. Exec runs with `--output-last-message /dev/null`. Exec opens
+one sandbox per call. The app-server opens one per run and closes it with the run. The library opens the
+app-server's local MCP bridge before it spawns the child. The engine opens it first, with the library's
+`createLocalMcpServer`, and passes its port as `bridgePorts`; the bearer is unchanged.
+`codexConfirmGate` still runs first. A Codex exit counts as a launcher refusal only under the exit
+contract above: the exec error's `exitCode` and `stderr`, or for the app-server the
+`exited (code=N, signal=null) | stderr (tail): <line>` text.
+
+`CODEX_HOME` is `<sbx-home>/<agent>/codex-<connection>`, never the connection's own home. Each spawn
+prepares it like a sandbox root and binds it `rw`, alone. The engine copies the connection's
+`auth.json` into it and writes a `config.toml` that holds only `cli_auth_credentials_store = "file"`.
+The engine is the only writer of the connection's `auth.json`. When the spawn closes, and before the
+next projection, the per-connection lock is taken and the projected `auth.json` is read (no symlink,
+regular file, 64 KiB at most). It is accepted only when its `account_id` matches the connection's and
+its `last_refresh` is later. Then only `id_token`, `access_token`, `refresh_token` and `last_refresh`
+are written (temp file `0600`, fsync, rename). Config and other files are never copied back.
+`syncCodexAuth` then carries the tokens into the connection `.env`. Codex plan-limit reads
+(`codex-plan-limits.ts`) stay outside the sandbox: they are engine-owned with fixed arguments.
+
+## Desktop and browser (C7, until A1c)
+
+`computer_open_app` refuses `terminal` and `files` for every agent while the sandbox is in force; the
+operator's VNC desktop route is unchanged. The image installs `apps/engine/sandbox/chromium-policy.json`
+as a managed policy (`root:root 0644` in `root:root 0755` folders) at
+`/etc/chromium/policies/managed`, `/etc/opt/chrome/policies/managed` and
+`/etc/opt/chrome_for_testing/policies/managed`. The patchright `chromium` channel is a Chrome for
+Testing build, whose policy folder is `/etc/opt/chrome_for_testing/policies`; the other two cover a
+Chromium or Chrome build. The policy blocks `file://`, `chrome://`, `devtools://`, `view-source:` and
+`chrome-extension://`, turns DevTools and the file picker off, never prompts for a download folder and
+sets `/tmp/rerun-downloads` as the download folder. Browser contexts download into the agent workspace
+(`downloadsPath`); patchright deletes the files when the context closes. No tool gives a coworker CDP:
+patchright talks to the browser over a pipe, no debugging port is opened, and the sandbox has only `lo`.
+
 ## bwrap flags
 
 Fixed: `--unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts --disable-userns

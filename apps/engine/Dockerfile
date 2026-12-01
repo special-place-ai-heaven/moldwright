@@ -43,6 +43,10 @@ RUN ["/usr/bin/env", "RERUN_API_KEY=dummy", "/usr/local/bin/docker-entrypoint.sh
 RUN --mount=type=tmpfs,target=/run/selftest-key ["/bin/sh", "-c", "printf 'dummy\\n' > /run/selftest-key/key && exec env -u RERUN_API_KEY RERUN_API_KEY_FILE=/run/selftest-key/key /usr/local/bin/docker-entrypoint.sh /opt/entrypoint-selftest/entrypoint-selftest.sh"]
 RUN npx --yes patchright@1.63.0 install-deps chromium && rm -rf /var/lib/apt/lists/*
 RUN npm install -g "@openai/codex@0.166.0"
+RUN install -d -o root -g root -m 0755 /etc/chromium/policies/managed /etc/opt/chrome/policies/managed /etc/opt/chrome_for_testing/policies/managed
+COPY --chown=root:root --chmod=0644 apps/engine/sandbox/chromium-policy.json /etc/chromium/policies/managed/moldwright.json
+COPY --chown=root:root --chmod=0644 apps/engine/sandbox/chromium-policy.json /etc/opt/chrome/policies/managed/moldwright.json
+COPY --chown=root:root --chmod=0644 apps/engine/sandbox/chromium-policy.json /etc/opt/chrome_for_testing/policies/managed/moldwright.json
 USER rerun
 RUN cd /app && npx patchright install --no-shell chromium
 ENV PATH="/home/rerun/.local/bin:${PATH}" \

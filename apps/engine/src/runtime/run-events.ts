@@ -1,4 +1,5 @@
 import { sendNotification, type NotificationEvent, type NotificationKind } from './notify.js'
+import type { SandboxReason } from '@moldwright/contracts'
 import type { RunErrorCode } from './provider-errors.js'
 import type { RunTrigger } from './context.js'
 
@@ -16,6 +17,7 @@ export type RunTerminal = {
     text?: string
     error?: string
     errorCode?: RunErrorCode | null
+    sandboxReason?: SandboxReason | null
     usage?: unknown
     stepCount?: number
     provider?: string
@@ -70,6 +72,7 @@ export async function emitRunTerminal(terminal: RunTerminal): Promise<void> {
     if (trigger.source === 'chat' && trigger.author) metadata.authorId = trigger.author.id
     if (terminal.error) metadata.error = terminal.error
     if (terminal.errorCode) metadata.errorCode = terminal.errorCode
+    if (terminal.sandboxReason) metadata.sandboxReason = terminal.sandboxReason
     const source = trigger.source === 'chat' ? null : trigger.source
     await sendNotification({ event, kind: terminal.kind, agentId: terminal.agentId, sessionId: terminal.sessionId, runId: terminal.runId, message, source, metadata }).catch(() => {})
 }

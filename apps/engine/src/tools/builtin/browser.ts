@@ -8,7 +8,7 @@ import { HostBreaker, hostOf, isFailureStatus, withHostBreaker, type HostAttempt
 import { detectBotWall, type BotWall } from '../bot-wall.js'
 import { holdDisplay, type DisplayHold } from '../virtual-display.js'
 import { offersTakeover } from './hitl.js'
-import { browserProfileDir } from '../../config/paths.js'
+import { browserProfileDir, workspaceDir } from '../../config/paths.js'
 import { withKeyedLock } from '../../lib/lock.js'
 import { childProcessEnv } from '../../lib/child-env.js'
 import { NonPublicHostError, assertPublicUrl, isHttpUrl, resolvesToPublicAddresses } from '../../lib/public-fetch.js'
@@ -231,7 +231,7 @@ export function browserTools(ctx: RunContext): ToolSet {
                         let screen: DisplayHold | undefined
                         try {
                             screen = await holdDisplay(id)
-                            context = await launchContext(browserProfileDir(id), screen.display, {}, { blockHeavyResources: !visit.screenshotPath })
+                            context = await launchContext(browserProfileDir(id), screen.display, { downloadsPath: workspaceDir(id) }, { blockHeavyResources: !visit.screenshotPath })
                             return await readPage(ctx, context.pages()[0] ?? (await context.newPage()), visit)
                         } catch (e) {
                             return navigationFailed(e)

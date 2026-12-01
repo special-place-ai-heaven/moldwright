@@ -229,6 +229,19 @@ export function launcherFailure(exit: number | string | null, stderr: string): S
     return new SandboxUnavailableError('launcher_refused')
 }
 
+function sandboxErrorIn(error: unknown): SandboxUnavailableError | null {
+    if (error instanceof SandboxUnavailableError) return error
+    return error instanceof Error && error.cause ? sandboxErrorIn(error.cause) : null
+}
+
+export function sandboxReasonOf(error: unknown): SandboxReason | null {
+    const typed = sandboxErrorIn(error)
+    if (typed) return typed.code
+    const text = error instanceof Error ? error.message : String(error)
+    const found = Object.entries(REASONS).find(([, reason]) => text.includes(`${SANDBOX_UNAVAILABLE}: ${reason}`))
+    return found ? (found[0] as SandboxReason) : null
+}
+
 export async function runInSandbox(open: OpenSandbox, request: SandboxRequest, cmd: string, args: string[], options: ExecFileOptions & { env: Record<string, string> }, run: SandboxRunner = execFileAsync): Promise<{ stdout: string; stderr: string }> {
     const sandbox = await open(request)
     try {

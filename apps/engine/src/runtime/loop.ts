@@ -1,5 +1,5 @@
 import { streamText, ToolChoiceViolationError, wrapLanguageModel, type LanguageModelUsage, type ModelMessage, type StreamTextResult, type ToolSet, type UIMessageStreamWriter } from 'ai'
-import { RERUN_CONNECTION_ID, contextTextPart, type ContextOccupancy, type GoalVerdict, type MessageAuthor } from '@moldwright/contracts'
+import { RERUN_CONNECTION_ID, contextTextPart, type ContextOccupancy, type GoalVerdict, type MessageAuthor, type SandboxReason } from '@moldwright/contracts'
 import { applyCaching, withTailBreakpoint } from '../agents/caching.js'
 import { mergeProviderOptions, reasoningProviderOptions } from '../agents/reasoning.js'
 import { effectiveCompactAt, prepareRunHistory, stepContextGuard } from './compaction/compact.js'
@@ -64,8 +64,9 @@ import { ClaudeSignInRenewedError, classifyFinishReason, classifyProviderError, 
 import { createLiveCounter, type LiveCounter } from './live-counter.js'
 import { agentSecretValues } from '../agents/shared-env.js'
 import { redactSecrets, redactSecretsDeep } from '../lib/redact-secrets.js'
+import { SandboxUnavailableError, sandboxReasonOf } from '../sandbox/sandbox-exec.js'
 
-export type RunOutcome = { kind: 'done' | 'error' | 'cancelled'; error?: string; errorCode?: RunErrorCode | null }
+export type RunOutcome = { kind: 'done' | 'error' | 'cancelled'; error?: string; errorCode?: RunErrorCode | null; sandboxReason?: SandboxReason | null }
 
 export type AgentRun = {
     result: StreamTextResult<ToolSet, never>
@@ -381,8 +382,10 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
             if (outOfCredits) settlement = { ...settlement, error: outOfCredits }
             const errorCode = settlement.errorCode ?? null
             const credentialRejected = settlement.fromProvider && errorCode === RUN_ERROR_CODES.unauthorized && isProviderCredentialRejection(settlement.error)
+            const sandboxReason = errorCode === RUN_ERROR_CODES.sandboxUnavailable ? sandboxReasonOf(settlement.error) : null
             const errorMessage = credentialRejected ? 'Provider credentials were rejected for the selected connection.'
                 : errorCode === RUN_ERROR_CODES.unavailable ? 'The selected provider is temporarily unavailable.'
+                : sandboxReason ? new SandboxUnavailableError(sandboxReason).message
                 : redactSecrets(errorMessageOf(settlement.error), runSecrets(agent))
             forgetCodexThread(agent.id, sessionId)
             logger.error({ err: errorMessage, errorCode, agent: agent.id, run: run.id }, 'run error')
@@ -396,7 +399,7 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
             }).catch(err => logger.warn({ err: String(err) }, 'connection health update failed'))
             if (settlement.messages) for (const message of redactSecretsDeep(canonicalizeHitlNames(settlement.messages), runSecrets(agent))) await appendMessage(agent.id, sessionId, message).catch(() => {})
             await failRun(agent.id, run.id, errorMessage, errorCode).catch(() => {})
-            outcome = { kind: 'error', error: errorMessage, errorCode }
+            outcome = { kind: 'error', error: errorMessage, errorCode, sandboxReason }
         }
 
         await closeSafely()
@@ -418,6 +421,7 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
                 text,
                 error: outcome.error,
                 errorCode: outcome.errorCode,
+                sandboxReason: outcome.sandboxReason,
                 usage,
                 stepCount: steps,
                 provider,
