@@ -215,7 +215,7 @@
         "noneListed": "Esta fuente aún no ha listado ningún modelo. Aparecerán aquí cuando responda.",
         "noneOffered": "Esta suscripción aún no ofrece ningún modelo. Sus modelos llegan con la próxima actualización de esta máquina.",
         "defaultList": "Estos son los modelos habituales de esta fuente.",
-        "defaultListPending": "Estos son los modelos habituales de esta fuente hasta que llegue su propia lista.",
+        "defaultListPending": "Estos son los modelos habituales de esta fuente; su propia lista los sustituye si se carga.",
         "hiddenNeedsUpdate": "Un modelo que desactives se podrá volver a activar tras la próxima actualización de esta máquina."
     },
     "opencode": {

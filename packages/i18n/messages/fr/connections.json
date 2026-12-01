@@ -215,7 +215,7 @@
         "noneListed": "Cette source n’a encore listé aucun modèle. Ils apparaîtront ici dès qu’elle répondra.",
         "noneOffered": "Cet abonnement ne propose encore aucun modèle. Ses modèles arrivent avec la prochaine mise à jour de cette machine.",
         "defaultList": "Voici les modèles qu’on utilise d’habitude avec cette source.",
-        "defaultListPending": "Voici les modèles qu’on utilise d’habitude avec cette source, en attendant sa propre liste.",
+        "defaultListPending": "Voici les modèles qu’on utilise d’habitude avec cette source ; sa propre liste les remplace si elle se charge.",
         "hiddenNeedsUpdate": "Un modèle que vous désactivez pourra être réactivé après la prochaine mise à jour de cette machine."
     },
     "opencode": {

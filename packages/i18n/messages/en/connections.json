@@ -287,7 +287,7 @@
         "noneListed": "This source has not listed any models yet. They show here once it answers.",
         "noneOffered": "This subscription offers no model yet. Its models arrive with the next update of this machine.",
         "defaultList": "These are the usual models for this source.",
-        "defaultListPending": "These are the usual models for this source until its own list arrives.",
+        "defaultListPending": "These are the usual models for this source; its own list replaces them if it loads.",
         "hiddenNeedsUpdate": "A model you turn off can be turned back on after the next update of this machine."
     },
     "opencode": {
