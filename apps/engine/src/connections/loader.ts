@@ -53,15 +53,26 @@ export function toSummary(connection: LoadedConnection): ConnectionSummary {
         signIn: connection.config.provider === 'claude' ? claudeSignInLeft(connection) : null,
         cliModels: readCliModels(connection.id),
         providerModels: connection.config.provider === 'opencode' ? opencodeProviderModels() : null,
-        discoveredModels: discoveredModelsOf(connection),
+        ...discoveredModelsOf(connection),
     }
 }
 
-function discoveredModelsOf(connection: LoadedConnection): DiscoveredModel[] | null {
+type DiscoveredList = Pick<ConnectionSummary, 'discoveredModels' | 'discoveredModelsSource'>
+
+function listedBy(models: DiscoveredModel[] | null, source: NonNullable<ConnectionSummary['discoveredModelsSource']>): DiscoveredList {
+    return { discoveredModels: models, discoveredModelsSource: models ? source : null }
+}
+
+function labelledModels(ids: string[]): DiscoveredModel[] {
+    return ids.map(id => ({ id, label: modelLabel(id), contextWindow: null }))
+}
+
+function discoveredModelsOf(connection: LoadedConnection): DiscoveredList {
     const { provider } = connection.config
-    if (provider === 'custom') return customDiscoveredModels(connection.id)
+    if (provider === 'custom') return listedBy(customDiscoveredModels(connection.id), 'provider')
     const discovered = providerDiscoveredModels(connection.id)
-    if (provider === 'opencode' || discovered?.length) return discovered
+    if (provider === 'opencode' || discovered?.length) return listedBy(discovered, 'provider')
     const cliModels = provider === 'codex' ? readCliModels(connection.id)?.models : undefined
-    return (cliModels?.length ? cliModels : DEFAULT_CONNECTION_MODELS[provider]).map(id => ({ id, label: modelLabel(id), contextWindow: null }))
+    if (cliModels?.length) return listedBy(labelledModels(cliModels), 'cli')
+    return listedBy(labelledModels(DEFAULT_CONNECTION_MODELS[provider]), 'engine_defaults')
 }
