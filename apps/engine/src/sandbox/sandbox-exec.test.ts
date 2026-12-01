@@ -263,8 +263,35 @@ describe.skipIf(!aclTools)('environment', () => {
         const env = run.mock.calls[0]![2].env as Record<string, string>
         expect(Object.keys(env).filter(name => name in engineOnly)).toEqual([])
         expect(Object.fromEntries(Object.keys(locale).map(name => [name, env[name]]))).toEqual(locale)
-        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|MW_SBX_(SPEC|RUN_DIR|BRIDGE_PORTS)|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
+        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_(SPEC|RUN_DIR|BRIDGE_PORTS)|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
         expect(Object.keys(env).filter(name => !kept.test(name))).toEqual([])
+    })
+
+    it('carries no git credential into a shell_exec or a stdio MCP spawn, while an unsandboxed engine git env keeps its helper (GROVE-afb3)', async () => {
+        const engineGit = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '!echo password=$GH_TOKEN', GIT_ASKPASS: '/bin/askpass', GITHUB_TOKEN: 'ghp_engine' }
+        const agentEnv = { GH_TOKEN: 'ghp_x', GITHUB_TOKEN: 'ghp_x', GH_ENTERPRISE_TOKEN: 'ghe_x', SSH_ASKPASS: '/bin/askpass', LINEAR_API_KEY: 'lin' }
+        const credentialed = { ...agent, env: agentEnv }
+        const dump = resolve(marks, 'mcp-launcher-env')
+        const dumpingLauncher = script('launcher-env-dump', `env -0 > "${dump}"\nshift 5\nexec "$@"`)
+        const server = { name: 'gh', command: '/bin/sh', args: ['-c', 'exit 0'], env: { GH_TOKEN: '${GH_TOKEN}', GITHUB_TOKEN: '${GITHUB_TOKEN}' }, headers: {} }
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        for (const [name, value] of Object.entries(engineGit)) vi.stubEnv(name, value)
+        try {
+            await (shellTools({ ...ctxWith(), agent: credentialed } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'git fetch', timeoutMs: 1000 }, options)
+            await probeMcp(AGENT_ID, server, agentEnv, { spawn: agentMcpSpawn(credentialed, opener({ status: available, launcher: dumpingLauncher })), timeoutMs: 10_000 })
+        } finally {
+            vi.unstubAllEnvs()
+        }
+        const mcpEnv = Object.fromEntries(readFileSync(dump, 'utf8').split('\0').filter(Boolean).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
+        for (const env of [run.mock.calls[0]![2].env as Record<string, string>, mcpEnv]) {
+            expect(Object.keys(env).filter(name => /^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GIT_ASKPASS|SSH_ASKPASS|GIT_SSH|GIT_SSH_COMMAND|GIT_CREDENTIAL_.*|GIT_CONFIG.*)$/.test(name))).toEqual([])
+            expect(Object.values(env).filter(value => /credential|GH_TOKEN|x-access-token|ghp_|ghe_/.test(value))).toEqual([])
+            expect(env.GIT_TERMINAL_PROMPT).toBe('0')
+        }
+        expect(mcpEnv.MW_SBX_SPEC).toContain(`cwd ${mcpCwdDir(AGENT_ID)}`)
+        const { childProcessEnv } = await import('../lib/child-env.js')
+        expect(childProcessEnv(agentEnv)).toMatchObject({ GH_TOKEN: 'ghp_x', GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_1: 'credential.https://github.com.helper' })
+        expect(childProcessEnv(agentEnv).GIT_CONFIG_VALUE_1).toContain('x-access-token')
     })
 })
 
