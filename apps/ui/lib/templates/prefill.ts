@@ -2,6 +2,7 @@ import { TEMPLATE_CATEGORIES, type TemplateCategory, type TemplateFaqItem } from
 import { generateObject } from 'ai'
 import { z } from 'zod'
 import { openrouter } from '@/lib/ai/openrouter'
+import { PREFILL_MODEL } from '@/lib/ai/product-models'
 import { describeTemplate, type TemplateBrief } from '@/lib/templates/describe'
 import { VOICE, clean, stripDashes } from '@/lib/templates/voice'
 import {
@@ -17,7 +18,6 @@ import {
     TITLE_LIMIT,
 } from '@/lib/templates/limits'
 
-const PREFILL_MODEL = 'anthropic/claude-opus-5.5'
 
 const contentSchema = z.object({
     tagline: z

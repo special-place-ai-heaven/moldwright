@@ -1,11 +1,12 @@
-const ENDPOINT = 'https://openrouter.ai/api/v1/audio/transcriptions'
+import { openrouterUrl } from '@/lib/ai/openrouter'
+
 const MODEL = process.env.RERUN_TRANSCRIBE_MODEL ?? 'openai/whisper-large-v3-turbo'
 
 export async function transcribeAudio(audio: Uint8Array, format: string, signal?: AbortSignal): Promise<string> {
     const apiKey = process.env.OPENROUTER_API_KEY
     if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set')
 
-    const res = await fetch(ENDPOINT, {
+    const res = await fetch(openrouterUrl('/audio/transcriptions'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({

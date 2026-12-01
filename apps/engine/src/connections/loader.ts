@@ -10,7 +10,7 @@ import { readCliModels } from './cli-models.js'
 import { readPlanLimits } from './plan-limits.js'
 import { opencodeProviderModels } from './opencode-catalog.js'
 import { customDiscoveredModels } from './custom-catalog.js'
-import { providerDiscoveredModels } from './provider-catalog.js'
+import { listsProviderModels, providerDiscoveredModels } from './provider-catalog.js'
 import type { LoadedConnection } from './types.js'
 
 export const CODEX_GENERATION_KEY = 'RERUN_INTERNAL_CODEX_GENERATION'
@@ -53,15 +53,27 @@ export function toSummary(connection: LoadedConnection): ConnectionSummary {
         signIn: connection.config.provider === 'claude' ? claudeSignInLeft(connection) : null,
         cliModels: readCliModels(connection.id),
         providerModels: connection.config.provider === 'opencode' ? opencodeProviderModels() : null,
-        discoveredModels: discoveredModelsOf(connection),
+        ...discoveredModelsOf(connection),
     }
 }
 
-function discoveredModelsOf(connection: LoadedConnection): DiscoveredModel[] | null {
+type DiscoveredList = Pick<ConnectionSummary, 'discoveredModels' | 'discoveredModelsSource' | 'listsOwnModels'>
+
+function listedBy(models: DiscoveredModel[] | null, source: NonNullable<ConnectionSummary['discoveredModelsSource']>, listsOwnModels: boolean): DiscoveredList {
+    return { discoveredModels: models, discoveredModelsSource: models ? source : null, listsOwnModels }
+}
+
+function labelledModels(ids: string[]): DiscoveredModel[] {
+    return ids.map(id => ({ id, label: modelLabel(id), contextWindow: null }))
+}
+
+function discoveredModelsOf(connection: LoadedConnection): DiscoveredList {
     const { provider } = connection.config
-    if (provider === 'custom') return customDiscoveredModels(connection.id)
+    const listsOwnModels = provider === 'custom' || provider === 'opencode' || provider === 'codex' || listsProviderModels(provider)
+    if (provider === 'custom') return listedBy(customDiscoveredModels(connection.id), 'provider', listsOwnModels)
     const discovered = providerDiscoveredModels(connection.id)
-    if (provider === 'opencode' || discovered?.length) return discovered
+    if (provider === 'opencode' || discovered?.length) return listedBy(discovered, 'provider', listsOwnModels)
     const cliModels = provider === 'codex' ? readCliModels(connection.id)?.models : undefined
-    return (cliModels?.length ? cliModels : DEFAULT_CONNECTION_MODELS[provider]).map(id => ({ id, label: modelLabel(id), contextWindow: null }))
+    if (cliModels?.length) return listedBy(labelledModels(cliModels), 'cli', listsOwnModels)
+    return listedBy(labelledModels(DEFAULT_CONNECTION_MODELS[provider]), 'engine_defaults', listsOwnModels)
 }

@@ -109,6 +109,7 @@ const usageRoute = await import('./[id]/usage/route')
 const claudeFinish = await import('./claude/finish/route')
 const codexPoll = await import('./codex/poll/route')
 const { EngineRequestError } = await import('@/lib/engine/client')
+const { probeCustomEndpoint } = await import('@/app/api/_services/ai-connection.service')
 
 const base = 'https://moldwright.robagentic.tech/api/v1/ai-connections'
 const send = (handler: (req: Request, segment: { params: Promise<Record<string, string>> }) => Promise<Response>, method: string, path = '', body?: object, params: Record<string, string> = {}, headers: Record<string, string> = {}) =>
@@ -184,6 +185,11 @@ describe('OpenCode', () => {
         opencodeEnabled = true
         engine.supportsOpencode.mockResolvedValue(false)
         expect((await (await create()).json()).error).toContain('next update of this machine')
+        engine.supportsOpencode.mockResolvedValue(null)
+        const unreachable = (await (await create()).json()).error
+        expect(unreachable).toContain('Could not reach the machine')
+        expect(unreachable).not.toContain('next update')
+        expect(engine.createConnection).not.toHaveBeenCalled()
         engine.supportsOpencode.mockResolvedValue(true)
         expect(await (await create()).json()).toEqual({ connectionId: 'cnx-new' })
         expect(engine.createConnection).toHaveBeenLastCalledWith(conn, expect.objectContaining({ provider: 'opencode', keys: { OPENCODE_API_KEY: 'oc_sk_key' } }))
@@ -229,7 +235,13 @@ describe('custom endpoints', () => {
         expect((await create({})).status).toBe(400)
         engine.supportsCustomProvider.mockResolvedValue(false)
         expect((await (await create({ baseUrl: 'https://llm.acme.com/v1' })).json()).error).toContain('next update of this machine')
+        engine.supportsCustomProvider.mockResolvedValue(null)
+        const unreachable = (await (await create({ baseUrl: 'https://llm.acme.com/v1' })).json()).error
+        expect(unreachable).toContain('Could not reach the machine')
+        expect(unreachable).not.toContain('next update')
         expect(engine.createConnection).not.toHaveBeenCalled()
+        await expect(probeCustomEndpoint(7, { baseUrl: 'https://llm.acme.com/v1' })).rejects.toMatchObject({ code: 'workspaceMachineUnreachable', message: unreachable })
+        expect(engine.probeCustomEndpoint).not.toHaveBeenCalled()
     })
 
     it('refuse a private address on Moldwright Cloud and take it on a self-hosted install', async () => {
@@ -263,6 +275,15 @@ describe('POST /api/v1/ai-connections', () => {
         expect(engine.createConnection).not.toHaveBeenCalled()
         expect(await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'sk-ant-oat01-token', models: [] })).json()).toEqual({ connectionId: 'cnx-new' })
         expect(engine.createConnection.mock.calls[0][1]).toMatchObject({ models: [] })
+    })
+
+    it('reads the capability fresh at create, and says the machine is not answering when that read fails', async () => {
+        engine.supportsDefaultModels.mockResolvedValue(null)
+        const error = (await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'sk-ant-oat01-token' })).json()).error
+        expect(error).toContain('Could not reach the machine')
+        expect(error).not.toContain('next update')
+        expect(engine.supportsDefaultModels).toHaveBeenCalledWith(conn, { fresh: true })
+        expect(engine.createConnection).not.toHaveBeenCalled()
     })
 
     it('refuses the code Claude shows in place of a token, and a key its provider turns down', async () => {

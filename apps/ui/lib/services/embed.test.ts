@@ -1,4 +1,5 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
+import { OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { embed } from 'ai'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { embedText } from './embed'
@@ -11,12 +12,15 @@ vi.mock('ai', () => ({ embed: vi.fn(async () => ({ embedding: [0.1, 0.2] })) }))
 
 const originalEmbedKey = process.env.RERUN_EMBED_API_KEY
 const originalOpenRouterKey = process.env.OPENROUTER_API_KEY
+const originalOpenRouterBaseUrl = process.env.RERUN_OPENROUTER_BASE_URL
+const originalEmbedBaseUrl = process.env.RERUN_EMBED_BASE_URL
 
 describe('embedText', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         process.env.OPENROUTER_API_KEY = 'max-key'
         process.env.RERUN_EMBED_API_KEY = 'embedding-key'
+        process.env.RERUN_OPENROUTER_BASE_URL = 'https://operator-router.example.com/api/v1'
     })
 
     afterEach(() => {
@@ -24,16 +28,25 @@ describe('embedText', () => {
         else process.env.RERUN_EMBED_API_KEY = originalEmbedKey
         if (originalOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY
         else process.env.OPENROUTER_API_KEY = originalOpenRouterKey
+        if (originalOpenRouterBaseUrl === undefined) delete process.env.RERUN_OPENROUTER_BASE_URL
+        else process.env.RERUN_OPENROUTER_BASE_URL = originalOpenRouterBaseUrl
+        if (originalEmbedBaseUrl === undefined) delete process.env.RERUN_EMBED_BASE_URL
+        else process.env.RERUN_EMBED_BASE_URL = originalEmbedBaseUrl
     })
 
-    it('uses the dedicated embedding key when the Moldwright key is also configured', async () => {
+    it('sends the dedicated embedding key to the OpenRouter default, not to the operator router of the app', async () => {
         await expect(embedText('hello')).resolves.toEqual([0.1, 0.2])
 
         expect(createOpenAICompatible).toHaveBeenCalledWith({
             name: 'openrouter',
             apiKey: 'embedding-key',
-            baseURL: 'https://openrouter.ai/api/v1',
+            baseURL: OPENROUTER_DEFAULT_BASE_URL,
         })
+        for (const [configured, used] of [['', OPENROUTER_DEFAULT_BASE_URL], ['   ', OPENROUTER_DEFAULT_BASE_URL], ['/', OPENROUTER_DEFAULT_BASE_URL], ['//', OPENROUTER_DEFAULT_BASE_URL], [' https://embed.example.com/v1 ', 'https://embed.example.com/v1']]) {
+            process.env.RERUN_EMBED_BASE_URL = configured
+            await embedText('hello')
+            expect(createOpenAICompatible).toHaveBeenLastCalledWith(expect.objectContaining({ baseURL: used }))
+        }
     })
 
     it('does not fall back to the Moldwright key', async () => {
