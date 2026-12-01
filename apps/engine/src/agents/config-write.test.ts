@@ -10,6 +10,7 @@ const { mergeMcpServers, writeAgentConfig } = await import('./config-write.js')
 const { agentConfigSchema, BRIDGE_SERVER_NAME } = await import('./types.js')
 const { chmod, mkdir, readFile, stat } = await import('node:fs/promises')
 const { agentDir, configPath } = await import('../config/paths.js')
+const { loadToken, saveToken } = await import('../tools/mcp-auth.js')
 
 const srv = (name: string, url = `http://${name}`): McpServer => ({ name, transport: 'http', url, args: [], env: {}, headers: {} })
 
@@ -88,6 +89,17 @@ describe('writeAgentConfig', () => {
         await chmod(configPath(id), 0o644)
         await writeAgentConfig(id, agentConfigSchema.parse({ name: 'modes again' }))
         expect(await mode()).toBe(0o600)
+    })
+
+    it('drops the stored sign-in of a server whose url changed and keeps it when the url stays', async () => {
+        const id = 'cwtokens'
+        await mkdir(agentDir(id), { recursive: true })
+        await writeAgentConfig(id, agentConfigSchema.parse({ name: 'cw', mcpServers: [srv('a'), srv('b')] }))
+        await saveToken(id, 'a', { accessToken: 'ta', obtainedAt: 1, origin: 'http://a' })
+        await saveToken(id, 'b', { accessToken: 'tb', obtainedAt: 1, origin: 'http://b' })
+        await writeAgentConfig(id, agentConfigSchema.parse({ name: 'cw', mcpServers: [srv('a', 'http://elsewhere'), srv('b')] }))
+        expect(await loadToken(id, 'a')).toBeNull()
+        expect(await loadToken(id, 'b')).not.toBeNull()
     })
 })
 

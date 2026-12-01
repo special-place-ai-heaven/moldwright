@@ -1,9 +1,29 @@
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { configPath } from '../config/paths.js'
 import { writeFileAtomic } from '../lib/atomic-write.js'
+import { clearPending, clearToken } from '../tools/mcp-auth.js'
 import { withoutLoaderEnvKeys } from './env-policy.js'
-import { BRIDGE_SERVER_NAME, MCP_SERVER_NAME_RE, type AgentConfig, type McpServer } from './types.js'
+import { agentConfigSchema, BRIDGE_SERVER_NAME, MCP_SERVER_NAME_RE, type AgentConfig, type McpServer } from './types.js'
+
+async function previousMcpServers(id: string): Promise<McpServer[] | null> {
+    try {
+        return agentConfigSchema.parse(JSON.parse(await readFile(configPath(id), 'utf8'))).mcpServers
+    } catch {
+        return null
+    }
+}
+
+async function dropStaleSignIns(id: string, next: McpServer[]): Promise<void> {
+    if (!existsSync(configPath(id))) return
+    const previous = await previousMcpServers(id)
+    const nextUrls = new Map(next.map(server => [server.name, server.url]))
+    const stale = previous ? previous.filter(server => !nextUrls.has(server.name) || nextUrls.get(server.name) !== server.url) : next
+    await Promise.all(stale.flatMap(({ name }) => [clearToken(id, name), clearPending(id, name)]))
+}
 
 export async function writeAgentConfig(id: string, config: AgentConfig): Promise<void> {
+    await dropStaleSignIns(id, config.mcpServers)
     const mcpServers = config.mcpServers.map(server => ({ ...server, env: withoutLoaderEnvKeys(server.env, `agent ${id} mcp ${server.name}`) }))
     await writeFileAtomic(configPath(id), JSON.stringify({ ...config, mcpServers }, null, 4), { mode: 0o600 })
 }

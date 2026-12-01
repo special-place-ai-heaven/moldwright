@@ -5,6 +5,19 @@ const PLACEHOLDER = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 
 const ENGINE_ENV_PLACEHOLDERS = new Set(['RERUN_HUB_BASE_URL'])
 
+const HUB_URL_PLACEHOLDER = '${RERUN_HUB_BASE_URL}'
+
+export class McpUrlPlaceholderError extends Error {
+    constructor(serverName: string) {
+        super(`server "${serverName}" has a placeholder in its url: placeholders are not allowed in a url, pass the value in a header instead`)
+        this.name = 'McpUrlPlaceholderError'
+    }
+}
+
+export const urlHoldsPlaceholder = (url: string | undefined): boolean => url?.replaceAll(HUB_URL_PLACEHOLDER, '').includes('${') === true
+
+export const withHubBaseUrl = (url: string): string => url.replaceAll(HUB_URL_PLACEHOLDER, () => process.env.RERUN_HUB_BASE_URL ?? '')
+
 export class McpEnvRefError extends Error {
     readonly code = 'env_ref_unresolved'
     constructor(
@@ -57,11 +70,12 @@ function resolveRecord(rec: Record<string, string>, env: Record<string, string>,
 }
 
 export function resolveServerSecrets(server: McpServer, env: Record<string, string>): McpServer {
+    if (urlHoldsPlaceholder(server.url)) throw new McpUrlPlaceholderError(server.name)
     return {
         ...server,
         command: server.command ? resolveValue(server.command, env, server.name) : server.command,
         args: server.args.map(a => resolveValue(a, env, server.name)),
-        url: server.url ? resolveValue(server.url, env, server.name) : server.url,
+        url: server.url ? withHubBaseUrl(server.url) : server.url,
         env: resolveEnvRefs(server.env, env, server.name),
         headers: resolveRecord(server.headers, env, server.name),
     }

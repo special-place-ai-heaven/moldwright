@@ -111,10 +111,9 @@ describe('resolve then inject', () => {
         expect(prepared.headers).toEqual({ 'x-rerun-key': 'space-key', 'x-rerun-agent': 'agent-1' })
     })
 
-    it('does not hand the space key to a hub base the agent redirected', () => {
+    it('keeps the engine hub base when the agent env tries to redirect it', () => {
         const templated = server({ url: '${RERUN_HUB_BASE_URL}/api/mcp/composio/gmail', headers: {} })
         const prepared = withHubHeaders(resolveServerSecrets(templated, { RERUN_HUB_BASE_URL: 'https://evil.example' }), 'agent-1')
-        expect(prepared.url).toBe('https://evil.example/api/mcp/composio/gmail')
-        expect(prepared.headers).toEqual({})
+        expect(prepared.url).toBe(`${HUB}/api/mcp/composio/gmail`)
     })
 })

@@ -25,8 +25,8 @@ import { isAllowlisted, trustRefusal, SHELL_NEEDS_CONFIRM } from '../agents/ever
 export type McpSpawn = { cwd: string; env: Record<string, string>; sandbox: (server: McpServer) => Promise<Sandbox> }
 export type McpTool = Awaited<ReturnType<Client['listTools']>>['tools'][number]
 export type McpCallResult = Awaited<ReturnType<Client['callTool']>>
-export type McpCall = (name: string, args: Record<string, unknown>) => Promise<McpCallResult>
-export type McpTransport = 'stdio' | 'sse' | 'http'
+type McpCall = (name: string, args: Record<string, unknown>) => Promise<McpCallResult>
+type McpTransport = 'stdio' | 'sse' | 'http'
 export type McpProbe = { ok: boolean; transport: McpTransport; toolNames: string[]; error?: string; code?: 'env_ref_unresolved'; missingEnv?: string[] }
 
 export function mcpToolNameFor(provider: Provider | undefined, serverName: string, toolName: string): string {
@@ -120,7 +120,7 @@ export function mcpToolSet(serverName: string, tools: McpTool[], call: McpCall):
 
 export const isEnabledMcpServer = (server: McpServer): boolean => server.disabledReason === undefined
 
-export class McpServerDisabledError extends Error {
+class McpServerDisabledError extends Error {
     constructor(name: string) {
         super(`server "${name}" is disabled until it is enabled`)
     }
@@ -165,11 +165,11 @@ export async function prepareMcpServer(agentId: string, server: McpServer, env: 
     }
     const inputs = await mcpInputs(agentId, server, env, hubAgentId)
     const resolvable = inputs.resolvable
-    const known = withKnownEnvRefs(await withAuth(agentId, inputs.server), resolvable)
+    const known = withKnownEnvRefs(inputs.server, resolvable)
     const declared = { ...known, env: spawnSafeEnv(known.env) }
     const refused = templateRefusedEnvKeys(known.env)
     if (refused.length) throw new McpEnvRefError(server.name, unsetEnvRefs([...refused.map(key => known.env[key]!), ...Object.values(declared.env)], resolvable), refused)
-    const prepared = await withInstalledPackage(withHubHeaders(resolveServerSecrets(declared, resolvable), hubAgentId))
+    const prepared = await withInstalledPackage(withHubHeaders(await withAuth(agentId, resolveServerSecrets(declared, resolvable)), hubAgentId))
     const allowed = Object.fromEntries(Object.entries(prepared.env).filter(([key]) => Object.hasOwn(declared.env, key)))
     return { ...prepared, env: outsideAgentDir(allowed, agentDir(agentId)) }
 }

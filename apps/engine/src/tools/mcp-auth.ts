@@ -6,12 +6,13 @@ import type { McpServer } from '../agents/types.js'
 import { writeFileAtomic } from '../lib/atomic-write.js'
 import { logger } from '../lib/logger.js'
 import { assertPublicUrl, fetchPublic } from '../lib/public-fetch.js'
+import { withHubBaseUrl } from './mcp-resolve.js'
 
 const DEVICE_CLIENT_ID = 'hermes'
 const DEVICE_SCOPE = 'openid email offline_access'
 const REFRESH_SKEW_MS = 60_000
 
-export type StoredToken = {
+type StoredToken = {
     accessToken: string
     refreshToken?: string
     expiresAt?: number
@@ -20,13 +21,14 @@ export type StoredToken = {
     clientId?: string
     clientSecret?: string
     obtainedAt: number
+    origin?: string
 }
 
 export type DeviceAuth = { deviceEndpoint: string; tokenEndpoint: string }
 
 export type DeviceStart = { deviceCode: string; verificationUri: string; interval: number; expiresIn: number }
 
-export type PendingDevice = { auth: DeviceAuth; start: DeviceStart; startedAt: number }
+type PendingDevice = { auth: DeviceAuth; start: DeviceStart; startedAt: number; origin?: string }
 
 const trimSlash = (s: string) => s.replace(/\/+$/, '')
 
@@ -61,6 +63,11 @@ function isHttpUri(value: unknown): value is string {
     } catch {
         return false
     }
+}
+
+export function credentialOrigin(url: string | undefined): string | null {
+    const concrete = url === undefined ? '' : withHubBaseUrl(url)
+    return !concrete.includes('${') && isHttpUri(concrete) ? new URL(concrete).origin : null
 }
 
 export async function startDeviceFlow(auth: DeviceAuth): Promise<DeviceStart> {
@@ -173,6 +180,7 @@ async function refreshToken(auth: DeviceAuth, token: StoredToken): Promise<Store
 }
 
 export async function saveToken(agentId: string, name: string, token: StoredToken): Promise<void> {
+    if (!token.origin) throw new Error(`refusing to store a token for "${name}" without the origin it belongs to`)
     await mkdir(mcpDir(agentId), { recursive: true, mode: 0o700 })
     await writeFileAtomic(mcpTokenPath(agentId, name), JSON.stringify(token, null, 4), { mode: 0o600 })
 }
@@ -218,28 +226,30 @@ export async function clearPending(agentId: string, name: string): Promise<void>
 
 const inFlight = new Map<string, Promise<string | null>>()
 
-function ensureAccessToken(agentId: string, server: McpServer): Promise<string | null> {
-    const key = `${agentId}/${server.name}`
+function ensureAccessToken(agentId: string, server: McpServer, origin: string): Promise<string | null> {
+    const key = `${agentId}/${server.name}/${origin}`
     const pending = inFlight.get(key)
     if (pending) return pending
-    const task = loadFreshAccessToken(agentId, server).finally(() => inFlight.delete(key))
+    const task = loadFreshAccessToken(agentId, server, origin).finally(() => inFlight.delete(key))
     inFlight.set(key, task)
     return task
 }
 
-async function loadFreshAccessToken(agentId: string, server: McpServer): Promise<string | null> {
+async function loadFreshAccessToken(agentId: string, server: McpServer, origin: string): Promise<string | null> {
     const stored = await loadToken(agentId, server.name)
     if (!stored) return null
+    if (!stored.origin) {
+        logger.warn({ server: server.name }, 'mcp token stored without an origin dropped, sign in again')
+        await clearToken(agentId, server.name)
+        return null
+    }
+    if (stored.origin !== origin) return null
     const expired = stored.expiresAt !== undefined && stored.expiresAt - Date.now() < REFRESH_SKEW_MS
     if (!expired) return stored.accessToken
     try {
-        const refreshed = stored.tokenEndpoint
-            ? await refreshWithEndpoint(stored)
-            : server.url
-              ? await refreshToken(await discoverDeviceAuth(server.url), stored)
-              : null
+        const refreshed = stored.tokenEndpoint ? await refreshWithEndpoint(stored) : await refreshToken(await discoverDeviceAuth(stored.origin), stored)
         if (refreshed) {
-            await saveToken(agentId, server.name, refreshed)
+            await saveToken(agentId, server.name, { ...refreshed, origin: stored.origin })
             return refreshed.accessToken
         }
     } catch (e) {
@@ -249,18 +259,21 @@ async function loadFreshAccessToken(agentId: string, server: McpServer): Promise
 }
 
 export async function withAuth(agentId: string, server: McpServer): Promise<McpServer> {
-    if (!server.url) return server
-    const token = await ensureAccessToken(agentId, server)
+    const origin = credentialOrigin(server.url)
+    if (!origin) return server
+    const token = await ensureAccessToken(agentId, server, origin)
     if (!token) return server
     return { ...server, headers: { Authorization: `Bearer ${token}`, ...server.headers } }
 }
 
 export async function deviceLogin(agentId: string, server: McpServer, onPrompt: (start: DeviceStart) => void): Promise<StoredToken> {
     if (!server.url) throw new Error(`server "${server.name}" is stdio-based and does not use OAuth`)
+    const origin = credentialOrigin(server.url)
+    if (!origin) throw new Error(`server "${server.name}" has no http(s) url to sign in to`)
     const auth = await discoverDeviceAuth(server.url)
     const start = await startDeviceFlow(auth)
     onPrompt(start)
-    const token = await pollDeviceToken(auth, start, { onPending: () => {} })
+    const token = { ...(await pollDeviceToken(auth, start, { onPending: () => {} })), origin }
     await saveToken(agentId, server.name, token)
     return token
 }
