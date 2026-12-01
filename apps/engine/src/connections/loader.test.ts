@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
@@ -12,6 +12,7 @@ const { boxDefaultPath, connectionConfigPath, connectionDir, connectionEnvPath, 
 const { connectionExists, isConnected, listConnectionIds, loadConnectionFromDisk, toSummary } = await import('./loader.js')
 const { recordCredentialRejected } = await import('./credential-rejections.js')
 const { recordCliModels } = await import('./cli-models.js')
+const { forgetProviderCatalog, refreshProviderCatalog } = await import('./provider-catalog.js')
 
 const config = { name: 'Conn', provider: 'anthropic', models: ['m1'], extraModels: [], createdAt: '2026-01-01T00:00:00.000Z' } as const
 
@@ -52,7 +53,7 @@ describe('isConnected', () => {
 })
 
 describe('toSummary', () => {
-    it('carries the config and the verdict, never the credential', () => {
+    it('carries the config and the verdict, never the credential', async () => {
         const summary = toSummary(loaded('anthropic', { ANTHROPIC_API_KEY: 'sk-secret' }))
         expect(summary).toEqual({ id: 'cnx', ...config, connected: true, credentialRejected: false, planLimits: null, signIn: null, cliModels: null, providerModels: null, discoveredModels: DEFAULT_CONNECTION_MODELS.anthropic.map(id => ({ id, label: modelLabel(id), contextWindow: null })), discoveredModelsSource: 'engine_defaults', listsOwnModels: true })
         expect(toSummary(loaded('claude', {}))).toMatchObject({ discoveredModelsSource: 'engine_defaults', listsOwnModels: false })
@@ -61,6 +62,12 @@ describe('toSummary', () => {
         expect(toSummary(loaded('opencode', {}))).toMatchObject({ discoveredModelsSource: null, listsOwnModels: true })
         recordCliModels('cnx-cli', ['m-cli'], null, false)
         expect(toSummary(loaded('codex', {}, 'cnx-cli'))).toMatchObject({ discoveredModelsSource: 'cli', listsOwnModels: true })
+        const listed = loaded('openrouter', { OPENROUTER_API_KEY: 'sk-or' }, 'cnx-listed')
+        const fetchStub = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(readFileSync(resolve(import.meta.dirname, '__fixtures__/provider-models/openrouter.json'), 'utf8')))
+        await refreshProviderCatalog(listed)
+        fetchStub.mockRestore()
+        expect(toSummary(listed)).toMatchObject({ discoveredModelsSource: 'provider', listsOwnModels: true })
+        forgetProviderCatalog(listed.id)
         expect(JSON.stringify(summary)).not.toContain('sk-secret')
         expect(summary).not.toHaveProperty('env')
     })

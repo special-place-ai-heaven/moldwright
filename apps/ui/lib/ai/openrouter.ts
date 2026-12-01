@@ -4,7 +4,7 @@ import { OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 const OPENROUTER_DEFAULT_DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions'
 
 export function configuredUrl(value: string | undefined, fallback: string): string {
-    return (value?.trim() || fallback).replace(/\/+$/, '')
+    return value?.trim().replace(/\/+$/, '') || fallback
 }
 
 export function openrouterBaseUrl(): string {

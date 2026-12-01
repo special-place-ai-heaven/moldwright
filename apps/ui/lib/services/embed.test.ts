@@ -42,7 +42,7 @@ describe('embedText', () => {
             apiKey: 'embedding-key',
             baseURL: OPENROUTER_DEFAULT_BASE_URL,
         })
-        for (const [configured, used] of [['', OPENROUTER_DEFAULT_BASE_URL], ['   ', OPENROUTER_DEFAULT_BASE_URL], [' https://embed.example.com/v1 ', 'https://embed.example.com/v1']]) {
+        for (const [configured, used] of [['', OPENROUTER_DEFAULT_BASE_URL], ['   ', OPENROUTER_DEFAULT_BASE_URL], ['/', OPENROUTER_DEFAULT_BASE_URL], ['//', OPENROUTER_DEFAULT_BASE_URL], [' https://embed.example.com/v1 ', 'https://embed.example.com/v1']]) {
             process.env.RERUN_EMBED_BASE_URL = configured
             await embedText('hello')
             expect(createOpenAICompatible).toHaveBeenLastCalledWith(expect.objectContaining({ baseURL: used }))
