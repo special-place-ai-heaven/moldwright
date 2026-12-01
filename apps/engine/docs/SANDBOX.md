@@ -151,8 +151,13 @@ checkout), and a `.git`, `.git/config`, `.git/hooks`, `.git/info`, `.git/objects
 that is a symlink or not engine-owned, opening each without following symlinks. On `.git/config`,
 `.git/hooks`, `.git/info`, `.git/objects/info` and everything below them it must strip the coworker's
 access entries instead of granting them, then drop group and other write after the access lists (setfacl
-recomputes the mask), as `prepareJobTree` did. The C12.1 selftest step (below) proves the EBUSY and EROFS
-results on the real kernel.
+recomputes the mask), as `prepareJobTree` did. It must also refuse, as `prepareJobTree` did, a job folder
+`<job>` that is not canonical (its realpath is not the path itself), not exactly two levels below a
+configured extra root, or under an extra root that is or holds the data dir, and a spawn when the sandbox
+user is absent; open the extra root and then each of the two components below it with
+`O_RDONLY|O_DIRECTORY|O_NOFOLLOW`, refusing when one is not a real directory; fail closed unless every
+access entry was set; and change nothing above `<job>`. The C12.1 selftest step (below) proves the EBUSY
+and EROFS results on the real kernel.
 
 ### Job-scoped roots (C14)
 
