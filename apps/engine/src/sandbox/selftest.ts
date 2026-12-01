@@ -38,6 +38,8 @@ const SWAP_OK_MARKER = 'MW-SWAP-OK'
 const SWAP_RAN_MARKER = 'MW-SWAP-RAN'
 const NESTED_RAN_MARKER = 'MW-NESTED-RAN'
 const NESTED_REFUSAL_PREFIX = "mw-sbx: refused: spec: nested bind's parent is not a bind: "
+const REPOS_RAN_MARKER = 'MW-REPOS-RAN'
+const ENGINE_ONLY_REFUSAL_PREFIX = 'mw-sbx: refused: spec: path is engine-only: '
 const BIND_FD_UNSUPPORTED = /^bwrap: Unknown option --(ro-)?bind-fd/
 const STEP_TIMEOUT_SECONDS = 15
 const MS_PER_SECOND = 1000
@@ -52,6 +54,13 @@ const EGRESS_SOCKET_MODE = 0o660
 const SELFTEST_SUFFIX_BYTES = 8
 const WORK_ROOT = '/data/work'
 const WT_ROOT = join(WORK_ROOT, 'wt')
+const REPOS_ROOT = join(WORK_ROOT, 'repos')
+const GIT_CONFIG_ENV = {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'core.fsmonitor',
+    GIT_CONFIG_VALUE_0: '/bin/false',
+    GIT_CONFIG_PARAMETERS: "'core.fsmonitor=/bin/false'",
+}
 const WT_PARENT_MODE = 0o750
 const WT_DIR_MODE = 0o770
 const WT_FILE_MODE = 0o660
@@ -117,6 +126,29 @@ function unboundParentStep(wt: string): Step {
         env: { MW_SBX_SPEC: `rw ${wt}\nro ${wt}/.git/objects/info` },
         refusal: { stderrPrefix: NESTED_REFUSAL_PREFIX, forbiddenLine: NESTED_RAN_MARKER },
     }
+}
+
+function engineOnlyRepoStep(flag: 'ro' | 'rw', repo: string): Step {
+    return {
+        name: `the engine-only repos and git env step (${flag} repos)`,
+        prefix: 'repos',
+        command: LAUNCHER_PATH,
+        args: ['--', ECHO_PATH, REPOS_RAN_MARKER],
+        stdio: ['ignore', 'pipe', 'pipe'],
+        passLine: REPOS_RAN_MARKER,
+        env: { MW_SBX_SPEC: `${flag} ${repo}` },
+        refusal: { stderrPrefix: ENGINE_ONLY_REFUSAL_PREFIX, forbiddenLine: REPOS_RAN_MARKER },
+    }
+}
+
+const GIT_ENV_STEP: Step = {
+    name: 'the engine-only repos and git env step (git env)',
+    prefix: 'gitenv',
+    command: LAUNCHER_PATH,
+    args: ['--', PROBE_PATH, '--git-env'],
+    stdio: ['ignore', 'pipe', 'pipe'],
+    passLine: 'mw-sbx-probe: PASS git-env',
+    env: GIT_CONFIG_ENV,
 }
 
 type SwapCase = { name: string; flag: 'ro' | 'rw'; id: string; dest: string; refused: boolean }
@@ -345,6 +377,17 @@ async function runSwapStep(): Promise<SelftestResult> {
     }
 }
 
+async function runEngineOnlyStep(): Promise<SelftestResult> {
+    const repo = join(REPOS_ROOT, `selftest-${process.pid}-${randomBytes(SELFTEST_SUFFIX_BYTES).toString('hex')}`)
+    const output: string[] = []
+    for (const step of [engineOnlyRepoStep('ro', repo), engineOnlyRepoStep('rw', repo), GIT_ENV_STEP]) {
+        const result = await runStep(step)
+        output.push(...outputOf(step, result))
+        if (!stepPassed(step, result)) return stepResult(step, result, output)
+    }
+    return { passed: true, output }
+}
+
 export async function runSandboxSelftest(): Promise<SelftestResult> {
     try {
         const outer = await runStep(OUTER_STEP)
@@ -360,7 +403,10 @@ export async function runSandboxSelftest(): Promise<SelftestResult> {
         const gitWorktreeOutput = [...socketOutput, ...gitWorktree.output]
         if (!gitWorktree.passed) return { ...gitWorktree, output: gitWorktreeOutput }
         const swap = await runSwapStep()
-        return { ...swap, output: [...gitWorktreeOutput, ...swap.output] }
+        const swapOutput = [...gitWorktreeOutput, ...swap.output]
+        if (!swap.passed) return { ...swap, output: swapOutput }
+        const engineOnly = await runEngineOnlyStep()
+        return { ...engineOnly, output: [...swapOutput, ...engineOnly.output] }
     } catch (err) {
         return { passed: false, code: 'selftest_failed', reason: err instanceof Error ? err.message : String(err), output: [] }
     }

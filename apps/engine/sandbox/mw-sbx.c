@@ -20,7 +20,7 @@
 #define VERIFY "/usr/local/libexec/mw-sbx-verify"
 #define DATA_ROOT "/data"
 #define WT_ROOT "/data/work/wt/"
-#define REPOS_ROOT "/data/work/repos/"
+#define REPOS_ROOT "/data/work/repos"
 #define SBX_HOME_ROOT "/data/sbx-home/"
 #define EGRESS_ROOT "/run/mw-sbx/"
 #define MAX_BINDS 64
@@ -54,8 +54,8 @@ static const char *const FIXED_ARGS[] = {
 static const char *const FORBIDDEN_TREES[] = { "/proc", "/sys", "/dev", "/run", "/root", "/boot", "/tmp", "/home", "/var" };
 static const char *const RO_ONLY[] = { "/app", "/data/tools", "/data/mcp-packages", "/usr", "/etc" };
 static const char *const DATA_ALLOWED[] = { "/data/mcp-packages", "/data/shared", "/data/tools/bin", "/data/tools/everos-mcp", "/data/tools/uv-python" };
-static const char *const DATA_SEGMENT_ROOTS[] = { "/data/mcp-cwd/", WT_ROOT, REPOS_ROOT, SBX_HOME_ROOT };
-static const char *const ENV_DROPPED_PREFIXES[] = { "LD_", "MALLOC_", "MW_SBX_" };
+static const char *const DATA_SEGMENT_ROOTS[] = { "/data/mcp-cwd/", WT_ROOT, SBX_HOME_ROOT };
+static const char *const ENV_DROPPED_PREFIXES[] = { "LD_", "MALLOC_", "MW_SBX_", "GIT_CONFIG" };
 static const char *const ENV_DROPPED_NAMES[] = { "GCONV_PATH", "GLIBC_TUNABLES", "LOCPATH", "HOSTALIASES", "RES_OPTIONS", "LOCALDOMAIN", "NLSPATH", "TMPDIR", "GETCONF_DIR", "NIS_PATH", "RESOLV_HOST_CONF", "TZDIR", "MW_SBX_VERIFIED" };
 static const char *const ENV_KEPT_NAMES[] = { "PATH", "HOME", "LANG", "TERM", "TZ" };
 #define ENV_KEPT_PREFIX "LC_"
@@ -139,6 +139,7 @@ static enum pin_kind check_path(const char *path, int writable) {
     for (size_t i = 0; writable && i < sizeof RO_ONLY / sizeof RO_ONLY[0]; i++) {
         if (is_under(path, RO_ONLY[i])) refuse_path("path is read-only only", path);
     }
+    if (is_under(path, REPOS_ROOT)) refuse_path("path is engine-only", path);
     if (is_under(path, DATA_ROOT) && !data_path_allowed(path)) refuse_path("path is not allowed under /data", path);
     return PIN_TREE;
 }

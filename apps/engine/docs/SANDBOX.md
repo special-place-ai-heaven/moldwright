@@ -31,11 +31,14 @@ bind lines, one cwd, 64 env lines, each line under 4096 bytes. `env` is describe
 A path must be absolute and canonical (no symlinks, `.`, `..`, `//`, trailing `/`, checked by the pinning
 below), not `/`, and not in `/proc`, `/sys`, `/dev`, `/run`, `/root`, `/boot`, `/tmp`, `/home` or `/var`
 (`/var/tmp` would be state shared across sandboxes). Under `/data` only these trees are allowed: `/data/agents/<id>/workspace`,
-`/data/mcp-cwd/<id>`, `/data/work/wt/<id>`, `/data/work/repos/<id>`, `/data/sbx-home/<id>`,
+`/data/mcp-cwd/<id>`, `/data/work/wt/<id>`, `/data/sbx-home/<id>`,
 `/data/mcp-packages`, `/data/shared`, `/data/tools/bin`, `/data/tools/everos-mcp`,
 `/data/tools/uv-python`. The `<id>` trees allow the segment and anything below it; the bare roots
-(`/data/work`, `/data/work/wt`, `/data/work/repos`, `/data/sbx-home`) stay refused. The roots are
-constants at the top of `mw-sbx.c`. Agent folders, `.env` files, connections and the databases stay out.
+(`/data/work`, `/data/work/wt`, `/data/sbx-home`) stay refused. The roots are
+constants at the top of `mw-sbx.c`. `/data/work/repos` is engine-only (BRUCE callermap item 2): the
+root and everything below it is refused for `ro`, `rw` and `cwd` with `path is engine-only`, checked
+before the `/data` allow-list. The shared clones there hold factory git and every job's history; jobs
+use standalone clones under `/data/work/wt`, so no coworker shape needs them. Agent folders, `.env` files, connections and the databases stay out.
 
 Bind order matters: bwrap applies the binds in spec order, so a later bind hides whatever an earlier
 one put at or below its path. A nested line must therefore come after its parent; a bind that sits at
@@ -139,7 +142,7 @@ The launcher builds a new environment for bwrap instead of passing its own. It k
 everything else is dropped, so a secret in the engine's environment never reaches the sandbox unless the
 spec names it (BRUCE triage F3). Entries without `=` are dropped too. The deny list stays as a second
 filter on top of the keep list and as the refusal list for `env` lines: names starting with `LD_`,
-`MALLOC_` or `MW_SBX_`, and `GCONV_PATH`, `GLIBC_TUNABLES`, `LOCPATH`, `HOSTALIASES`, `RES_OPTIONS`,
+`MALLOC_`, `MW_SBX_` or `GIT_CONFIG`, and `GCONV_PATH`, `GLIBC_TUNABLES`, `LOCPATH`, `HOSTALIASES`, `RES_OPTIONS`,
 `LOCALDOMAIN`, `NLSPATH`, `TMPDIR`, `GETCONF_DIR`, `NIS_PATH`, `RESOLV_HOST_CONF`, `TZDIR` and
 `MW_SBX_VERIFIED`. Then exactly one `TMPDIR=/tmp` is added. Matching is on the whole name (the bytes
 before the first `=`), so `PATHX` and `XLD_PRELOAD` are dropped unless an `env` line names them.
@@ -147,7 +150,11 @@ before the first `=`), so `PATHX` and `XLD_PRELOAD` are dropped unless an `env` 
 `env <NAME>`: NAME matches `[A-Za-z_][A-Za-z0-9_]*` (else `env name is not [A-Za-z_][A-Za-z0-9_]*`, which
 also refuses `env A B` and `env A=B`), appears once (else `env name is given twice`), is not on the deny
 list above (else `env name is not allowed`), and there are at most 64 such lines. The `MW_SBX_` prefix
-covers `MW_SBX_SPEC` and the verifier's marker, so neither can be passed in from outside.
+covers `MW_SBX_SPEC` and the verifier's marker, so neither can be passed in from outside. The
+`GIT_CONFIG` prefix (BRUCE callermap item 1, defence in depth) covers `GIT_CONFIG`, `GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`,
+`GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`: git config injected through the environment (such as a
+credential helper) never reaches the sandbox, even when an `env` line asks for it.
 bwrap here is not setuid, so glibc's secure-exec cleanup does not run for it or for the command; the
 scrub does not rely on the launcher's own startup cleanup either. `TMPDIR` is set explicitly because
 glibc's secure-exec strips it from the launcher (it has file caps), so the command would otherwise run
@@ -203,7 +210,7 @@ mounted differ, and the verifier exits 125 when the dest path no longer leads to
 
 The marker exists so the selftest can prove the launcher put the verifier in front of the command
 (LINUS N1): the launcher drops any incoming `MW_SBX_VERIFIED` (keep list, and the `MW_SBX_` deny prefix
-so `env` cannot name it), and the probe's `--inner`, `--connect` and `--git-wt` modes fail unless it
+so `env` cannot name it), and the probe's `--inner`, `--connect`, `--git-wt` and `--git-env` modes fail unless it
 equals the expected bind count. A launcher that skipped the verifier fails every one of those steps.
 
 ## Selftest
@@ -220,7 +227,7 @@ spawned with a fourth pipe so fd 3 is open in the launcher and the probe proves 
   triage F8).
 - AppArmor label: every probe mode reads `/proc/self/attr/current` (trailing newline or NUL trimmed) and
   requires exactly `moldwright-engine (enforce)` in `--outer` and `moldwright-engine//mw-sbx (enforce)`
-  in `--inner`, `--connect` and `--git-wt`. Without the engine profile (the docker-default CI control)
+  in `--inner`, `--connect`, `--git-wt` and `--git-env`. Without the engine profile (the docker-default CI control)
   step A fails, so the selftest reports `sandbox: unavailable: the outer probe failed: apparmor label:
   docker-default (enforce)`; a host that never moved the launcher into the child profile fails step B.
 - Outer only: a read of `/sys/firmware/dmi/tables/DMI` fails with a denial. A host with no DMI table
@@ -262,6 +269,15 @@ spawned with a fourth pipe so fd 3 is open in the launcher and the probe proves 
   verifier exactly the expectations a swap would violate and proves it refuses them on the real kernel
   and mounts. It is an ordinary user command and can only make the verifier refuse itself. The control
   proves the refusals are not the outer verifier failing. The directory is removed afterwards.
+- Engine-only repos and git env (step F, after E passes): `mw-sbx -- /bin/echo MW-REPOS-RAN` with
+  `MW_SBX_SPEC=ro /data/work/repos/selftest-<pid>-<hex>`, then the same with `rw`, must each exit 125
+  with a `mw-sbx: refused: spec: path is engine-only:` line and never print the marker. Nothing is
+  created under `/data/work/repos`: the string policy refuses before the path is pinned. Then
+  `mw-sbx -- mw-sbx-probe --git-env` with an empty spec, spawned with `GIT_CONFIG_COUNT=1`,
+  `GIT_CONFIG_KEY_0=core.fsmonitor`, `GIT_CONFIG_VALUE_0=/bin/false` and
+  `GIT_CONFIG_PARAMETERS='core.fsmonitor=/bin/false'`: the probe checks the label, that
+  `MW_SBX_VERIFIED` is `0`, and that no environment name starts with `GIT_CONFIG` (it never prints a
+  value), then prints `mw-sbx-probe: PASS git-env`.
 
 `mw-sbx-test.c` runs during the image build (sandbox stage) and never reaches the runtime image; it
 needs no root, network or bwrap. It includes `mw-sbx.c` and `mw-sbx-verify.c` in one unit and replaces
@@ -280,7 +296,8 @@ and EPERM refused), runs the verifier's `main` in a child twice (count 0 then `/
 `MW_SBX_VERIFIED` is `0` over a preset junk value; a wrong inode on `/` refuses with 125 and an `atexit`
 hook proves the marker was never set), and checks the environment scrub against fixed lists: the keep
 list alone, then with `env FOO` and `env XLD_PRELOAD` parsed from a spec and `LD_PRELOAD` forced into
-the name list to prove the deny list still drops it.
+the name list to prove the deny list still drops it, and once more with `GIT_CONFIG_COUNT` forced in;
+every `GIT_CONFIG*` entry of the input is dropped in all three.
 
 It runs from a child of the engine, never as a `docker exec` command: runc still holds its own
 capabilities at that exec, which bypasses the file mode and lets a wrong setup pass.

@@ -21,6 +21,7 @@
 #define ENGINE_LABEL "moldwright-engine (enforce)"
 #define SANDBOX_LABEL "moldwright-engine//mw-sbx (enforce)"
 #define VERIFIED_ENV "MW_SBX_VERIFIED"
+#define GIT_CONFIG_PREFIX "GIT_CONFIG"
 
 extern char **environ;
 
@@ -292,6 +293,15 @@ static void check_env(void) {
     else fail("env TMPDIR=/tmp", tmpdir ? tmpdir : "unset");
 }
 
+static void check_no_git_config_env(void) {
+    int has_git_config = 0;
+    for (char **entry = environ; entry && *entry; entry++) {
+        if (strncmp(*entry, GIT_CONFIG_PREFIX, strlen(GIT_CONFIG_PREFIX)) == 0) has_git_config = 1;
+    }
+    if (has_git_config) fail("no GIT_CONFIG_* in env", "a GIT_CONFIG variable is set");
+    else ok("no GIT_CONFIG_* in env");
+}
+
 static void check_unix_connect(const char *path) {
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof addr);
@@ -486,6 +496,12 @@ int main(int argc, char **argv) {
             return finish("git-wt");
         }
     }
-    fprintf(stderr, "usage: mw-sbx-probe --outer | mw-sbx-probe --inner user=N mnt=N pid=N net=N ipc=N uts=N | mw-sbx-probe --connect /run/mw-sbx/<dir>/<socket> <count> | mw-sbx-probe --git-wt /data/work/wt/<id> <count>\n");
+    if (argc == 2 && strcmp(argv[1], "--git-env") == 0) {
+        check_label(SANDBOX_LABEL);
+        check_verified("0");
+        check_no_git_config_env();
+        return finish("git-env");
+    }
+    fprintf(stderr, "usage: mw-sbx-probe --outer | mw-sbx-probe --inner user=N mnt=N pid=N net=N ipc=N uts=N | mw-sbx-probe --connect /run/mw-sbx/<dir>/<socket> <count> | mw-sbx-probe --git-wt /data/work/wt/<id> <count> | mw-sbx-probe --git-env\n");
     return 2;
 }

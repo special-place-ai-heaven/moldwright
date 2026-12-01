@@ -130,7 +130,6 @@ static const char *const ACCEPTED[] = {
     "ro /run/mw-sbx/a",
     "rw /data/work/wt/a",
     "rw /data/work/wt/a/sub",
-    "rw /data/work/repos/a",
     "rw /data/sbx-home/a",
     "ro /app",
     "ro /etc",
@@ -183,7 +182,6 @@ static const char *const REFUSED[] = {
     "rw /data/mcp-packages",
     "rw /data/work/wt",
     "rw /data/work",
-    "rw /data/work/repos",
     "rw /data/sbx-home",
     "rw /data/work/wt/a/../b",
     "rw /data/work/other/a",
@@ -217,6 +215,7 @@ static const struct expected_refusal PIN_REFUSED[] = {
 #define NESTED_REFUSAL "nested bind's parent is not a bind"
 #define ENV_NAME_REFUSAL "env name is not [A-Za-z_][A-Za-z0-9_]*"
 #define ENV_DENIED_REFUSAL "env name is not allowed"
+#define ENGINE_ONLY_REFUSAL "path is engine-only: "
 
 static const struct expected_refusal RULE_REFUSED[] = {
     { "rw /data/work/wt/a\nro /data/work/wt/a/.git/objects/info", NESTED_REFUSAL },
@@ -228,6 +227,16 @@ static const struct expected_refusal RULE_REFUSED[] = {
     { "env TMPDIR", ENV_DENIED_REFUSAL },
     { "env MW_SBX_VERIFIED", ENV_DENIED_REFUSAL },
     { "env MW_SBX_SPEC", ENV_DENIED_REFUSAL },
+    { "env GIT_CONFIG_COUNT", ENV_DENIED_REFUSAL },
+    { "env GIT_CONFIG_PARAMETERS", ENV_DENIED_REFUSAL },
+    { "env GIT_CONFIG", ENV_DENIED_REFUSAL },
+    { "env GIT_CONFIG_KEY_0", ENV_DENIED_REFUSAL },
+    { "ro /data/work/repos/a", ENGINE_ONLY_REFUSAL },
+    { "rw /data/work/repos/a", ENGINE_ONLY_REFUSAL },
+    { "ro /data/work/repos", ENGINE_ONLY_REFUSAL },
+    { "rw /data/work/repos", ENGINE_ONLY_REFUSAL },
+    { "ro /data/work/repos/a/.git/config", ENGINE_ONLY_REFUSAL },
+    { "rw /data/work/wt/a\ncwd /data/work/repos/a", ENGINE_ONLY_REFUSAL },
     { "env 1BAD", ENV_NAME_REFUSAL },
     { "env A B", ENV_NAME_REFUSAL },
     { "env A=B", ENV_NAME_REFUSAL },
@@ -423,7 +432,9 @@ static void env_case(const char *spec, const char *unchecked_name, const char *c
         "GLIBC_TUNABLES=x", "LOCPATH=/x", "MALLOC_ARENA_MAX=1", "MALLOC_CHECK_=3", "HOSTALIASES=/x",
         "RES_OPTIONS=x", "LOCALDOMAIN=x", "NLSPATH=/x", "TMPDIR=/evil", "LD_BROKEN", "HOME=/h",
         "XLD_PRELOAD=keep", "GETCONF_DIR=/x", "NIS_PATH=x", "RESOLV_HOST_CONF=/x", "TZDIR=/x", "LANG=C",
-        "LC_ALL=C", "TERM=xterm", "TZ=UTC", "FOO=1", "SECRET_TOKEN=x", "MW_SBX_VERIFIED=9", "PATHX=/x", "PATH", NULL,
+        "LC_ALL=C", "TERM=xterm", "TZ=UTC", "FOO=1", "SECRET_TOKEN=x", "MW_SBX_VERIFIED=9", "PATHX=/x", "PATH",
+        "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=x", "GIT_CONFIG_VALUE_0=y", "GIT_CONFIG_PARAMETERS='x'",
+        "GIT_CONFIG_GLOBAL=/x", "GIT_CONFIG_SYSTEM=/x", "GIT_CONFIG=/x", NULL,
     };
     char *copy = strdup(spec);
     if (!copy) {
@@ -452,6 +463,7 @@ static void env_cases(void) {
     static const char *const named[] = { "PATH=/usr/bin", "HOME=/h", "XLD_PRELOAD=keep", "LANG=C", "LC_ALL=C", "TERM=xterm", "TZ=UTC", "FOO=1", "TMPDIR=/tmp" };
     env_case("", NULL, kept, sizeof kept / sizeof kept[0]);
     env_case("env FOO\nenv XLD_PRELOAD", "LD_PRELOAD", named, sizeof named / sizeof named[0]);
+    env_case("env FOO\nenv XLD_PRELOAD", "GIT_CONFIG_COUNT", named, sizeof named / sizeof named[0]);
 }
 
 static char too_many_env[(MAX_ENV_NAMES + 1) * 8];
