@@ -142,9 +142,17 @@ A later change that enables the grants must emit, in this order:
    `objects/info` was not a bind, so renaming it moved the ro file away (BRUCE triage F2), and the
    parent rule above now refuses that line.
 
-A bind needs a source, so that change must also make sure `objects` and `objects/info` exist before the
-spawn. A gitlink `.git` (a file pointing elsewhere, not a directory) stays refused. The C12.1 selftest
-step (below) proves the EBUSY and EROFS results on the real kernel.
+A bind needs a source, so that change must also make sure `.git/hooks`, `.git/info`, `.git/objects` and
+`.git/objects/info` exist before the spawn. The removed `prepareJobTree` created `.git/hooks`, `.git/info`
+and `.git/objects/info` when they were missing (and `.git/objects` too), each as an engine-owned
+directory; it never created `.git/config`. A gitlink `.git` (a file pointing elsewhere, not a directory)
+stays refused. That change must also refuse, as `prepareJobTree` did, a missing `.git` (not a git
+checkout), and a `.git`, `.git/config`, `.git/hooks`, `.git/info`, `.git/objects` or `.git/objects/info`
+that is a symlink or not engine-owned, opening each without following symlinks. On `.git/config`,
+`.git/hooks`, `.git/info`, `.git/objects/info` and everything below them it must strip the coworker's
+access entries instead of granting them, then drop group and other write after the access lists (setfacl
+recomputes the mask), as `prepareJobTree` did. The C12.1 selftest step (below) proves the EBUSY and EROFS
+results on the real kernel.
 
 ### Job-scoped roots (C14)
 
