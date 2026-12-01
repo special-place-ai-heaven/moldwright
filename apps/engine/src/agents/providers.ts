@@ -22,8 +22,7 @@ import { sandboxedClaudeSpawn } from '../sandbox/claude-spawn.js'
 import { openSandbox } from '../sandbox/sandbox-exec.js'
 import { sandboxedCodexAppServer, sandboxedCodexExec } from './codex-sandbox.js'
 import { newId } from '../lib/ids.js'
-import { resolveTransport } from '../tools/mcp.js'
-import { relayMcpServer, type RunMcpServer } from '../tools/mcp-relay.js'
+import { codexRelayMcpServer, relayMcpServer, type RunMcpServer } from '../tools/mcp-relay.js'
 import { claudeContextCapture, type ClaudeContextCapture, type CompactListener, type HandoverTarget } from './claude-context.js'
 import { claudeScreenshotMiddleware } from './claude-stream.js'
 import { codexMcpCompatibilityMiddleware } from './codex-stream.js'
@@ -145,14 +144,6 @@ function bridgeableTools(tools: ToolSet): ToolSet {
     return out
 }
 
-function nativeMcpEntry(server: McpServer): McpServerConfig | null {
-    const kind = resolveTransport(server)
-    if (kind === 'stdio') return server.command ? { type: 'stdio', command: server.command, args: server.args, env: server.env } : null
-    if (!server.url) return null
-    if (kind === 'http') return { type: 'http', url: server.url, headers: server.headers }
-    return { type: 'sse', url: server.url, headers: server.headers }
-}
-
 export type ScreenshotLookup = (id: string) => StoredScreenshot | undefined
 
 type BridgedTool = ToolSet[string]
@@ -200,22 +191,11 @@ export function claudeMcpConfig(tools?: ToolSet, mcpServers: RunMcpServer[] = []
         allowedTools.push(...names.map(n => `mcp__${BRIDGE_SERVER_NAME}__${n}`))
     }
     for (const server of mcpServers) {
-        const entry = server.relay ? relayMcpServer(server.relay, BRIDGE_TOOL_TIMEOUT_SEC * 1000) : nativeMcpEntry(server)
-        if (!entry || server.name === BRIDGE_SERVER_NAME) continue
-        servers[server.name] = entry
-        const picked = server.tools ?? []
-        if (!server.relay && picked.length) allowedTools.push(...picked.map(tool => `mcp__${server.name}__${tool}`))
-        else allowedTools.push(`mcp__${server.name}`)
+        if (!server.relay || server.name === BRIDGE_SERVER_NAME) continue
+        servers[server.name] = relayMcpServer(server.relay, BRIDGE_TOOL_TIMEOUT_SEC * 1000)
+        allowedTools.push(`mcp__${server.name}`)
     }
     return { mcpServers: servers, allowedTools, toolAliases: Object.fromEntries(names.map(n => [n, `mcp__${BRIDGE_SERVER_NAME}__${n}`])) }
-}
-
-function codexNativeMcpEntry(server: McpServer): CodexMcpServerConfig | null {
-    const kind = resolveTransport(server)
-    const enabled = server.tools?.length ? { enabledTools: server.tools } : {}
-    if (kind === 'stdio') return server.command ? { transport: 'stdio', command: server.command, args: server.args, env: server.env, ...enabled } : null
-    if (kind === 'http' && server.url) return { transport: 'http', url: server.url, httpHeaders: server.headers, ...enabled }
-    return null
 }
 
 function codexBridgedTools(tools: ToolSet): LocalTool[] {
@@ -229,14 +209,13 @@ function codexBridgedTools(tools: ToolSet): LocalTool[] {
     )
 }
 
-export function codexMcpConfig(tools?: ToolSet, mcpServers: McpServer[] = []): Record<string, CodexMcpServerConfig> {
+export function codexMcpConfig(tools?: ToolSet, mcpServers: RunMcpServer[] = []): Record<string, CodexMcpServerConfig> {
     const servers: Record<string, CodexMcpServerConfig> = {}
     const bridged = tools ? codexBridgedTools(tools) : []
     if (bridged.length) servers[BRIDGE_SERVER_NAME] = createSdkMcpServer({ name: BRIDGE_SERVER_NAME, tools: bridged })
     for (const server of mcpServers) {
-        const entry = codexNativeMcpEntry(server)
-        if (!entry || server.name === BRIDGE_SERVER_NAME) continue
-        servers[server.name] = entry
+        if (!server.relay || server.name === BRIDGE_SERVER_NAME) continue
+        servers[server.name] = codexRelayMcpServer(server.relay, BRIDGE_TOOL_TIMEOUT_SEC * 1000)
     }
     return servers
 }

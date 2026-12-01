@@ -1,6 +1,7 @@
 import { McpServer as SdkMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpSdkServerConfigWithInstance } from 'ai-sdk-provider-claude-code'
+import { createSdkMcpServer, type SdkMcpServer as CodexSdkMcpServer } from 'ai-sdk-provider-codex-cli'
 import type { LoadedAgent, McpServer } from '../agents/types.js'
 import { acquireMcp, agentMcpSpawn, type PooledMcp } from './mcp-pool.js'
 import { modelReadyMcpTool } from './mcp.js'
@@ -19,6 +20,19 @@ export function relayMcpServer(relay: PooledMcp, toolTimeoutMs: number): McpSdkS
         }
     })
     return { type: 'sdk', name: relay.name, instance: server }
+}
+
+export function codexRelayMcpServer(relay: PooledMcp, toolTimeoutMs: number): CodexSdkMcpServer {
+    const tools = relay.tools.map(tool => modelReadyMcpTool(relay.name, tool))
+    return createSdkMcpServer({
+        name: relay.name,
+        tools: tools.map(tool => ({
+            name: tool.name,
+            description: tool.description ?? tool.name,
+            inputSchema: tool.inputSchema,
+            execute: async params => (await relay.call(tool.name, (params ?? {}) as Record<string, unknown>, { timeout: toolTimeoutMs })).content,
+        })),
+    })
 }
 
 export async function withPooledRelays(agent: Pick<LoadedAgent, 'id' | 'env' | 'config'>, servers: McpServer[]): Promise<RunMcpServer[]> {

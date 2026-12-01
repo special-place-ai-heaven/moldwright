@@ -487,7 +487,7 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
             return buildTools(ctx)
         })
         const preparedP = CLI_PROVIDERS.has(provider) ? preparedMcpServers(agent) : Promise.resolve([])
-        const mcpServersP = provider === 'claude' ? preparedP.then(servers => withPooledRelays(agent, servers)) : preparedP
+        const mcpServersP = preparedP.then(servers => withPooledRelays(agent, servers))
         cliAuthP = ensureCliAuth(provider, connection)
 
         void syncAgentStatus(agent.id).catch(err => logger.warn({ err: String(err), agent: agent.id }, 'syncAgentStatus failed'))
