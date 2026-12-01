@@ -9,6 +9,10 @@
             "label": "Anmeldung",
             "description": "Wie du dich bei diesem Konto anmelden kannst."
         },
+        "security": {
+            "label": "Sicherheit",
+            "description": "Bestätigung in zwei Schritten, Passkeys und wo du angemeldet bist."
+        },
         "language": {
             "label": "Sprache",
             "description": "Die Sprache, in der Moldwright mit dir spricht."
@@ -89,5 +93,94 @@
         },
         "submit": "Konto löschen",
         "failed": "Dein Konto konnte nicht gelöscht werden."
+    },
+    "security": {
+        "twoStep": "Bestätigung in zwei Schritten",
+        "hint": "Ein weiterer Schritt nach der Anmeldung.",
+        "on": "An",
+        "remove": "Entfernen",
+        "app": {
+            "title": "Authenticator-App",
+            "description": "Ein 6-stelliger Code aus deiner App.",
+            "added": "Hinzugefügt am {date}",
+            "setUp": "Einrichten",
+            "removeTitle": "Authenticator-App entfernen?"
+        },
+        "passkeys": {
+            "title": "Passkeys",
+            "description": "Touch ID, Face ID oder ein Sicherheitsschlüssel.",
+            "add": "Hinzufügen",
+            "addInBrowser": "Füge einen Passkey in deinem Browser hinzu: Diese App kann Touch ID und Windows Hello nicht erreichen.",
+            "rename": "Umbenennen",
+            "used": "Hinzugefügt am {added} · zuletzt genutzt {used}",
+            "neverUsed": "Hinzugefügt am {added} · nie genutzt",
+            "removeTitle": "{name} entfernen?",
+            "failed": "Der Passkey wurde nicht hinzugefügt. Versuch es erneut."
+        },
+        "lastMethod": "Das ist deine letzte Methode: Die Bestätigung in zwei Schritten wird ausgeschaltet und deine Backup-Codes funktionieren nicht mehr.",
+        "backup": {
+            "title": "Backup-Codes",
+            "description": "{left, number} von {total, number} übrig.",
+            "newCodes": "Neue Codes",
+            "newTitle": "Neue Backup-Codes erstellen?",
+            "newDescription": "Die Codes, die du gespeichert hast, funktionieren nicht mehr."
+        },
+        "sessions": {
+            "title": "Wo du angemeldet bist",
+            "thisDevice": "Dieses Gerät",
+            "signOut": "Abmelden",
+            "signOutOthers": "Überall sonst abmelden",
+            "signOutOthersTitle": "Überall sonst abmelden?",
+            "signOutOthersDescription": "Jeder andere Browser und jede andere App, die bei diesem Konto angemeldet ist, muss sich neu anmelden.",
+            "signedOut": "Abgemeldet",
+            "activeNow": "Gerade aktiv",
+            "device": {
+                "browserOn": "{browser} auf {os}",
+                "browser": "{browser}",
+                "browserOnOs": "Browser auf {os}",
+                "desktopOn": "Moldwright-Desktop-App auf {os}",
+                "desktop": "Moldwright-Desktop-App",
+                "ios": "Moldwright für iPhone",
+                "android": "Moldwright für Android",
+                "unknown": "Unbekanntes Gerät"
+            }
+        },
+        "setup": {
+            "app": {
+                "title": "Authenticator-App einrichten",
+                "scan": "Scanne ihn mit deiner App oder gib den Schlüssel ein.",
+                "copyKey": "Schlüssel kopieren",
+                "keyCopied": "Schlüssel kopiert",
+                "codeLabel": "Der 6-stellige Code aus deiner App",
+                "confirm": "Bestätigen",
+                "wrong": "Dieser Code stimmt nicht. Prüfe die Uhrzeit auf deinem Handy und versuch den nächsten.",
+                "qrAlt": "QR-Code zum Scannen mit deiner Authenticator-App"
+            },
+            "codes": {
+                "title": "Speichere deine Backup-Codes",
+                "intro": "Wenn du dein Handy und deine Passkeys verlierst, öffnet jeder Code dein Konto einmal. Sie werden nicht noch einmal angezeigt.",
+                "copy": "Kopieren",
+                "download": "Herunterladen",
+                "saved": "Ich habe sie gespeichert",
+                "copied": "Codes kopiert",
+                "fileHeading": "Moldwright-Backup-Codes für {account}. Jeder Code öffnet dein Konto einmal."
+            },
+            "passkey": {
+                "title": "Benenne diesen Passkey",
+                "renameTitle": "Diesen Passkey umbenennen",
+                "added": "Passkey hinzugefügt",
+                "hint": "Gib ihm einen Namen, den du in der Liste wiedererkennst.",
+                "save": "Speichern"
+            }
+        },
+        "passkeyNames": {
+            "mac": "Mac (Touch ID)",
+            "iphone": "iPhone (Face ID)",
+            "ipad": "iPad",
+            "windows": "Windows Hello",
+            "android": "Android",
+            "chromebook": "Chromebook",
+            "passkey": "Passkey"
+        }
     }
 }

@@ -14,6 +14,7 @@ import { PHONE_FAILURE_CODES, type PhoneFailure } from '@/lib/phone/failure-mess
 import { isPhoneCountry, toE164 } from '@/lib/phone/normalize'
 import { VERIFICATION_CODE_LENGTH, verificationLanguage, type VerificationChannel } from '@/lib/phone/verification'
 import { createClient } from '@/supabase/server'
+import { readSettledUser } from '@/lib/auth/two-step/gate'
 
 export type PhoneActionRefusal = ActionFailure & { reason: PhoneFailure; retryAfterSeconds?: number }
 export type PhoneActionResult = { ok: true } | PhoneActionRefusal
@@ -48,9 +49,8 @@ function sendRefused(result: { error: PhoneFailure; retryAfterSeconds?: number }
 const callerLanguage = (requestHeaders: Headers) => verificationLanguage(requestHeaders.get('accept-language'))
 
 async function accountUserId(): Promise<string | null> {
-    const supabase = await createClient()
-    const { data } = await supabase.auth.getUser()
-    return data.user && !data.user.is_anonymous ? data.user.id : null
+    const user = await readSettledUser(await createClient())
+    return user && !user.is_anonymous ? user.id : null
 }
 
 export async function skipPhoneStepAction(): Promise<PhoneActionResult> {
@@ -96,9 +96,8 @@ export async function verifyPhoneSignInCodeAction(input: z.input<typeof signInSc
 }
 
 async function signedInAccount(): Promise<PhoneAccount | null> {
-    const supabase = await createClient()
-    const { data } = await supabase.auth.getUser()
-    return data.user && !data.user.is_anonymous ? { id: data.user.id, email: data.user.email ?? null } : null
+    const user = await readSettledUser(await createClient())
+    return user && !user.is_anonymous ? { id: user.id, email: user.email ?? null } : null
 }
 
 const signInFirst = (): PhoneActionRefusal => ({ ...failure('signInToChangeNumber'), reason: 'signed_out' })

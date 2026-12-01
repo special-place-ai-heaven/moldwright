@@ -1,6 +1,8 @@
 import { createClient, getRequestAccessToken, getRequestWorkspaceId } from '@/supabase/server'
 import type { Enums } from '@/app/api/database.types'
 import { cache } from 'react'
+import type { User } from '@supabase/supabase-js'
+import { readAccount, readSettledUser } from '@/lib/auth/two-step/gate'
 import { selectMaybeSingle, selectSingle } from '../supabase-helpers'
 
 export const getSessionWorkspace = cache(async () => {
@@ -27,12 +29,22 @@ export const getSessionWorkspace = cache(async () => {
 export const getServerSession = cache(async () => {
     const { supabase, user, workspaceRefused } = await getSessionWorkspace()
 
-    const [{ data: workspace }, { data: authUser }] = await Promise.all([
+    const [{ data: workspace }, authUser] = await Promise.all([
         user && !workspaceRefused
             ? selectSingle(supabase, 'workspaces', ['id', 'name', 'icon_url', 'plan', 'max_agents', 'max_seats', 'model_access', 'custom_integrations', 'subscription_status', 'current_period_end', 'trial_ends_at', 'is_sandbox', 'onboarded_at', 'price_arm', 'locale'] as const, { id: user.workspace_id })
             : Promise.resolve({ data: null }),
-        getRequestAccessToken().then(token => supabase.auth.getUser(token ?? undefined)),
+        getRequestAccessToken().then(token => readSettledUser(supabase, token)),
     ])
 
-    return { user, workspace, workspaceRefused, session: authUser?.user, isAnonymous: authUser?.user?.is_anonymous ?? false }
+    return { user, workspace, workspaceRefused, session: authUser ?? undefined, isAnonymous: authUser?.is_anonymous ?? false }
 })
+
+export async function getAuthUser(): Promise<User | null> {
+    const [supabase, token] = await Promise.all([createClient(), getRequestAccessToken()])
+    return readSettledUser(supabase, token)
+}
+
+export async function getSigningInAccount(): Promise<{ user: User; pending: boolean } | null> {
+    const [supabase, token] = await Promise.all([createClient(), getRequestAccessToken()])
+    return readAccount(supabase, token)
+}

@@ -8,7 +8,7 @@ export const DIALOG_TABS_HEADER = 'gap-1 px-4 pt-4 pb-2 sm:px-6'
 
 export function DialogTabs<T extends string>({ tabs, tab, onTabChange, header, children }: { tabs: readonly { value: T; label: string }[]; tab: T; onTabChange: (tab: T) => void; header: ReactNode; children: ReactNode }) {
     return (
-        <Tabs value={tab} onValueChange={value => onTabChange(value as T)} className="min-h-0 w-full flex-1 sm:h-[min(40rem,88dvh)]">
+        <Tabs value={tab} onValueChange={value => onTabChange(value as T)} className="min-h-0 w-full min-w-0 flex-1 sm:h-[min(40rem,88dvh)]">
             <div className="shrink-0 border-b">
                 {header}
                 <TabsList className="max-w-full overflow-x-auto px-1 [scrollbar-width:none] sm:px-3">
