@@ -378,6 +378,26 @@ describe('resolveModel on the codex subscription', () => {
         expect(codexAppServerCalls[0]!.defaultSettings.configOverrides.web_search).toBe('disabled')
     })
 
+    it('cancels a relayed MCP call in flight when the run stops', async () => {
+        const run = new AbortController()
+        let upstream: AbortSignal | undefined
+        const relay = {
+            name: 'mail',
+            tools: [{ name: 'send', inputSchema: { type: 'object' as const } }],
+            call: (_name: string, _args: unknown, options?: { signal?: AbortSignal }) => {
+                upstream = options?.signal
+                return new Promise<never>((_resolve, reject) => upstream?.addEventListener('abort', () => reject(new Error('cancelled'))))
+            },
+        }
+        const server = { name: 'mail', transport: 'stdio', command: 'npx', args: [], env: {}, relay } as never
+        const resolved = resolveModel(agentOn('codex', 'gpt-5.5', { CODEX_OAUTH_TOKEN: 't' }), undefined, undefined, [server], { abortSignal: run.signal })
+        const call = codexAppServerCalls[0]!.defaultSettings.mcpServers.mail.tools[0].execute({})
+        run.abort()
+        expect(upstream?.aborted).toBe(true)
+        await expect(call).rejects.toThrow('cancelled')
+        await resolved.close()
+    })
+
     it("keeps Codex's own instructions when the run passes no prompt", async () => {
         const resolved = resolveModel(agentOn('codex', 'gpt-5.5', { CODEX_OAUTH_TOKEN: 't' }))
         expect(codexAppServerCalls[0]!.defaultSettings).not.toHaveProperty('baseInstructions')
