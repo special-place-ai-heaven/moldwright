@@ -49,15 +49,13 @@ const seenB: Seen[] = []
 let originA = ''
 let originB = ''
 const servers: Server[] = []
-const hookErrors: unknown[] = []
+const unfinishedHooks = new Set<symbol>()
 
 const recorded = (hook: () => Promise<void>) => async () => {
-    try {
-        await hook()
-    } catch (error) {
-        hookErrors.push(error)
-        throw error
-    }
+    const run = Symbol('hook run')
+    unfinishedHooks.add(run)
+    await hook()
+    unfinishedHooks.delete(run)
 }
 
 async function listen(seen: Seen[], answer: (path: string) => { status: number; headers: Record<string, string> }): Promise<string> {
@@ -224,6 +222,6 @@ describe('header values of the shared env and the agent keys', () => {
     })
 
     afterAll(() => {
-        expect(hookErrors).toEqual([])
+        expect(unfinishedHooks.size).toBe(0)
     })
 })
