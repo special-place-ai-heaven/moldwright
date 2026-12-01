@@ -22,6 +22,7 @@ const { sandboxRefusalSchema, sandboxReasonSchema, sandboxStatusSchema } = await
 const { runSecretProbe } = await import('./selftest.js')
 const { logger } = await import('../lib/logger.js')
 const { secretProbeTargets } = await import('./probe.js')
+const { requestEnv } = await import('./sandbox-env.js')
 
 type StatusModule = typeof import('./status.js')
 type Selftest = NonNullable<NonNullable<Parameters<StatusModule['computeSandboxStatus']>[0]>['selftest']>
@@ -347,6 +348,33 @@ describe('computeSandboxStatus', () => {
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
+        it('reports secrets_visible when the child env builder lets a value planted only in the agent env through under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'p9-dummy-agent-0001' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('drops a value held only in the agent env under a benign name through the env a sandbox request builds (P9)', () => {
+            const agentOnly = 'p9-dummy-agent-0001'
+            const built = requestEnv({ agent: { id: 'p9-agent-only', env: { AGENT_ONLY_SETTING: agentOnly } }, kind: 'mcp' })
+            const env = built.childEnv({ AGENT_ONLY_SETTING: agentOnly, HARMLESS_NAME: `x ${agentOnly}`, PLAIN: 'ok' })
+            expect(env).toMatchObject({ PLAIN: 'ok' })
+            expect(['AGENT_ONLY_SETTING', 'HARMLESS_NAME'].filter(name => name in env)).toEqual([])
+            expect(built.specLines({ AGENT_ONLY_SETTING: agentOnly, PLAIN: 'ok' })).toEqual(['env PLAIN'])
+        })
+
+        it('reports secrets_visible when pid 1 in the sandbox is not bwrap', async () => {
+            await writeRecord(validRecord())
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(['comm:/proc/1/comm']) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it.each([['bwrap\n', true], ['bwrap', true], ['node\n', false], ['bwrapx\n', false], ['', false]])('judges a pid-1 name of %j as passing: %s', async (comm, passes) => {
+            const commPath = resolve(dataRoot, 'pid1-comm')
+            await writeFile(commPath, comm)
+            expect((await runSecretProbe({ targets: [`comm:${commPath}`], launcher: passthroughLauncher, node: process.execPath })).passed).toBe(passes)
+        })
+
         it('is available when every probe case fails as it should', async () => {
             await writeRecord(validRecord())
             const targets = [`read:${missing}`, `list:${resolve(missing, 'dir')}`, 'connect:127.0.0.1:1', 'env']
@@ -374,6 +402,7 @@ describe('computeSandboxStatus', () => {
                 `read:${token}`,
                 `list:${resolve(dataRoot, 'connections')}`,
                 'environ:/proc/1/environ',
+                'comm:/proc/1/comm',
                 'connect:127.0.0.1:3000',
                 'env',
             ]))

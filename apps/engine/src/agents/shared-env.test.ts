@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-shared-env-'))
 
 const { describe, expect, it } = await import('vitest')
-const { agentSecretValues, writeSharedEnv } = await import('./shared-env.js')
+const { agentSecretValues, secretValuesOf, writeSharedEnv } = await import('./shared-env.js')
 
 describe('agentSecretValues', () => {
     it('collects the shared.env values whose name the sandbox secret-name list flags', async () => {
@@ -13,5 +13,15 @@ describe('agentSecretValues', () => {
         const values = agentSecretValues({ id: 'shared-env-agent', env: {} })
         expect(values).toEqual(expect.arrayContaining(['p9-dummy-pat-0001', 'p9-dummy-passwd-0001', 'p9-dummy-aws-0001', 'p9-dummy-ghtok-0001']))
         expect(values).not.toContain('p9-dummy-plain-0001')
+    })
+})
+
+describe('secretValuesOf', () => {
+    it('collects the values of names holding WEBHOOK', () => {
+        expect(secretValuesOf({ SLACK_WEBHOOK_URL: 'https://hooks.example/p9-dummy-hook-0001', DISCORD_WEBHOOK: 'p9-dummy-discord-0001', team_webhook: 'p9-dummy-team-0001', PLAIN_SETTING: 'p9-dummy-plain-0001' })).toEqual([
+            'https://hooks.example/p9-dummy-hook-0001',
+            'p9-dummy-discord-0001',
+            'p9-dummy-team-0001',
+        ])
     })
 })

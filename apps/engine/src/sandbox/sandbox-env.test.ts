@@ -134,3 +134,48 @@ describe('sandboxChildEnv containment, URL credentials in any value, kept names 
         }
     })
 })
+
+describe('sandboxChildEnv URL value shapes and webhook names', () => {
+    const base = {
+        JSON_LINKS: '{"a":"https://x.example","b":"https://y.example/?token=t"}',
+        JSON_QUERY_LINKS: '{"a":"https://x.example/?p=1","b":"https://y.example/?token=t"}',
+        COMMA_LINKS: 'https://x.example,https://y.example/?token=t',
+        COMMA_QUERY_LINKS: 'https://x.example/?p=1,https://y.example/?token=t',
+        PIPE_LINKS: 'https://x.example/?p=1|https://y.example/?token=t',
+        NESTED_LINK: 'https://x.example/?next=https%3A%2F%2Fu%3Apw%40h.example',
+        ENCODED_SETTING: 'next=https%3A%2F%2Fu%3Apw%40h.example',
+        ENCODED_QUERY_SETTING: 'next=https%3A%2F%2Fh.example%2F%3Ftoken%3Dt',
+        BROKEN_ESCAPE: 'https://x.example/?next=%E0%A4%A',
+        BARE_PASSWORD: ':pw@host:6379',
+        EMPTY_USER_LINK: 'redis://:pw@h.example',
+        SLASH_PASSWORD: 'u:pa/ss@host',
+        SLASH_PASSWORD_LINK: 'redis://u:pa/ss@h.example',
+        SLACK_WEBHOOK_URL: 'https://hooks.example/services/T0/B0/x',
+        DISCORD_WEBHOOK: 'plain-value',
+        REPO_REMOTE: 'git@github.com:o/r.git',
+        CONTACT: 'a@b.example',
+        STATUS_URL: 'https://api.example/v1',
+        MIRRORS: 'https://x.example,https://y.example/',
+        PROFILE_LINK: 'https://social.example/@user',
+        SPACE_PATH: 'https://x.example/a%20b',
+        DATE_FORMAT: '%Y-%m-%d',
+        PROGRESS: '100% done',
+    }
+    const denied = ['JSON_LINKS', 'JSON_QUERY_LINKS', 'COMMA_LINKS', 'COMMA_QUERY_LINKS', 'PIPE_LINKS', 'NESTED_LINK', 'ENCODED_SETTING', 'ENCODED_QUERY_SETTING', 'BROKEN_ESCAPE', 'BARE_PASSWORD', 'EMPTY_USER_LINK', 'SLASH_PASSWORD', 'SLASH_PASSWORD_LINK', 'SLACK_WEBHOOK_URL', 'DISCORD_WEBHOOK']
+    const kept = ['REPO_REMOTE', 'CONTACT', 'STATUS_URL', 'MIRRORS', 'PROFILE_LINK', 'SPACE_PATH', 'DATE_FORMAT', 'PROGRESS']
+
+    it.each(denied)('keeps %s out of the env and the spec lines', name => {
+        expect(name in sandboxChildEnv('shell', base, [])).toBe(false)
+        expect(envSpecLines({ [name]: base[name as keyof typeof base] }, [])).toEqual([])
+    })
+
+    it.each(kept)('keeps %s in the env and the spec lines', name => {
+        expect(sandboxChildEnv('shell', base, [])[name]).toBe(base[name as keyof typeof base])
+        expect(envSpecLines({ [name]: base[name as keyof typeof base] }, [])).toEqual([`env ${name}`])
+    })
+
+    it('keeps the engine proxy settings', () => {
+        const env = sandboxChildEnv('shell', {}, [])
+        expect(envSpecLines(env, [])).toEqual(expect.arrayContaining(['env HTTP_PROXY', 'env HTTPS_PROXY', 'env ALL_PROXY', 'env npm_config_proxy', 'env NO_PROXY']))
+    })
+})
