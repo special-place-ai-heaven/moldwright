@@ -25,7 +25,7 @@ export function useAvailableModels(agentId: string) {
     const resolved = { connectionId: agentModel?.resolvedConnectionId ?? null, model: agentModel?.resolvedModel ?? null }
     const supportsBoxDefault = !!agentModel?.loaded && agentModel.resolvedModel !== null
 
-    const loading = !loaded || connectionsLoading || !agentModel?.loaded
+    const loading = connectionsLoading || (!connectionsFailed && (!loaded || !agentModel?.loaded))
 
     const availableGroups = useMemo(() => connectionGroups(connections, premiumAllowed, tConnections), [connections, premiumAllowed, tConnections])
     const connectionOf = useCallback(
