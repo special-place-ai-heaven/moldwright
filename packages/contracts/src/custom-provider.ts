@@ -3,18 +3,6 @@ import { discoveredModelSchema } from './connection.js'
 
 export const CUSTOM_DEFAULT_CONTEXT_WINDOW = 128_000
 
-export const CUSTOM_PRESETS = [
-    { id: 'ollama', label: 'Ollama', baseUrl: 'http://localhost:11434/v1', keyRequired: false, local: true },
-    { id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1', keyRequired: false, local: true },
-    { id: 'vllm', label: 'vLLM', baseUrl: 'http://localhost:8000/v1', keyRequired: false, local: true },
-    { id: 'litellm', label: 'LiteLLM', baseUrl: 'http://localhost:4000/v1', keyRequired: true, local: true },
-    { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', keyRequired: true, local: false },
-    { id: 'together', label: 'Together', baseUrl: 'https://api.together.xyz/v1', keyRequired: true, local: false },
-    { id: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', keyRequired: true, local: false },
-    { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', keyRequired: true, local: false },
-] as const
-export type CustomPreset = (typeof CUSTOM_PRESETS)[number]
-
 export const customProbeInputSchema = z.object({
     baseUrl: z.url(),
     apiKey: z.string().trim().optional(),

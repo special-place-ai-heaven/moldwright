@@ -15,7 +15,7 @@ import {
 import type { ZodObject, ZodRawShape, ZodType } from 'zod'
 import type { ContextOccupancy, ContextSize, McpServer, Provider } from '@moldwright/contracts'
 import { env } from '../config/env.js'
-import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY, OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
+import { CONTEXT_SIZE_TOKENS, CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY, OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { agentSafeEnv, childProcessEnv, envOverlay } from '../lib/child-env.js'
 import { sandboxedClaudeSpawn } from '../sandbox/claude-spawn.js'
 import { openSandbox } from '../sandbox/sandbox-exec.js'
@@ -65,8 +65,6 @@ export const CLAUDE_HARNESS_ENV = {
     CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1',
 } as const
 
-const COMPACT_AT_TOKENS: Record<Exclude<ContextSize, 'off'>, number> = { small: 240000, medium: 480000, large: 940000 }
-
 export const COMPACT_RESERVE_TOKENS = 33000
 
 const CLAUDE_MIN_WINDOW_TOKENS = 100000
@@ -80,7 +78,7 @@ export function compactAtTokens(size?: ContextSize): number | null {
     const key = size ?? 'small'
     const raw = process.env[`RERUN_COMPACT_AT_${key.toUpperCase()}`]
     const value = Number(raw)
-    return raw !== undefined && Number.isInteger(value) && value >= COMPACT_AT_MIN_TOKENS && value <= COMPACT_AT_MAX_TOKENS ? value : COMPACT_AT_TOKENS[key]
+    return raw !== undefined && Number.isInteger(value) && value >= COMPACT_AT_MIN_TOKENS && value <= COMPACT_AT_MAX_TOKENS ? value : CONTEXT_SIZE_TOKENS[key]
 }
 
 export type CompactPoint = number | 'off' | 'default'
