@@ -12,7 +12,7 @@ const DEVICE_CLIENT_ID = 'hermes'
 const DEVICE_SCOPE = 'openid email offline_access'
 const REFRESH_SKEW_MS = 60_000
 
-export type StoredToken = {
+type StoredToken = {
     accessToken: string
     refreshToken?: string
     expiresAt?: number
@@ -28,7 +28,7 @@ export type DeviceAuth = { deviceEndpoint: string; tokenEndpoint: string }
 
 export type DeviceStart = { deviceCode: string; verificationUri: string; interval: number; expiresIn: number }
 
-export type PendingDevice = { auth: DeviceAuth; start: DeviceStart; startedAt: number; origin?: string }
+type PendingDevice = { auth: DeviceAuth; start: DeviceStart; startedAt: number; origin?: string }
 
 const trimSlash = (s: string) => s.replace(/\/+$/, '')
 

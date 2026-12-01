@@ -30,7 +30,7 @@ type CodexConnection = Pick<LoadedConnection, 'id' | 'codexGeneration'> | null
 
 const connectionIdOf = (connection: CodexConnection): string => connection?.id ?? RERUN_CONNECTION_ID
 
-export const projectedCodexHome = (agentId: string, connectionId: string): string => resolve(sbxHomeDir(agentId), `codex-${pathSegment(connectionId, 'connection id')}`)
+const projectedCodexHome = (agentId: string, connectionId: string): string => resolve(sbxHomeDir(agentId), `codex-${pathSegment(connectionId, 'connection id')}`)
 
 function parseAuth(raw: string): CodexAuth | null {
     try {

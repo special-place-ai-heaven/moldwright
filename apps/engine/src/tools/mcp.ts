@@ -25,8 +25,8 @@ import { isAllowlisted, trustRefusal, SHELL_NEEDS_CONFIRM } from '../agents/ever
 export type McpSpawn = { cwd: string; env: Record<string, string>; sandbox: (server: McpServer) => Promise<Sandbox> }
 export type McpTool = Awaited<ReturnType<Client['listTools']>>['tools'][number]
 export type McpCallResult = Awaited<ReturnType<Client['callTool']>>
-export type McpCall = (name: string, args: Record<string, unknown>) => Promise<McpCallResult>
-export type McpTransport = 'stdio' | 'sse' | 'http'
+type McpCall = (name: string, args: Record<string, unknown>) => Promise<McpCallResult>
+type McpTransport = 'stdio' | 'sse' | 'http'
 export type McpProbe = { ok: boolean; transport: McpTransport; toolNames: string[]; error?: string; code?: 'env_ref_unresolved'; missingEnv?: string[] }
 
 export function mcpToolNameFor(provider: Provider | undefined, serverName: string, toolName: string): string {
@@ -120,7 +120,7 @@ export function mcpToolSet(serverName: string, tools: McpTool[], call: McpCall):
 
 export const isEnabledMcpServer = (server: McpServer): boolean => server.disabledReason === undefined
 
-export class McpServerDisabledError extends Error {
+class McpServerDisabledError extends Error {
     constructor(name: string) {
         super(`server "${name}" is disabled until it is enabled`)
     }
