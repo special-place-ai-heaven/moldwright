@@ -109,6 +109,7 @@ const usageRoute = await import('./[id]/usage/route')
 const claudeFinish = await import('./claude/finish/route')
 const codexPoll = await import('./codex/poll/route')
 const { EngineRequestError } = await import('@/lib/engine/client')
+const { probeCustomEndpoint } = await import('@/app/api/_services/ai-connection.service')
 
 const base = 'https://moldwright.robagentic.tech/api/v1/ai-connections'
 const send = (handler: (req: Request, segment: { params: Promise<Record<string, string>> }) => Promise<Response>, method: string, path = '', body?: object, params: Record<string, string> = {}, headers: Record<string, string> = {}) =>
@@ -239,6 +240,8 @@ describe('custom endpoints', () => {
         expect(unreachable).toContain('Could not reach the machine')
         expect(unreachable).not.toContain('next update')
         expect(engine.createConnection).not.toHaveBeenCalled()
+        await expect(probeCustomEndpoint(7, { baseUrl: 'https://llm.acme.com/v1' })).rejects.toMatchObject({ code: 'workspaceMachineUnreachable', message: unreachable })
+        expect(engine.probeCustomEndpoint).not.toHaveBeenCalled()
     })
 
     it('refuse a private address on Moldwright Cloud and take it on a self-hosted install', async () => {
