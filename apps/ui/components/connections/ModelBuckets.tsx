@@ -134,7 +134,7 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
     const shownAvailable = available.filter(m => matchesWords(m, words))
     const shownHidden = hidden.filter(m => matchesWords(m, words))
     const noMatch = t('noMatch', { query: query.trim() })
-    const listsOnlyEnabled = connection.discoveredModels === null && connection.providerModels === null && connection.provider !== 'custom'
+    const listsOnlyEnabled = connection.discoveredModels === null && connection.providerModels === null && connection.provider !== 'custom' && connection.provider !== 'opencode'
 
     if (offered.length === 0 && connection.id !== RERUN_CONNECTION_ID && connection.provider !== 'custom') {
         return (
