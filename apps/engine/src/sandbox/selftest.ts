@@ -1,10 +1,11 @@
 import { spawn, type StdioOptions } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { chmod, chown, mkdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { randomBytes, randomInt } from 'node:crypto'
+import { chmod, chown, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { sharedDir } from '../config/paths.js'
-import { COWORKER_GID, engineUid } from '../datadir/coworker-user.js'
+import { COWORKER_GID, COWORKER_UID, engineUid } from '../datadir/coworker-user.js'
 import { childProcessEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
 import { envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
@@ -72,6 +73,14 @@ const WT_DIR_MODE = 0o770
 const WT_FILE_MODE = 0o660
 const GIT_CONFIG_CONTENT = '[core]\n'
 const SECRETS_VISIBLE_REASON = 'a data-dir secret is visible in the sandbox'
+const STOP_SLEEP_SECONDS = 600
+const STOP_MARKER_RANGE = 1_000_000
+const STOP_GRACE_MS = 5000
+const STOP_POLL_MS = 100
+const CAP_KILL_ONLY = 0x20n
+const NO_CAPABILITIES = 0n
+const CAP_EFF_RE = /^CapEff:\s+([0-9a-f]+)$/im
+const HEX_RADIX = 16
 
 const OUTER_STEP: Step = {
     name: 'the outer probe',
@@ -395,6 +404,75 @@ async function runEngineOnlyStep(): Promise<SelftestResult> {
     return { passed: true, output }
 }
 
+type ProcessEntry = { pid: number; argv: string[]; uid: number }
+
+async function processes(): Promise<ProcessEntry[]> {
+    const pids = (await readdir('/proc')).filter(name => /^[0-9]+$/.test(name))
+    const read = async (pid: string): Promise<ProcessEntry> => {
+        const [cmdline, status] = await Promise.all([readFile(`/proc/${pid}/cmdline`, 'utf8'), readFile(`/proc/${pid}/status`, 'utf8')])
+        return { pid: Number(pid), argv: cmdline.split('\0').filter(Boolean), uid: Number(/^Uid:\s+([0-9]+)/m.exec(status)?.[1]) }
+    }
+    return (await Promise.all(pids.map(pid => read(pid).catch(() => null)))).filter(entry => entry !== null)
+}
+
+async function waitFor(check: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+        if (await check()) return true
+        await delay(STOP_POLL_MS)
+    }
+    return check()
+}
+
+const effectiveCapabilities = (status: string): bigint | null => {
+    const hex = CAP_EFF_RE.exec(status)?.[1]
+    return hex === undefined ? null : BigInt(`0x${hex}`)
+}
+
+const capabilityText = (caps: bigint | null): string => (caps === null ? 'unreadable' : `0x${caps.toString(HEX_RADIX)}`)
+
+export function capabilityFault({ supervisor, sandboxed }: { supervisor: string; sandboxed: string }): string | null {
+    const supervisorCaps = effectiveCapabilities(supervisor)
+    if (supervisorCaps !== CAP_KILL_ONLY) return `the supervisor's effective capabilities are ${capabilityText(supervisorCaps)}, not exactly CAP_KILL`
+    const sandboxedCaps = effectiveCapabilities(sandboxed)
+    return sandboxedCaps === NO_CAPABILITIES ? null : `the sandboxed process's effective capabilities are ${capabilityText(sandboxedCaps)}, not none`
+}
+
+async function capabilityFaultOf(supervisorPid: number | undefined, sandboxedPid: number | undefined): Promise<string | null> {
+    const statusOf = async (pid: number | undefined): Promise<string> => {
+        try {
+            return pid === undefined ? '' : await readFile(`/proc/${pid}/status`, 'utf8')
+        } catch {
+            return ''
+        }
+    }
+    const [supervisor, sandboxed] = await Promise.all([statusOf(supervisorPid), statusOf(sandboxedPid)])
+    return capabilityFault({ supervisor, sandboxed })
+}
+
+async function runStopStep(): Promise<SelftestResult> {
+    const marker = `${STOP_SLEEP_SECONDS}.${randomInt(STOP_MARKER_RANGE)}`
+    const output: string[] = []
+    const child = spawn(LAUNCHER_PATH, ['--', '/bin/sh', '-c', `sleep ${marker} & exec sleep ${marker}`], { stdio: ['ignore', 'ignore', 'pipe'], env: { PATH: '/usr/bin:/bin' } })
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => output.push(...splitLines(chunk).map(line => `stop: ${line}`)))
+    child.on('error', err => output.push(`stop: ${err.message}`))
+    const closed = new Promise<boolean>(resolve => child.once('close', () => resolve(true)))
+    const holding = (entry: ProcessEntry) => entry.argv.some(arg => arg === marker || arg.includes(` ${marker}`))
+    const survivors = async () => (await processes()).filter(holding)
+    const isSandboxedSleep = (entry: ProcessEntry) => entry.uid === COWORKER_UID && entry.argv[0] === 'sleep' && entry.argv[1] === marker
+    const sandboxed = async () => (await processes()).some(isSandboxedSleep)
+    if (!(await waitFor(sandboxed, STEP_TIMEOUT_MS))) {
+        child.kill('SIGKILL')
+        return { passed: false, code: 'selftest_failed', reason: 'the stop step never saw its sandboxed process start', output }
+    }
+    const capsFault = await capabilityFaultOf(child.pid, (await processes()).find(isSandboxedSleep)?.pid)
+    child.kill('SIGTERM')
+    const stopped = await Promise.race([closed, delay(STOP_GRACE_MS, false)])
+    if (stopped && (await waitFor(async () => (await survivors()).length === 0, STOP_GRACE_MS))) return capsFault ? { passed: false, code: 'selftest_failed', reason: capsFault, output } : { passed: true, output }
+    const left = (await survivors()).map(entry => `${entry.pid} (uid ${entry.uid}) ${entry.argv[0]}`).join(', ')
+    return { passed: false, code: 'selftest_failed', reason: `the stop step left the sandbox running: the launcher ${stopped ? 'exited' : 'did not exit'} after SIGTERM${left ? `, still running: ${left}` : ''}`, output }
+}
+
 export async function runSandboxSelftest(): Promise<SelftestResult> {
     try {
         const outer = await runStep(OUTER_STEP)
@@ -413,7 +491,10 @@ export async function runSandboxSelftest(): Promise<SelftestResult> {
         const swapOutput = [...gitWorktreeOutput, ...swap.output]
         if (!swap.passed) return { ...swap, output: swapOutput }
         const engineOnly = await runEngineOnlyStep()
-        return { ...engineOnly, output: [...swapOutput, ...engineOnly.output] }
+        const engineOnlyOutput = [...swapOutput, ...engineOnly.output]
+        if (!engineOnly.passed) return { ...engineOnly, output: engineOnlyOutput }
+        const stop = await runStopStep()
+        return { ...stop, output: [...engineOnlyOutput, ...stop.output] }
     } catch (err) {
         return { passed: false, code: 'selftest_failed', reason: err instanceof Error ? err.message : String(err), output: [] }
     }

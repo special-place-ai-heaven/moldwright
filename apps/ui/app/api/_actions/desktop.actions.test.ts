@@ -13,7 +13,7 @@ vi.mock('@/app/api/_services/desktop.service', () => ({
     resolveWorkspaceDesktop: vi.fn(),
 }))
 vi.mock('@/app/api/_services/workspace-engine.service', () => ({ NoEngineError: class extends Error {} }))
-vi.mock('@/lib/engine/client', () => ({ finishTakeover: vi.fn(), openDesktopApp: vi.fn(), startDesktop: vi.fn(), startTakeover: vi.fn() }))
+vi.mock('@/lib/engine/client', () => ({ finishTakeover: vi.fn(), startDesktop: vi.fn(), startTakeover: vi.fn() }))
 
 const conn = { baseUrl: 'https://engine.test', apiKey: 'box-key' }
 

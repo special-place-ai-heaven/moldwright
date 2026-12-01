@@ -59,8 +59,8 @@ viewer left, unless a takeover is still open. The screens are separate, the file
 app runs as the engine's user.
 
 Where `tint2` and `hsetroot` are installed too, the screen is a small computer: a wallpaper, a top
-bar with the agent's name and the time, and a dock that opens the browser, the files and the
-terminal. A screen reports it as `dock: true`; without it the caller draws its own launcher.
+bar with the agent's name and the time, and a dock that opens the browser. A screen reports it as
+`dock: true`; without it the caller draws its own launcher.
 
 ### `GET /desktop`
 
@@ -81,10 +81,11 @@ Starts the agent's desktop if it is not running. Returns the same status. An opt
 Opens an app on the agent's screen, or brings its window forward when it is already open.
 
 ```json
-{ "app": "files" }
+{ "app": "browser" }
 ```
 
-`app` is `browser`, `files` or `terminal`. The last two open on the agent's workspace. `browser`
+`app` is `browser`. `files` and `terminal` are refused with 403 and the code `desktop_app_refused`:
+they would run as the engine's user, outside the coworker sandbox. `browser`
 is a takeover with no page, which also closes once nobody has watched the screen for a minute. The
 dock of the screen calls this route itself.
 

@@ -5,7 +5,7 @@ secret probe), `openSandbox` (shell, tool_install, stdio MCP, Claude, vision and
 
 ## Launcher (`apps/engine/sandbox/mw-sbx.c`)
 
-Installed as `/usr/local/libexec/mw-sbx`, `root:rerun 0750`, file caps `cap_setuid,cap_setgid=ep`. Every
+Installed as `/usr/local/libexec/mw-sbx`, `root:rerun 0750`, file caps `cap_kill,cap_setuid,cap_setgid=ep`. Every
 constant (uid/gid 10002, bwrap and probe paths, `/data`) is compiled in; nothing comes from env or argv.
 Modes: `mw-sbx --selftest` or `mw-sbx -- <cmd> [args...]`. Sequence:
 
@@ -15,10 +15,19 @@ Modes: `mw-sbx --selftest` or `mw-sbx -- <cmd> [args...]`. Sequence:
 3. Run mode: parse and check the spec, and pin every source by fd (below), as rerun before the uid
    drop. Selftest mode: record the inodes of the six `/proc/self/ns/*` before the uid drop, so the
    probe can prove it got new ones.
-4. `setgroups([10002])`, `setresgid`, `setresuid` to 10002, then `capset` all-zero. The capset is
+4. Fork. The parent becomes the supervisor and keeps the engine's uid, so the engine can always signal
+   it: it closes stdin, stdout and every fd from 3, keeps only `CAP_KILL` (capset, then
+   `PR_SET_NO_NEW_PRIVS`), waits for the child and exits with its status (128+signal when the child was
+   signalled). `CAP_KILL` is what makes a stop work: the kernel sends a parent-death signal with the same
+   permission check as `kill()` (`kernel/exit.c` calls `group_send_sig_info`, which runs
+   `check_kill_permission` against the dying parent), so a supervisor without it, at another uid than
+   bwrap, could die without bwrap ever getting its `SIGKILL`. Killing the supervisor sends `SIGKILL` to
+   bwrap, whose `--die-with-parent` then takes down the whole sandbox. The child goes on below.
+5. `setgroups([10002])`, `setresgid`, `setresuid` to 10002, then `capset` all-zero. The capset is
    required: going from 1000 to 10002 never passes through uid 0, so the kernel keeps the file caps in
-   the permitted set. `PR_SET_NO_NEW_PRIVS` comes after the capset.
-5. Check the verifier binary (below), then assert the result (uids, gids, groups, empty caps, NNP=1,
+   the permitted set. `PR_SET_NO_NEW_PRIVS` comes after the capset. Then `PR_SET_PDEATHSIG(SIGKILL)`
+   (after the id switch, which would clear it) and a refusal if `getppid()` is no longer the supervisor.
+6. Check the verifier binary (below), then assert the result (uids, gids, groups, empty caps, NNP=1,
    fds 3 to 3+n-1 are exactly the n bind fds in spec order and inheritable, fd 3+n is closed), then
    `execve` bwrap with the scrubbed environment (below).
 
@@ -28,7 +37,7 @@ a refused command without the sandbox; there is no plain-exec fallback.
 ## Spec (`MW_SBX_SPEC`)
 
 Lines `ro <path>`, `rw <path>`, `cwd <path>`, `env <NAME>`, one space, empty lines ignored; at most 64
-bind lines, one cwd, 64 env lines, each line under 4096 bytes. `env` is described under Environment below.
+bind lines, one cwd, 128 env lines, each line under 4096 bytes. `env` is described under Environment below.
 A path must be absolute and canonical (no symlinks, `.`, `..`, `//`, trailing `/`, checked by the pinning
 below), not `/`, and not in `/proc`, `/sys`, `/dev`, `/run`, `/root`, `/boot`, `/tmp`, `/home` or `/var`
 (`/var/tmp` would be state shared across sandboxes). Under `/data` only these trees are allowed: `/data/agents/<id>/workspace`,
@@ -195,10 +204,18 @@ is not on the launcher's deny list below, and is not a secret name (`isSecretEnv
 `*_KEY`, `*_SECRET`, `*API_KEY*`, `*PASSWORD*`, `AWS_*`, `OPENAI_*`, `ANTHROPIC_*`, `GIT_ASKPASS`,
 `SSH_ASKPASS`, `GIT_SSH*`, `GIT_CREDENTIAL_*`, `GIT_CONFIG*` and `MW_SBX_*`, matched case-insensitively
 (GROVE-20d3, BRUCE_MW-1855 B-1). So no token reaches a sandboxed child, the coworker's own API keys
-included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. `MW_SBX_SPEC`
+included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. Of the `RERUN_*`
+names, only `RERUN_WORKSPACE` and the session labels (`LABEL_ENV_NAMES` in `agents/session-labels.ts`) may
+reach the sandbox, and only with the value the engine set: `agentProcessEnv` and `withEngineOwnedEnv` drop
+every `RERUN_*` name of the coworker's settings and of an MCP server's declared env, so a label the engine
+leaves unset is absent. `RERUN_AGENT_DB` and `RERUN_SHARED_DB` never reach one: `agent.db`
+stays engine-private in `data/` and `shared.db` in `shared-db/`, which no sandbox mounts, and their data
+goes through the `db_*` and `shared_db_*` tools. `MW_SBX_SPEC`
 carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox
-and that the launcher would otherwise drop, after the bind lines and before `cwd`. More than 64 such names
-fail closed before anything spawns: `openSandbox`'s `env()` throws `launcher_refused`.
+and that the launcher would otherwise drop, after the bind lines and before `cwd`. Only the coworker's own
+names count against its 64: the engine's (the `SANDBOX_ENV` defaults, the kind's own such as `CODEX_HOME`,
+and `RERUN_*`) never push a start over. More than 64 coworker names, or more than the launcher's 128 lines
+in all, fail closed before anything spawns: `openSandbox`'s `env()` throws `launcher_refused`.
 
 The prelude takes the run dir and the bridge ports as its first two arguments, never from the
 environment: `mw-sbx -- /bin/sh -c <prelude> mw-sbx <run dir> <ports, comma separated, or empty>
@@ -303,7 +320,7 @@ are written (temp file `0600`, fsync, rename). Config and other files are never 
 
 ## Desktop and browser (C7, until A1c)
 
-`computer_open_app` refuses `terminal` and `files` for every agent while the sandbox is in force; the
+`computer_open_app` offers only `browser` and refuses `terminal` and `files` for every agent; the
 operator's VNC desktop route is unchanged. The image installs `apps/engine/sandbox/chromium-policy.json`
 as a managed policy (`root:root 0644` in `root:root 0755` folders) at
 `/etc/chromium/policies/managed`, `/etc/opt/chrome/policies/managed` and
@@ -433,6 +450,11 @@ spawned with a fourth pipe so fd 3 is open in the launcher and the probe proves 
   `GIT_CONFIG_PARAMETERS='core.fsmonitor=/bin/false'`: the probe checks the label, that
   `MW_SBX_VERIFIED` is `0`, and that no environment name starts with `GIT_CONFIG` (it never prints a
   value), then prints `mw-sbx-probe: PASS git-env`.
+- Stop (step G, after F passes): `mw-sbx -- /bin/sh -c 'sleep <marker> & exec sleep <marker>'`. Once a
+  `sleep <marker>` runs as 10002, the engine reads `CapEff` in `/proc/<pid>/status`: the supervisor (the
+  launcher's own pid) must hold exactly `CAP_KILL` (`0x20`) and that sandboxed `sleep` nothing (`0`).
+  Then it sends `SIGTERM` to the launcher, which must exit and leave no process holding the marker. A
+  wrong capability set fails the step (`selftest_failed`, the reason names the set) after the stop.
 
 `mw-sbx-test.c` runs during the image build (sandbox stage) and never reaches the runtime image; it
 needs no root, network or bwrap. It includes `mw-sbx.c` and `mw-sbx-verify.c` in one unit and replaces

@@ -1,12 +1,11 @@
 'use client'
 
-import type { DesktopApp } from '@moldwright/contracts'
 import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { DialogClose } from '@/components/ui/dialog'
 import { TooltipDisabledReason, TooltipLabeled } from '@/components/ui/tooltip'
-import { ClipboardPasteIcon, FolderIcon, GlobeIcon, TerminalIcon, XIcon } from '@/lib/icons'
+import { ClipboardPasteIcon, GlobeIcon, XIcon } from '@/lib/icons'
 
 type DesktopNotchProps = {
     launchers: boolean
@@ -14,7 +13,6 @@ type DesktopNotchProps = {
     browserLockedReason?: string
     disabled?: boolean
     takeoverReason?: string
-    onOpenApp: (app: DesktopApp) => void
     onToggleBrowser: () => void
     onPaste: () => void
     onDone?: () => void
@@ -22,7 +20,7 @@ type DesktopNotchProps = {
 
 const SHOULDER = 'absolute top-0 size-3'
 
-export function DesktopNotch({ launchers, browsing, browserLockedReason, disabled, takeoverReason, onOpenApp, onToggleBrowser, onPaste, onDone }: DesktopNotchProps) {
+export function DesktopNotch({ launchers, browsing, browserLockedReason, disabled, takeoverReason, onToggleBrowser, onPaste, onDone }: DesktopNotchProps) {
     const t = useTranslations('desktop.notch')
     const browserLabel = browsing ? t('closeBrowser') : t('browser')
 
@@ -32,25 +30,13 @@ export function DesktopNotch({ launchers, browsing, browserLockedReason, disable
             <span aria-hidden className={`${SHOULDER} left-full bg-[radial-gradient(circle_at_100%_100%,transparent_calc(0.75rem-0.5px),var(--popover)_0.75rem)]`} />
             {takeoverReason && <p className="max-w-64 truncate px-1.5 text-xs font-medium">{takeoverReason}</p>}
             {launchers && (
-                <>
-                    <TooltipDisabledReason reason={browserLockedReason} side="bottom">
-                        <TooltipLabeled label={browserLabel} side="bottom">
-                            <Button aria-label={browserLabel} size="icon-sm" variant={browsing ? 'secondary' : 'ghost'} disabled={disabled || !!browserLockedReason} onClick={onToggleBrowser}>
-                                <GlobeIcon className="size-4" />
-                            </Button>
-                        </TooltipLabeled>
-                    </TooltipDisabledReason>
-                    <TooltipLabeled label={t('files')} side="bottom">
-                        <Button aria-label={t('files')} size="icon-sm" variant="ghost" disabled={disabled} onClick={() => onOpenApp('files')}>
-                            <FolderIcon className="size-4" />
+                <TooltipDisabledReason reason={browserLockedReason} side="bottom">
+                    <TooltipLabeled label={browserLabel} side="bottom">
+                        <Button aria-label={browserLabel} size="icon-sm" variant={browsing ? 'secondary' : 'ghost'} disabled={disabled || !!browserLockedReason} onClick={onToggleBrowser}>
+                            <GlobeIcon className="size-4" />
                         </Button>
                     </TooltipLabeled>
-                    <TooltipLabeled label={t('terminal')} side="bottom">
-                        <Button aria-label={t('terminal')} size="icon-sm" variant="ghost" disabled={disabled} onClick={() => onOpenApp('terminal')}>
-                            <TerminalIcon className="size-4" />
-                        </Button>
-                    </TooltipLabeled>
-                </>
+                </TooltipDisabledReason>
             )}
             <TooltipLabeled label={t('paste')} side="bottom">
                 <Button aria-label={t('paste')} size="icon-sm" variant="ghost" disabled={disabled} onClick={onPaste}>

@@ -15,7 +15,7 @@ const { issueDesktopToken, stopDesktop } = await import('../desktop/session.js')
 
 const app = createServer()
 const post = (agent: string, tail: string, token: string) =>
-    app.request(`/agents/${agent}/${tail}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ app: 'terminal' }) })
+    app.request(`/agents/${agent}/${tail}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ app: 'browser' }) })
 
 describe('desktop session token', () => {
     it('opens an app for its own agent', async () => {

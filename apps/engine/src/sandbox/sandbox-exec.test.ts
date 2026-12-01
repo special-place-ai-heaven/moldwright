@@ -66,6 +66,9 @@ const { agentMcpSpawn } = await import('../tools/mcp-pool.js')
 const { classifyProbe } = await import('../tools/mcp-status.js')
 const { EVEROS_MCP_SERVER } = await import('../tools/mcp-everos.js')
 const { openSandbox } = await import('./sandbox-exec.js')
+const { agentProcessEnv } = await import('../agents/process-env.js')
+const { sessionLabels } = await import('../agents/session-labels.js')
+const { withEngineOwnedEnv } = await import('../lib/child-env.js')
 const execFileAsync = promisify(execFile) as unknown as Runner
 
 type Status = NonNullable<NonNullable<Parameters<typeof openSandbox>[1]>['status']>
@@ -283,7 +286,7 @@ describe.skipIf(!aclTools)('environment', () => {
         const env = run.mock.calls[0]![2].env as Record<string, string>
         expect(Object.keys(env).filter(name => name in engineOnly)).toEqual([])
         expect(Object.fromEntries(Object.keys(locale).map(name => [name, env[name]]))).toEqual(locale)
-        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
+        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
         expect(Object.keys(env).filter(name => !kept.test(name))).toEqual([])
     })
 
@@ -298,6 +301,16 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(env.TMPDIR).toBe('/tmp')
     })
 
+    it('starts a coworker with 64 settings of its own, whatever the engine adds on top', async () => {
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        const many = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        await (shellTools({ ...ctxWith(), agent: { ...agent, env: many } } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, options)
+        expect(run).toHaveBeenCalledTimes(1)
+        const named = specLines(run.mock.calls[0]![2].env as Record<string, string>).filter(line => line.startsWith('env '))
+        expect(named.filter(line => line.startsWith('env D9_NAME_'))).toHaveLength(64)
+        expect(named.length).toBeGreaterThan(64)
+    })
+
     it('refuses before spawning when more than 64 names would need an env line', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const many = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
@@ -305,6 +318,78 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(result).toEqual(refusal('launcher_refused', LAUNCHER_REFUSED))
         expect(run).not.toHaveBeenCalled()
         expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('counts only the coworker own settings toward its 64, never the names the engine sets', async () => {
+        const own = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        const engineSet = { RUST_LOG: 'warn', MCP_TOOL_TIMEOUT: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1', DISABLE_AUTO_COMPACT: '1', CLAUDE_CODE_ENTRYPOINT: 'x', BOX_WIDE_SETTING: 'x' }
+        const sandbox = await openSandbox({ agent: { ...agent, env: own }, kind: 'claude' }, { status: available, runRoot })
+        try {
+            const named = specLines(sandbox.env({ ...own, ...engineSet })).filter(line => line.startsWith('env ')).map(line => line.slice(4))
+            expect(named).toEqual(expect.arrayContaining([...Object.keys(own), ...Object.keys(engineSet)]))
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    const declaringServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: { RERUN_AGENT_DB: '/declared.db', RERUN_SHARED_DB: '/declared-shared.db' } } as never
+    it.each([{ kind: 'shell' }, { kind: 'mcp', mcpServer: declaringServer }, { kind: 'claude' }, { kind: 'codex' }])('never hands either database path to a sandboxed $kind, even one the coworker set itself', async request => {
+        const sandbox = await openSandbox({ agent: { ...agent, env: { RERUN_AGENT_DB: '/own.db', RERUN_SHARED_DB: '/own-shared.db' } }, ...request } as never, { status: available, runRoot })
+        try {
+            const env = sandbox.env({ RERUN_AGENT_DB: resolve(dataDir, 'agents', AGENT_ID, 'data', 'agent.db'), RERUN_SHARED_DB: resolve(dataDir, 'shared-db', 'shared.db'), FOO: '1' })
+            expect(env.RERUN_AGENT_DB).toBeUndefined()
+            expect(env.RERUN_SHARED_DB).toBeUndefined()
+            expect(specLines(env)).not.toContain('env RERUN_AGENT_DB')
+            expect(specLines(env)).not.toContain('env RERUN_SHARED_DB')
+            expect(env.FOO).toBe('1')
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    const coworkerRerun = { RERUN_JOB: 'coworker-job', RERUN_FOO: 'coworker', RERUN_SHARED_DB: '/coworker.db', RERUN_API_KEY: 'coworker-key', RERUN_WORKSPACE: '/coworker-ws' }
+    const rerunServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: coworkerRerun } as never
+    const engineLabels = sessionLabels({ agentId: AGENT_ID, agentName: 'sbx', sessionId: 'engine-session' })
+    it.each([
+        { kind: 'shell', engine: engineLabels },
+        { kind: 'mcp', mcpServer: rerunServer, engine: {} },
+        { kind: 'claude', engine: engineLabels },
+        { kind: 'codex', engine: engineLabels },
+    ])('hands a sandboxed $kind only the RERUN_ values the engine set, never one from the coworker or an MCP server', async ({ engine, ...request }) => {
+        const coworker = { ...agent, env: coworkerRerun }
+        const { env: processEnv } = agentProcessEnv(coworker, engine)
+        const base = request.kind === 'mcp' ? withEngineOwnedEnv({ RERUN_WORKSPACE: processEnv.RERUN_WORKSPACE! }, coworkerRerun) : processEnv
+        const sandbox = await openSandbox({ agent: coworker, ...request } as never, { status: available, runRoot })
+        try {
+            const env = sandbox.env(base)
+            const coworkerOnly = ['RERUN_JOB', 'RERUN_FOO', 'RERUN_SHARED_DB', 'RERUN_API_KEY']
+            expect(coworkerOnly.filter(name => env[name] !== undefined || specLines(env).includes(`env ${name}`))).toEqual([])
+            expect(env).toMatchObject({ ...engine, RERUN_WORKSPACE: workspace })
+            expect(specLines(env)).toContain('env RERUN_WORKSPACE')
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    it('counts the settings a stdio MCP server declares as the coworker own', async () => {
+        const declared = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        const server = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: declared } as never
+        const sandbox = await openSandbox({ agent, kind: 'mcp', mcpServer: server }, { status: available, runRoot })
+        try {
+            expect(() => sandbox.env(declared)).toThrow(SANDBOX_UNAVAILABLE)
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    it('still refuses when every name together would need more env lines than the launcher takes', async () => {
+        const engineSet = Object.fromEntries(Array.from({ length: 129 }, (_, index) => [`ENGINE_NAME_${index}`, 'x']))
+        const sandbox = await openSandbox({ agent, kind: 'claude' }, { status: available, runRoot })
+        try {
+            expect(() => sandbox.env(engineSet)).toThrow(SANDBOX_UNAVAILABLE)
+        } finally {
+            await sandbox.close()
+        }
     })
 
     it('carries no git credential into a shell_exec or a stdio MCP spawn, while an unsandboxed engine git env keeps its helper (GROVE-afb3)', async () => {

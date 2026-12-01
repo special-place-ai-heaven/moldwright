@@ -151,7 +151,7 @@ export async function acquireMcp(agentId: string, server: McpServer, spawn: McpS
     }
 }
 
-const ENGINE_LABELS = ['RERUN_AGENT_DB', 'RERUN_WORKSPACE', 'RERUN_SHARED_DB'] as const
+const ENGINE_LABELS = ['RERUN_WORKSPACE'] as const
 
 const engineLabels = (env: Record<string, string>): Record<string, string> => Object.fromEntries(ENGINE_LABELS.filter(key => env[key] !== undefined).map(key => [key, env[key]!]))
 
