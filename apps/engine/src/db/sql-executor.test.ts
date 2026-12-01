@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-sql-executor-'))
 process.env.RERUN_API_KEY = ''
@@ -43,20 +45,50 @@ async function engineRows(id: string, sql: string): Promise<Record<string, unkno
     return rs.rows.map(r => ({ ...r }))
 }
 
-function sqlChildPids(): number[] {
+function procStat(pid: number | string): string[] | null {
+    try {
+        const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+        return stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    } catch {
+        return null
+    }
+}
+
+function sqlChildPids(parentPid = process.pid): number[] {
     return readdirSync('/proc')
         .filter(entry => /^\d+$/.test(entry))
         .filter(pid => {
             try {
-                const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-                const parent = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
-                return parent === process.pid && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('sql-executor-child')
+                return Number(procStat(pid)?.[1]) === parentPid && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('sql-executor-child')
             } catch {
                 return false
             }
         })
         .map(Number)
 }
+
+const STAT_STATE = 0
+const STAT_USER_TICKS = 11
+const STAT_SYSTEM_TICKS = 12
+
+function isRunning(pid: number): boolean {
+    const state = procStat(pid)?.[STAT_STATE]
+    return state !== undefined && state !== 'Z'
+}
+
+function cpuTicks(pid: number): number {
+    const stat = procStat(pid)
+    return stat ? Number(stat[STAT_USER_TICKS]) + Number(stat[STAT_SYSTEM_TICKS]) : 0
+}
+
+const ENDLESS_QUERY = 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) AS n FROM c'
+const ENGINE_ROOT = fileURLToPath(new URL('../..', import.meta.url))
+const EXECUTOR_SOURCE = fileURLToPath(new URL('./sql-executor.ts', import.meta.url))
+const ENGINE_STAND_IN = `const [executor, file, sql] = process.argv.slice(2)
+const { runQuery } = await import(executor)
+runQuery(file, { sql, params: [], limit: 1 }).catch(() => {})
+setInterval(() => {}, 1000)
+`
 
 const NODE_AND_SHELL_KEYS = new Set(['PWD', 'NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE'])
 
@@ -351,6 +383,35 @@ describe('tool SQL on a restricted connection', () => {
             delete process.env.RERUN_SQL_ENV_CANARY
         }
     })
+})
+
+describe('SQL process lifetime', () => {
+    it('the SQL process stops when the engine process disappears during a statement', async () => {
+        const BUSY_CPU_TICKS = 100
+        await getAgentDb('lifetime')
+        const standIn = resolve(scratch, 'engine-stand-in.mts')
+        writeFileSync(standIn, ENGINE_STAND_IN)
+        const engine = spawn(process.execPath, ['--import', 'tsx', standIn, EXECUTOR_SOURCE, agentDataDbPath('lifetime'), ENDLESS_QUERY], {
+            cwd: ENGINE_ROOT,
+            env: { ...process.env, RERUN_SQL_TIME_LIMIT_MS: '600000' },
+            stdio: 'ignore',
+        })
+        let sqlPid = 0
+        try {
+            await vi.waitFor(
+                () => {
+                    sqlPid = sqlChildPids(engine.pid!)[0] ?? 0
+                    expect(cpuTicks(sqlPid)).toBeGreaterThanOrEqual(BUSY_CPU_TICKS)
+                },
+                { timeout: 45_000, interval: 100 }
+            )
+            engine.kill('SIGKILL')
+            await vi.waitFor(() => expect(isRunning(sqlPid)).toBe(false), { timeout: 5_000, interval: 100 })
+        } finally {
+            engine.kill('SIGKILL')
+            if (sqlPid && isRunning(sqlPid)) process.kill(sqlPid, 'SIGKILL')
+        }
+    }, 60_000)
 })
 
 describe('shared table ownership on the restricted connection', () => {
