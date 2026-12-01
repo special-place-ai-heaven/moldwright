@@ -281,6 +281,15 @@ describe('request_secret input schema', () => {
     })
 })
 
+describe('request_secret description', () => {
+    it('puts a variable reference in a header of an HTTP or SSE server only', () => {
+        const description = requestSecretTool({}).request_secret.description ?? ''
+        expect(description).toContain('HTTP or SSE')
+        expect(description).toContain('in a header only, never in the command, args or url')
+        expect(description.replace('never in the command, args or url', '')).not.toMatch(/\b(args|url|env|shell|command)\b/i)
+    })
+})
+
 describe('findPendingHitl', () => {
     it('returns the call the user still has to answer', () => {
         const pending = findPendingHitl([askUserCall('c1'), toolResult('c1', { type: 'text', value: 'delivered' })])

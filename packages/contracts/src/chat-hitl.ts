@@ -221,7 +221,7 @@ export function parseTakeoverResult(text: string): { url: string | null } | null
 export function serializeSecretResult(secrets: SecretRequestItem[], providedKeys: string[]): string {
     const provided = new Set(providedKeys)
     const lines = secrets.map(item => `- ${item.key}: ${provided.has(item.key) ? 'provided (stored as a coworker variable)' : 'skipped'}`)
-    return `Credential setup result:\n${lines.join('\n')}\n\nReference a provided variable as \${KEY} in an MCP server config (headers, url, env, args) or in a command. Never ask for the value itself: it is not available to you.`
+    return `Credential setup result:\n${lines.join('\n')}\n\nReference a provided variable as \${KEY} in a header only, for an HTTP or SSE MCP server, never in the command, args or url. Never ask for the value itself: it is not available to you.`
 }
 
 export type ServiceSetupOutcome = 'connected' | 'skipped' | 'reset' | 'not-found'

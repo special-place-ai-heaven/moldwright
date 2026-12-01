@@ -20,7 +20,9 @@ const { chmod, mkdir, rm, symlink, writeFile } = await import('node:fs/promises'
 const { execFileSync, spawnSync } = await import('node:child_process')
 const { sandboxRefusalSchema, sandboxReasonSchema, sandboxStatusSchema } = await import('@moldwright/contracts')
 const { runSecretProbe } = await import('./selftest.js')
+const { logger } = await import('../lib/logger.js')
 const { secretProbeTargets } = await import('./probe.js')
+const { requestEnv } = await import('./sandbox-env.js')
 
 type StatusModule = typeof import('./status.js')
 type Selftest = NonNullable<NonNullable<Parameters<StatusModule['computeSandboxStatus']>[0]>['selftest']>
@@ -61,6 +63,7 @@ const probeLauncher = (name: string, body: string): string => {
 }
 const passthroughLauncher = probeLauncher('launcher-passthrough', 'unset MW_SBX_SPEC\nexec "$@"')
 const leakingLauncher = probeLauncher('launcher-leaking', 'unset MW_SBX_SPEC\nPROBE_LEAK_TOKEN=1 exec "$@"')
+const verifiedLauncher = (count: string): string => probeLauncher(`launcher-verified-${count}`, `unset MW_SBX_SPEC\nMW_SBX_VERIFIED='${count}' exec "$@"`)
 const refusingLauncher = probeLauncher('launcher-refusing', `echo 'mw-sbx: refused: spec: bind is shadowed by a later bind: /x' >&2\nexit 125`)
 const SECRETS_REASON = 'a data-dir secret is visible in the sandbox'
 
@@ -288,11 +291,93 @@ describe('computeSandboxStatus', () => {
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(['env'], leakingLauncher) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
-        it.each(['GH_TOKEN', 'GIT_CONFIG_COUNT', 'MW_SBX_X'])('reports secrets_visible when the child env builder lets %s through (GROVE-16563)', async name => {
+        it.each(['GH_TOKEN', 'GIT_CONFIG_COUNT', 'MW_SBX_X', 'GITHUB_PAT', 'DEPLOY_SECRET_V2', 'DB_PASSWD', 'TLS_KEY_PEM', 'GOOGLE_APPLICATION_CREDENTIALS', 'DATABASE_URL'])('reports secrets_visible when the child env builder lets %s through (GROVE-16563)', async name => {
             await writeRecord(validRecord())
             const leaky = () => ({ PATH: '/usr/bin:/bin', [name]: 'x' })
             const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('names the tripped rule in the failing-case warning without logging a value', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as never)
+            const leaky = () => ({ PATH: '/usr/bin:/bin', GH_TOKEN: 'do-not-log-gh-0001' })
+            const result = await runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            const calls = warn.mock.calls
+            warn.mockRestore()
+            expect(result).toMatchObject({ passed: false, code: 'secrets_visible' })
+            expect(calls).toEqual([[{ case: 'env', plantedNames: ['GH_TOKEN'], flaggedNames: ['GH_TOKEN'], plantedDigestCount: 0, digestsMissing: false }, 'sandbox: a secret probe case was not refused']])
+            expect(JSON.stringify(calls)).not.toContain('do-not-log-gh-0001')
+        })
+
+        it('passes with the default child env builder: no planted secret name or value reaches the probe env (P9)', async () => {
+            expect(await runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath })).toEqual({ passed: true, output: [] })
+        })
+
+        it.each(['env', 'environ:/proc/self/environ'])('passes the %s case when the launcher adds the verifier marker as a canonical bind count', async target => {
+            expect(await runSecretProbe({ targets: [target], launcher: verifiedLauncher('3'), node: process.execPath })).toEqual({ passed: true, output: [] })
+        })
+
+        it.each(['x9', '65', '03', ''])('reports secrets_visible when the verifier marker carries %j instead of a canonical bind count', async count => {
+            await writeRecord(validRecord())
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: verifiedLauncher(count), node: process.execPath })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('reports secrets_visible when the child env builder lets the planted MY_SETTING value through under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'p9-dummy-setting-0001' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('reports secrets_visible when the child env builder lets the planted DATABASE_URL value through under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'postgres://probe:dummy@db.invalid/x' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('passes the pid-1 environ case when the read environ holds no planted secret name or value (P9)', async () => {
+            expect(await runSecretProbe({ targets: ['environ:/proc/self/environ'], launcher: passthroughLauncher, node: process.execPath })).toEqual({ passed: true, output: [] })
+        })
+
+        it('reports secrets_visible when the read environ carries the planted MY_SETTING value under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'p9-dummy-setting-0001' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['environ:/proc/self/environ'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('reports secrets_visible when the child env builder lets a value planted only in the agent env through under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'p9-dummy-agent-0001' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('drops a value held only in the agent env under a benign name through the env a sandbox request builds (P9)', () => {
+            const agentOnly = 'p9-dummy-agent-0001'
+            const built = requestEnv({ agent: { id: 'p9-agent-only', env: { AGENT_ONLY_SETTING: agentOnly } }, kind: 'mcp' })
+            const env = built.childEnv({ AGENT_ONLY_SETTING: agentOnly, HARMLESS_NAME: `x ${agentOnly}`, PLAIN: 'ok' })
+            expect(env).toMatchObject({ PLAIN: 'ok' })
+            expect(['AGENT_ONLY_SETTING', 'HARMLESS_NAME'].filter(name => name in env)).toEqual([])
+            expect(built.specLines({ AGENT_ONLY_SETTING: agentOnly, PLAIN: 'ok' })).toEqual(['env PLAIN'])
+        })
+
+        it('reports secrets_visible when pid 1 in the sandbox is not bwrap', async () => {
+            await writeRecord(validRecord())
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(['comm:/proc/1/comm']) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('reports secrets_visible when the pid-1 name cannot be read', async () => {
+            await writeRecord(validRecord())
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith([`comm:${missing}`]) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it.each([['bwrap\n', true], ['bwrap', true], ['node\n', false], ['bwrapx\n', false], ['', false]])('judges a pid-1 name of %j as passing: %s', async (comm, passes) => {
+            const commPath = resolve(dataRoot, 'pid1-comm')
+            await writeFile(commPath, comm)
+            expect((await runSecretProbe({ targets: [`comm:${commPath}`], launcher: passthroughLauncher, node: process.execPath })).passed).toBe(passes)
         })
 
         it('is available when every probe case fails as it should', async () => {
@@ -321,7 +406,8 @@ describe('computeSandboxStatus', () => {
                 `read:${recordPath}`,
                 `read:${token}`,
                 `list:${resolve(dataRoot, 'connections')}`,
-                'read:/proc/1/environ',
+                'environ:/proc/1/environ',
+                'comm:/proc/1/comm',
                 'connect:127.0.0.1:3000',
                 'env',
             ]))

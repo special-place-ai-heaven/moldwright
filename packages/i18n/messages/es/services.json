@@ -63,7 +63,12 @@
             "needsConfig": "Requiere configuración",
             "needsEnv": "Necesita {names}",
             "unreachable": "Inaccesible",
-            "noAnswer": "El servidor no respondió."
+            "noAnswer": "El servidor no respondió.",
+            "hints": {
+                "fallback": "Este servidor no puede iniciarse hasta que se corrija su configuración.",
+                "launch_refused_secret": "Quita el secreto o la URL con credenciales del comando, los argumentos, la url, el nombre y la lista de herramientas. En un servidor HTTP o SSE, envía el secreto en una cabecera.",
+                "env_ref_unresolved": "Añade las claves que faltan y vuelve a probar."
+            }
         }
     },
     "requestApp": {

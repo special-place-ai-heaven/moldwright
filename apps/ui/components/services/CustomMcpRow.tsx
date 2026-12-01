@@ -11,6 +11,9 @@ import { serviceIconProps } from '@/lib/services/icons'
 import type { CustomMcpServer, CustomMcpStatus } from '@/lib/services/types'
 import { PencilIcon } from '@/lib/icons'
 import { Badge } from '@moldwright/ui/primitives'
+import type { Messages } from '@moldwright/i18n/messages'
+
+type McpStatusHint = keyof Messages['services']['customMcp']['status']['hints']
 
 type CustomMcpRowProps = {
     server: CustomMcpServer
@@ -26,6 +29,7 @@ type CustomMcpRowProps = {
 
 export function CustomMcpRow({ server, status, statusLoading, checkedAt, onConnect, onEdit, onRemove, onEnable, disabledReason }: CustomMcpRowProps) {
     const t = useTranslations('services.customMcp')
+    const hints = useTranslations('services.customMcp.status.hints')
     const disabled = !!disabledReason
     const canSignIn = status?.status === 'needs_auth' && !!server.signInUrl
     const checkedTime = typeof checkedAt === 'number' ? new Date(checkedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null
@@ -34,6 +38,7 @@ export function CustomMcpRow({ server, status, statusLoading, checkedAt, onConne
         <code className="break-all text-xs text-muted-foreground">{server.command}</code>
     ) : status?.status === 'error' || status?.status === 'config_error' ? (
         <span className="text-xs text-destructive">
+            {status.code && <span className="block">{hints.has(status.code as McpStatusHint) ? hints(status.code as McpStatusHint) : hints('fallback')}</span>}
             {status.missingEnv?.length ? t('status.needsEnv', { names: status.missingEnv.join(', ') }) : (status.error ?? t('status.noAnswer'))}
             {checkedTime !== null && ` · ${t('status.checkedAt', { time: checkedTime })}`}
         </span>

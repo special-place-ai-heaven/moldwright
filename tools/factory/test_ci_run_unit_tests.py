@@ -104,6 +104,17 @@ class RunUnitTests(unittest.TestCase):
             self.assertIn("::error::required bwrap tests not all run and ok", proc.stderr)
             self.assertIn("missing=test_req.T.test_required", proc.stderr)
 
+    def test_the_required_child_argv_is_printed_and_contains_isolated_python(self):
+        with tempfile.TemporaryDirectory() as work:
+            proc = run_step(work, {"test_ok.py": "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"})
+            lines = [line for line in proc.stderr.splitlines() if line.startswith("required argv=")]
+            self.assertEqual(len(lines), 1, proc.stderr)
+            self.assertIn("'-I', '-c'", lines[0])
+            self.assertIn("'test_req.T.test_required']", lines[0])
+            child = next((i for i, line in enumerate(proc.stderr.splitlines()) if "test_req.T.test_required" in line and not line.startswith("required argv=")), None)
+            self.assertIsNotNone(child, proc.stderr)
+            self.assertLess(proc.stderr.splitlines().index(lines[0]), child)
+
     def test_required_tests_import_only_gate_files(self):
         import ast, re, sys
         sys.path.insert(0, ROOT)

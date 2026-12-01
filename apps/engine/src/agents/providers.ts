@@ -13,13 +13,14 @@ import {
     type LocalTool,
 } from 'ai-sdk-provider-codex-cli'
 import type { ZodObject, ZodRawShape, ZodType } from 'zod'
-import type { ContextOccupancy, ContextSize, McpServer, Provider } from '@moldwright/contracts'
+import type { ContextOccupancy, ContextSize, Provider } from '@moldwright/contracts'
 import { env } from '../config/env.js'
 import { allowedModel } from '../connections/plan.js'
 import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY, OPENROUTER_DEFAULT_BASE_URL } from '@moldwright/contracts'
 import { agentSafeEnv, childProcessEnv, envOverlay } from '../lib/child-env.js'
 import { sandboxedClaudeSpawn } from '../sandbox/claude-spawn.js'
 import { openSandbox } from '../sandbox/sandbox-exec.js'
+import type { LaunchableMcpServer } from '../sandbox/sandbox-env.js'
 import { sandboxedCodexAppServer, sandboxedCodexExec } from './codex-sandbox.js'
 import { newId } from '../lib/ids.js'
 import { codexRelayMcpServer, relayMcpServer, type RunMcpServer } from '../tools/mcp-relay.js'
@@ -322,7 +323,7 @@ function codexExecModel(agent: LoadedAgent, model: string, labels?: Record<strin
     return sandboxedCodexExec(agent, model, settings, codexSpawnEnv(agent, labels), lineage)
 }
 
-function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers: McpServer[] = [], options: CliModelOptions = {}) {
+function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers: LaunchableMcpServer[] = [], options: CliModelOptions = {}) {
     const settings: CodexAppServerSettings = {
         approvalPolicy: 'never',
         sandboxPolicy: 'danger-full-access',
@@ -366,7 +367,7 @@ function customOptions(agent: LoadedAgent): Parameters<typeof createOpenAI>[0] {
     }
 }
 
-function registryFor(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers?: McpServer[], options?: CliModelOptions) {
+function registryFor(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers?: LaunchableMcpServer[], options?: CliModelOptions) {
     const e = connectionEnv(agent)
     return createProviderRegistry({
         rerun: openaiChat(openrouterCompatibleOptions(agent, 'rerun')),
@@ -386,7 +387,7 @@ function pairFor(agent: LoadedAgent, override?: ModelOverride): { provider: Prov
     return { provider, model: allowedModel(provider, override?.model ?? agent.resolved.model) }
 }
 
-export function modelFor(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: McpServer[], options?: CliModelOptions): LanguageModel {
+export function modelFor(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: LaunchableMcpServer[], options?: CliModelOptions): LanguageModel {
     const { provider, model } = pairFor(agent, override)
     if (provider === 'opencode') {
         const opencode = opencodeLanguageModel(agent.resolved.connection, model, oneShotSessionId(agent, options))

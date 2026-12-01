@@ -63,7 +63,12 @@
             "needsConfig": "Einrichtung nötig",
             "needsEnv": "Benötigt {names}",
             "unreachable": "Nicht erreichbar",
-            "noAnswer": "Der Server hat nicht geantwortet."
+            "noAnswer": "Der Server hat nicht geantwortet.",
+            "hints": {
+                "fallback": "Dieser Server kann erst starten, wenn seine Einrichtung korrigiert ist.",
+                "launch_refused_secret": "Entferne das Secret oder die URL mit Zugangsdaten aus Befehl, Argumenten, URL, Name und Tool-Liste. Bei einem HTTP- oder SSE-Server sende das Secret stattdessen in einem Header.",
+                "env_ref_unresolved": "Füge die fehlenden Schlüssel hinzu und teste dann erneut."
+            }
         }
     },
     "requestApp": {
