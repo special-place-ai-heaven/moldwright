@@ -327,6 +327,39 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(readdirSync(runRoot)).toEqual([])
     })
 
+    it('counts only the coworker own settings toward its 64, never the names the engine sets', async () => {
+        const own = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        const engineSet = { RUST_LOG: 'warn', MCP_TOOL_TIMEOUT: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1', DISABLE_AUTO_COMPACT: '1', CLAUDE_CODE_ENTRYPOINT: 'x', BOX_WIDE_SETTING: 'x' }
+        const sandbox = await openSandbox({ agent: { ...agent, env: own }, kind: 'claude' }, { status: available, runRoot })
+        try {
+            const named = specLines(sandbox.env({ ...own, ...engineSet })).filter(line => line.startsWith('env ')).map(line => line.slice(4))
+            expect(named).toEqual(expect.arrayContaining([...Object.keys(own), ...Object.keys(engineSet)]))
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    it('counts the settings a stdio MCP server declares as the coworker own', async () => {
+        const declared = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        const server = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: declared } as never
+        const sandbox = await openSandbox({ agent, kind: 'mcp', mcpServer: server }, { status: available, runRoot })
+        try {
+            expect(() => sandbox.env(declared)).toThrow(SANDBOX_UNAVAILABLE)
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    it('still refuses when every name together would need more env lines than the launcher takes', async () => {
+        const engineSet = Object.fromEntries(Array.from({ length: 129 }, (_, index) => [`ENGINE_NAME_${index}`, 'x']))
+        const sandbox = await openSandbox({ agent, kind: 'claude' }, { status: available, runRoot })
+        try {
+            expect(() => sandbox.env(engineSet)).toThrow(SANDBOX_UNAVAILABLE)
+        } finally {
+            await sandbox.close()
+        }
+    })
+
     it('carries no git credential into a shell_exec or a stdio MCP spawn, while an unsandboxed engine git env keeps its helper (GROVE-afb3)', async () => {
         const engineGit = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '!echo password=$GH_TOKEN', GIT_ASKPASS: '/bin/askpass', GITHUB_TOKEN: 'ghp_engine' }
         const agentEnv = { GH_TOKEN: 'ghp_x', GITHUB_TOKEN: 'ghp_x', GH_ENTERPRISE_TOKEN: 'ghe_x', SSH_ASKPASS: '/bin/askpass', LINEAR_API_KEY: 'lin' }
