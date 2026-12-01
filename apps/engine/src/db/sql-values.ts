@@ -13,3 +13,7 @@ export function serializeRow(columns: string[], row: Record<string, unknown>): R
     for (const col of columns) out[col] = serializeValue(row[col])
     return out
 }
+
+export function quoteIdent(name: string): string {
+    return `"${name.replace(/"/g, '""')}"`
+}

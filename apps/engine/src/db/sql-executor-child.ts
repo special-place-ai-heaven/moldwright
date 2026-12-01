@@ -19,7 +19,14 @@ type Database = {
     exec(sql: string): void
     setAuthorizer?: (callback: (code: number, arg1: string | null, arg2: string | null) => number) => void
 }
-type DatabaseOptions = { allowExtension: boolean; readOnly: boolean; timeout: number; limits: { attach: number; length: number; sqlLength: number } }
+type DatabaseOptions = {
+    allowExtension: boolean
+    readOnly: boolean
+    timeout: number
+    enableForeignKeyConstraints: boolean
+    enableDoubleQuotedStringLiterals: boolean
+    limits: { attach: number; length: number; sqlLength: number }
+}
 
 export type StatementInput = { sql: string; params: SqlValue[] }
 export type ExecutorRequest =
@@ -37,7 +44,7 @@ const SQLITE_AUTOINDEX = /^sqlite_autoindex_/i
 
 const extension = extname(fileURLToPath(import.meta.url))
 const { authorizerFor, isInternalName } = (await import(`./sql-authorizer${extension}`)) as typeof import('./sql-authorizer.js')
-const { serializeRow } = (await import(`./sql-values${extension}`)) as typeof import('./sql-values.js')
+const { quoteIdent, serializeRow } = (await import(`./sql-values${extension}`)) as typeof import('./sql-values.js')
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as unknown as { DatabaseSync: new (path: string, options: DatabaseOptions) => Database }
 
 const context: AuthorizerContext = { txnStep: false }
@@ -64,7 +71,7 @@ function connection(file: string, profile: SqlProfile): Database {
     openedFile = file
     const open = connections.get(profile)
     if (open) return open
-    const db = new DatabaseSync(file, { allowExtension: false, readOnly: profile === 'RO', timeout: BUSY_TIMEOUT_MS, limits: LIMITS })
+    const db = new DatabaseSync(file, { allowExtension: false, readOnly: profile === 'RO', timeout: BUSY_TIMEOUT_MS, enableForeignKeyConstraints: false, enableDoubleQuotedStringLiterals: true, limits: LIMITS })
     if (profile === 'RW') capFileSize(db)
     if (typeof db.setAuthorizer !== 'function') throw new Error('This Node.js build cannot restrict SQL, so the SQL was not run.')
     db.setAuthorizer(authorizerFor(profile, context))
@@ -107,7 +114,7 @@ function loadOwnership(db: Database, table: string, agentName: string): Ownershi
     for (const r of db.prepare(`SELECT table_name, created_by, row_write FROM ${table}`).all()) {
         tables.set(String(r.table_name).toLowerCase(), { owner: String(r.created_by), rowWrite: r.row_write === 'shared' ? 'shared' : 'owner' })
     }
-    return { agentName, tables, created: new Set(), dropped: new Set() }
+    return { agentName, tables, created: new Set(), dropped: new Set(), appendOnly: new Set() }
 }
 
 function recordOwnership(db: Database, table: string, ownership: Ownership): void {
@@ -121,6 +128,16 @@ function recordOwnership(db: Database, table: string, ownership: Ownership): voi
     }
 }
 
+function rowCounts(db: Database, tables: Set<string>): Map<string, number> {
+    return new Map([...tables].map(table => [table, Number(db.prepare(`SELECT count(*) AS n FROM ${quoteIdent(table)}`).get()?.n)]))
+}
+
+function assertOnlyAppended(db: Database, before: Map<string, number>, written: number): void {
+    const after = rowCounts(db, new Set(before.keys()))
+    const added = [...before].reduce((sum, [table, count]) => sum + (after.get(table) ?? 0) - count, 0)
+    if (added < written) throw new Error(`Rows of ${[...before.keys()].join(', ')} belong to their creator: you can add rows, not replace them. Nothing was changed.`)
+}
+
 function execute(db: Database, request: Extract<ExecutorRequest, { op: 'execute' }>): ExecuteReply {
     engineStep(() => db.exec('BEGIN IMMEDIATE'))
     try {
@@ -131,9 +148,14 @@ function execute(db: Database, request: Extract<ExecutorRequest, { op: 'execute'
         let rowsAffected = 0
         let lastInsertRowid: number | bigint = 0
         for (const { sql, params } of request.statements) {
+            context.ownership?.appendOnly.clear()
+            const statement = db.prepare(sql)
+            const appendOnly = engineStep(() => rowCounts(db, context.ownership?.appendOnly ?? new Set()))
             const changedBefore = totalChanges.get()?.n
-            const result = db.prepare(sql).run(...params)
-            if (totalChanges.get()?.n !== changedBefore) rowsAffected += Number(result.changes)
+            const result = statement.run(...params)
+            const changed = totalChanges.get()?.n !== changedBefore ? Number(result.changes) : 0
+            if (appendOnly.size > 0) engineStep(() => assertOnlyAppended(db, appendOnly, changed))
+            rowsAffected += changed
             lastInsertRowid = result.lastInsertRowid
         }
         const ownership = context.ownership

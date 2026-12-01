@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { createClient, type Client } from '@libsql/client'
-import { serializeRow, serializeValue } from './sql-values.js'
+import { quoteIdent, serializeRow, serializeValue } from './sql-values.js'
 
 const pool = new Map<string, Client>()
 const opening = new Map<string, Promise<Client>>()
@@ -90,10 +90,6 @@ export async function listTables(client: Client, hidden: string[] = []): Promise
     const tables: DbTable[] = []
     for (const name of names) tables.push({ name, columns: await columnsOf(client, name) })
     return tables
-}
-
-export function quoteIdent(name: string): string {
-    return `"${name.replace(/"/g, '""')}"`
 }
 
 export type RowFilter = { column: string; equals: SqlParam }

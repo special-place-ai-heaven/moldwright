@@ -88,8 +88,10 @@ describe('tool SQL on a restricted connection', () => {
 
         expect(await run(agent, 'db_execute', { sql: 'CREATE TABLE renamed_source (x)' })).toMatch(/^OK/)
         expect(await run(agent, 'db_execute', { sql: 'ALTER TABLE renamed_source RENAME TO _rerun_x' })).toMatch(/^Execution failed: /)
-        const names = (await engineRows('hardened', "SELECT name FROM sqlite_master WHERE name IN ('renamed_source', '_rerun_x')")).map(r => r.name)
-        expect(names).toEqual(['renamed_source'])
+        expect(await run(agent, 'db_execute', { sql: "CREATE TABLE [x'] (v)" })).toMatch(/^OK/)
+        expect(await run(agent, 'db_execute', { sql: "ALTER TABLE [x'] RENAME TO _rerun_x --'" })).toMatch(/^Execution failed: .*engine-internal object/)
+        const names = (await engineRows('hardened', "SELECT name FROM sqlite_master WHERE name IN ('renamed_source', 'x''', '_rerun_x') ORDER BY name")).map(r => r.name)
+        expect(names).toEqual(['renamed_source', "x'"])
     })
 
     it('VACUUM INTO, ATTACH and PRAGMA are refused', async () => {
@@ -125,6 +127,7 @@ describe('tool SQL on a restricted connection', () => {
             })
         ).toBe('2 row(s)\n[{"region":"north","n":2,"total":15,"parts":"10+5","k":2,"r":1},{"region":"south","n":1,"total":7,"parts":"7","k":3,"r":2}]')
         expect(await run(agent, 'db_query', { sql: 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 100) SELECT sum(x) AS s, upper(?) AS u FROM c', params: ['ok'] })).toBe('1 row(s)\n[{"s":5050,"u":"OK"}]')
+        expect(await run(agent, 'db_query', { sql: 'SELECT count(*) AS n FROM sales WHERE region = "north"' })).toBe('1 row(s)\n[{"n":2}]')
     })
 
     it('ordinary schema changes still work', async () => {
@@ -301,10 +304,24 @@ describe('shared table ownership on the restricted connection', () => {
             await expect(asBob(sql)).rejects.toThrow()
         }
         await expect(asBob("INSERT INTO owned VALUES ('b@x.io', 2)")).resolves.toMatchObject({ rowsAffected: 1 })
+        await expect(asBob("INSERT OR REPLACE INTO\"owned\"(rowid, email, score) VALUES (1, 'taken@x.io', 0)")).rejects.toThrow(/add rows, not replace them/)
+        await run(alice, 'shared_db_execute', { sql: 'CREATE INDEX owned_by_email ON owned (email)' })
+        await expect(asBob('DROP INDEX owned_by_email')).rejects.toThrow()
         const rows = (await (await getSharedDb()).execute('SELECT email, score FROM owned ORDER BY email')).rows.map(r => [r.email, r.score])
         expect(rows).toEqual([['a@x.io', 1], ['b@x.io', 2]])
 
         await runExecute(sharedDbPath(), { sql: 'CREATE TABLE bobs (x)', params: [], ownership: { agentName: 'bob' } })
         expect((await tablePolicies(await getSharedDb())).get('bobs')).toEqual({ owner: 'bob', rowWrite: 'owner' })
+
+        const asAlice = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'alice' } })
+        await asAlice("CREATE TABLE alice_counter (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)")
+        await asAlice("INSERT INTO alice_counter (v) VALUES ('a')")
+        await asBob("CREATE TABLE bob_counter (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)")
+        await expect(asBob("UPDATE sqlite_sequence SET seq = 9223372036854775807 WHERE name = 'alice_counter'")).rejects.toThrow()
+        await expect(asBob("INSERT INTO sqlite_sequence (name, seq) VALUES ('alice_counter', 9223372036854775807)")).rejects.toThrow()
+        await expect(asAlice("INSERT INTO alice_counter (v) VALUES ('b')")).resolves.toMatchObject({ lastInsertRowid: '2' })
+        expect((await tablePolicies(await getSharedDb())).has('sqlite_sequence')).toBe(false)
+        await expect(asBob('DROP TABLE bob_counter')).resolves.toMatchObject({ statements: 1 })
+        await expect(asAlice('DROP TABLE alice_counter')).resolves.toMatchObject({ statements: 1 })
     })
 })
