@@ -73,6 +73,31 @@ describe('status of a server refused for a secret, per field', () => {
     })
 })
 
+describe('status of a server refused for URL credentials in its name or a tool', () => {
+    const PASSWORD = 'pw-url-0007'
+    const CREDENTIAL_URL = `postgres://user:${PASSWORD}@db.example`
+    const cases: Array<[string, Server]> = [
+        ['name', { name: CREDENTIAL_URL, command: '/bin/echo' }],
+        ['tool 1', { name: 'by-tool-url', command: '/bin/echo', tools: ['ok', CREDENTIAL_URL] }],
+    ]
+
+    it.each(cases)('reports config_error and launch_refused_secret for the %s field without the password', async (field, fields) => {
+        const opened: string[] = []
+        const agent = agentWith({})
+        const probe = await probeMcp(agent, server(fields), { spawn: agentMcpSpawn(agent, recordingOpen(opened)) })
+        const status = classifyProbe('reported', probe)
+
+        expect(opened).toEqual([])
+        expect(status).toMatchObject({ status: 'config_error', code: 'launch_refused_secret' })
+        expect(status.error).toContain(field === 'name' ? 'its name holds a secret' : `its ${field} holds a secret`)
+        expect(status.error).not.toContain(PASSWORD)
+    })
+
+    it('still starts a server whose name and tools carry no credentials', () => {
+        expect(mcpLaunchCheck([], server({ name: 'pg-local', command: '/bin/echo', tools: ['query', 'postgres-read'] })).tools).toEqual(['query', 'postgres-read'])
+    })
+})
+
 describe('URL credentials past punctuation (B1)', () => {
     const urls = ['https://mcp.example/mcp?ids=1,2&access_token=t0k-0001', 'https://mcp.example/mcp?f[a]=1&api_key=t0k-0001', 'https://mcp.example/a|b?api_key=t0k-0001', 'https://mcp.example/(x)#token=t0k-0001']
 
