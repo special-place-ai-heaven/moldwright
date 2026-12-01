@@ -24,6 +24,9 @@ describe('CustomMcpRow hint', () => {
         const known = await textFor({ name: 'x', status: 'config_error', toolCount: 0, code: 'launch_refused_secret', error: 'server "x" holds a secret value in arg 1' })
         expect(known).toContain(hints.launch_refused_secret)
         expect(known).toContain('server "x" holds a secret value in arg 1')
+        expect(hints.launch_refused_secret).not.toMatch(/by (its )?name/i)
+        const places = ['secret or credential URL', 'command', 'arguments', 'url', 'name', 'tool list', 'HTTP server', 'header']
+        expect(places.filter((place) => !hints.launch_refused_secret.includes(place))).toEqual([])
 
         const unknown = await textFor({ name: 'x', status: 'config_error', toolCount: 0, code: 'something_new', error: 'a newer engine refused it' })
         expect(unknown).toContain(hints.fallback)
