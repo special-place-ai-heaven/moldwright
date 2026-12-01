@@ -1,8 +1,9 @@
 import { getAgent } from '../../agents/registry.js'
-import { probeMcp } from '../../tools/mcp.js'
+import { mcpWriteRefusal, probeMcp } from '../../tools/mcp.js'
 import { agentMcpSpawn } from '../../tools/mcp-pool.js'
+import { MCP_STATUS_TIMEOUT_MS } from '../../tools/mcp-status.js'
 import { clearToken, deviceLogin } from '../../tools/mcp-auth.js'
-import { listAgentIdsOnDisk, readAgentConfig } from '../../agents/loader.js'
+import { listAgentIdsOnDisk, loadAgentFromDisk, readAgentConfig } from '../../agents/loader.js'
 import { mergeMcpServers, writeAgentConfig } from '../../agents/config-write.js'
 import { mcpServerSchema } from '../../agents/types.js'
 import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../../tools/mcp-resolve.js'
@@ -43,7 +44,7 @@ export async function mcpCommand(args: string[], readAll: () => Promise<string> 
             return
         }
         for (const server of agent.config.mcpServers) {
-            const probe = await probeMcp(agentId, server, agent.env, { spawn: agentMcpSpawn(agent) })
+            const probe = await probeMcp(agent, server, { spawn: agentMcpSpawn(agent), timeoutMs: MCP_STATUS_TIMEOUT_MS })
             const line = probe.ok
                 ? `ok\t${server.name}\t${probe.transport}\t${probe.toolNames.length} tools`
                 : `fail\t${server.name}\t${probe.transport}\t${probe.error}`
@@ -60,9 +61,14 @@ export async function mcpCommand(args: string[], readAll: () => Promise<string> 
         for (const id of ids) {
             const config = await readAgentConfig(id)
             if (!config.mcpServers.some(s => s.name === name)) continue
+            had++
+            const refusal = await mcpWriteRefusal(await loadAgentFromDisk(id), def)
+            if (refusal) {
+                process.stdout.write(`skipped ${id}: ${refusal.message}\n`)
+                continue
+            }
             await writeAgentConfig(id, { ...config, mcpServers: mergeMcpServers(config.mcpServers, { upsert: [def] }) })
             process.stdout.write(`updated ${id}\n`)
-            had++
         }
         process.stdout.write(`${had} of ${ids.length} coworkers had ${name}; restart the engine so running coworkers pick it up.\n`)
         return

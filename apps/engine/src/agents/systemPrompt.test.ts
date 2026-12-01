@@ -175,6 +175,15 @@ describe('skills section', () => {
         expect(without).not.toContain('never the card above')
     })
 
+    it('puts a requested secret in a header of an HTTP or SSE server only', async () => {
+        const prompt = await buildSystemPrompt(agentWith({ requestSecret: true }), { source: 'chat' })
+        const line = prompt.slice(prompt.indexOf('When a setup needs an API key'), prompt.indexOf('Never ask the user to type or paste a secret'))
+        expect(line).toContain('HTTP or SSE')
+        expect(line).toContain('in a header only, never in the command, args or url')
+        expect(line).not.toContain('a script that needs an authenticated call')
+        expect(line.replace('never in the command, args or url', '')).not.toMatch(/\b(args|url|env|shell|command)\b/i)
+    })
+
     it('holds the proposal back while a flow is still being built', async () => {
         const prompt = await buildSystemPrompt(agentWith({ skills: true }), { source: 'chat' })
         expect(prompt).toContain('never while it is still being shaped')

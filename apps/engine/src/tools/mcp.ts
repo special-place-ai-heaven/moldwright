@@ -16,18 +16,19 @@ import { withKnownEnvRefs } from './mcp-env-refs.js'
 import { McpEnvRefError, resolveServerSecrets, unsetEnvRefs } from './mcp-resolve.js'
 import { toToolInputSchema } from './mcp-schema.js'
 import { logger } from '../lib/logger.js'
-import { readSharedEnvSync } from '../agents/shared-env.js'
+import { readSharedEnvSync, type SecretBearingAgent } from '../agents/shared-env.js'
 import { EVEROS_MCP_SERVER, isEverosServer } from './mcp-everos.js'
 import type { Sandbox } from '../sandbox/sandbox-exec.js'
+import { launchSecretValues, mcpLaunchCheck, McpLaunchRefusedError, type LaunchableMcpServer } from '../sandbox/sandbox-env.js'
 import { SandboxedStdioTransport } from './mcp-stdio.js'
 import { isAllowlisted, trustRefusal, SHELL_NEEDS_CONFIRM } from '../agents/everos-allowlist.js'
 
-export type McpSpawn = { cwd: string; env: Record<string, string>; sandbox: (server: McpServer) => Promise<Sandbox> }
+export type McpSpawn = { cwd: string; env: Record<string, string>; sandbox: (server: LaunchableMcpServer) => Promise<Sandbox> }
 export type McpTool = Awaited<ReturnType<Client['listTools']>>['tools'][number]
 export type McpCallResult = Awaited<ReturnType<Client['callTool']>>
 type McpCall = (name: string, args: Record<string, unknown>) => Promise<McpCallResult>
 type McpTransport = 'stdio' | 'sse' | 'http'
-export type McpProbe = { ok: boolean; transport: McpTransport; toolNames: string[]; error?: string; code?: 'env_ref_unresolved'; missingEnv?: string[] }
+export type McpProbe = { ok: boolean; transport: McpTransport; toolNames: string[]; error?: string; code?: 'env_ref_unresolved' | 'launch_refused_secret'; missingEnv?: string[] }
 
 export function mcpToolNameFor(provider: Provider | undefined, serverName: string, toolName: string): string {
     return provider && CLI_PROVIDERS.has(provider) ? `mcp__${serverName}__${toolName}` : `${serverName}_${toolName}`
@@ -40,7 +41,7 @@ export function resolveTransport(server: McpServer): McpTransport {
     return 'stdio'
 }
 
-async function buildTransport(server: McpServer, spawn: McpSpawn): Promise<Transport | null> {
+async function buildTransport(server: LaunchableMcpServer, spawn: McpSpawn): Promise<Transport | null> {
     if (!isEnabledMcpServer(server)) throw new McpServerDisabledError(server.name)
     const kind = resolveTransport(server)
     if (kind === 'stdio') {
@@ -75,7 +76,7 @@ async function listAllTools(client: Client): Promise<McpTool[]> {
     return tools
 }
 
-export async function openMcpClient(server: McpServer, spawn: McpSpawn): Promise<{ client: Client; tools: McpTool[] }> {
+export async function openMcpClient(server: LaunchableMcpServer, spawn: McpSpawn): Promise<{ client: Client; tools: McpTool[] }> {
     const transport = await buildTransport(server, spawn)
     if (!transport) throw new Error(`server "${server.name}" needs a command (stdio) or a url (sse/http)`)
     const client = new Client({ name: 'rerun-engine', version: '1.0.0' })
@@ -157,13 +158,14 @@ export async function missingMcpEnv(agentId: string, server: McpServer, env: Rec
     return unsetEnvRefs(Object.values(withKnownEnvRefs(inputs.server, inputs.resolvable).env), inputs.resolvable)
 }
 
-export async function prepareMcpServer(agentId: string, server: McpServer, env: Record<string, string>, hubAgentId = agentId): Promise<McpServer> {
+export async function prepareMcpServer(agent: SecretBearingAgent, server: McpServer, hubAgentId = agent.id): Promise<LaunchableMcpServer> {
+    const agentId = agent.id
     if (!isEnabledMcpServer(server)) throw new McpServerDisabledError(server.name)
     if (resolveTransport(server) === 'stdio') {
         const blocked = await trustRefusal({ id: agentId, hubAgentId })
         if (blocked) throw new McpNeedsConfirmError(blocked)
     }
-    const inputs = await mcpInputs(agentId, server, env, hubAgentId)
+    const inputs = await mcpInputs(agentId, server, agent.env, hubAgentId)
     const resolvable = inputs.resolvable
     const known = withKnownEnvRefs(inputs.server, resolvable)
     const declared = { ...known, env: spawnSafeEnv(known.env) }
@@ -171,7 +173,18 @@ export async function prepareMcpServer(agentId: string, server: McpServer, env: 
     if (refused.length) throw new McpEnvRefError(server.name, unsetEnvRefs([...refused.map(key => known.env[key]!), ...Object.values(declared.env)], resolvable), refused)
     const prepared = await withInstalledPackage(withHubHeaders(await withAuth(agentId, resolveServerSecrets(declared, resolvable)), hubAgentId))
     const allowed = Object.fromEntries(Object.entries(prepared.env).filter(([key]) => Object.hasOwn(declared.env, key)))
-    return { ...prepared, env: outsideAgentDir(allowed, agentDir(agentId)) }
+    return mcpLaunchCheck(launchSecretValues(agent), { ...prepared, env: outsideAgentDir(allowed, agentDir(agentId)) })
+}
+
+export async function mcpWriteRefusal(agent: SecretBearingAgent, server: McpServer): Promise<McpLaunchRefusedError | null> {
+    const inputs = await mcpInputs(agent.id, server, agent.env)
+    try {
+        mcpLaunchCheck(launchSecretValues(agent), resolveServerSecrets({ ...inputs.server, env: {} }, inputs.resolvable))
+        return null
+    } catch (e) {
+        if (e instanceof McpLaunchRefusedError) return e
+        throw e
+    }
 }
 
 export class McpProbeTimeoutError extends Error {
@@ -202,17 +215,18 @@ function probeErrorMessage(e: unknown): string {
     return typeof code === 'number' && code >= 400 && !message.includes(String(code)) ? `${message.trimEnd()} (HTTP ${code})` : message
 }
 
-export async function probeMcp(agentId: string, server: McpServer, env: Record<string, string>, opts: { spawn: McpSpawn; timeoutMs?: number; hubAgentId?: string }): Promise<McpProbe> {
+export async function probeMcp(agent: SecretBearingAgent, server: McpServer, opts: { spawn: McpSpawn; timeoutMs?: number; hubAgentId?: string }): Promise<McpProbe> {
     const transport = resolveTransport(server)
     if (!isEnabledMcpServer(server)) return { ok: false, transport, toolNames: [], error: new McpServerDisabledError(server.name).message }
     try {
-        const opening = prepareMcpServer(agentId, server, env, opts.hubAgentId ?? agentId).then(prepared => openMcpClient(prepared, opts.spawn))
+        const opening = prepareMcpServer(agent, server, opts.hubAgentId ?? agent.id).then(prepared => openMcpClient(prepared, opts.spawn))
         const { client, tools } = await withDeadline(opening, opts.timeoutMs)
         const toolNames = tools.map(t => t.name)
         await client.close().catch(() => {})
         return { ok: true, transport, toolNames }
     } catch (e) {
         if (e instanceof McpEnvRefError) return { ok: false, transport, toolNames: [], error: e.message, code: e.code, missingEnv: e.refs }
+        if (e instanceof McpLaunchRefusedError) return { ok: false, transport, toolNames: [], error: e.message, code: e.code }
         if (e instanceof McpNeedsConfirmError) return { ok: false, transport, toolNames: [], error: e.message }
         return { ok: false, transport, toolNames: [], error: probeErrorMessage(e) }
     }

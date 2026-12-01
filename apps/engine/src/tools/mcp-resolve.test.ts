@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { McpServer } from '@moldwright/contracts'
-import { McpEnvRefError, McpUrlPlaceholderError, resolveServerSecrets } from './mcp-resolve.js'
+import { McpEnvRefError, McpUrlPlaceholderError, resolveServerSecrets, urlHoldsPlaceholder } from './mcp-resolve.js'
 
 function server(partial: Partial<McpServer> & { name: string }): McpServer {
     return { args: [], env: {}, headers: {}, ...partial }
@@ -75,5 +75,16 @@ describe('resolveServerSecrets', () => {
         const once = resolveServerSecrets(server({ name: 'x', env: { K: '${TOKEN}' } }), { TOKEN: 'v' })
         const twice = resolveServerSecrets(once, { TOKEN: 'v' })
         expect(twice).toEqual(once)
+    })
+})
+
+describe('urlHoldsPlaceholder', () => {
+    it('lets the hub base url placeholder through', () => {
+        expect(urlHoldsPlaceholder('${RERUN_HUB_BASE_URL}/mcp')).toBe(false)
+    })
+
+    it('still flags any other placeholder in the url', () => {
+        expect(urlHoldsPlaceholder('${RERUN_HUB_BASE_URL}/mcp?key=${LINEAR_API_KEY}')).toBe(true)
+        expect(urlHoldsPlaceholder('https://${HOST}/mcp')).toBe(true)
     })
 })

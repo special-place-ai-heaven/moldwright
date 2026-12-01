@@ -25,6 +25,8 @@ process.env.PATH = `${fakeBin}:/usr/bin:/bin`
 
 const passthroughLauncher = script('launcher-passthrough', 'shift 7\nunset MW_SBX_SPEC\nexec "$@"')
 const leakingLauncher = script('launcher-leaking', 'shift 7\nunset MW_SBX_SPEC\nD9_LEAK_TOKEN=1 exec "$@"')
+const verifiedLauncher = script('launcher-verified', 'shift 7\nunset MW_SBX_SPEC\nMW_SBX_VERIFIED=3 exec "$@"')
+const plantedValueLauncher = script('launcher-planted-value', 'shift 7\nunset MW_SBX_SPEC\nHARMLESS_NAME=d9-dummy exec "$@"')
 
 vi.mock('node:fs/promises', async importOriginal => ({
     ...(await importOriginal<typeof import('node:fs/promises')>()),
@@ -102,6 +104,18 @@ describe.skipIf(!aclTools)('rerun sandbox-d9', () => {
         const leaked = await d9(leakingLauncher)
         expect(leaked.passed).toBe(false)
         expect(leaked.lines.filter(line => line.startsWith('d9: FAIL ') && / env: .*D9_LEAK_TOKEN/.test(line))).toHaveLength(KINDS.length)
+    }, D9_TIMEOUT_MS)
+
+    it('passes the env case when the launcher adds the verifier marker as a canonical bind count', async () => {
+        const verified = await d9(verifiedLauncher)
+        expect(verified.lines.filter(line => / env(:|$)/.test(line))).toEqual(KINDS.map(kind => `d9: ok ${kind} env`))
+    }, D9_TIMEOUT_MS)
+
+    it('fails the env case when a planted value reaches the sandboxed process under a benign name', async () => {
+        const planted = await d9(plantedValueLauncher)
+        expect(planted.passed).toBe(false)
+        expect(planted.lines.filter(line => line.startsWith('d9: FAIL ') && / env: /.test(line))).toHaveLength(KINDS.length)
+        expect(planted.lines.join('\n')).not.toContain('d9-dummy')
     }, D9_TIMEOUT_MS)
 
     it('stops at an unavailable status with its code and builds no fixture', async () => {

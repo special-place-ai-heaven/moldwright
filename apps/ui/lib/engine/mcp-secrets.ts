@@ -100,7 +100,9 @@ function secretSpans(url: string): Span[] {
     if (at > 0) {
         const colon = authority.slice(0, at).indexOf(':')
         const password = colon === -1 ? '' : authority.slice(colon + 1, at)
+        const usernameEnd = colon === -1 ? at : colon
         if (password && !hasRef(password)) spans.push({ start: authorityStart + colon + 1, end: authorityStart + at, hint: 'PASSWORD' })
+        else if (usernameEnd > 0) spans.push({ start: authorityStart, end: authorityStart + usernameEnd, hint: 'USERNAME' })
     }
 
     const hash = url.indexOf('#', authorityEnd)
