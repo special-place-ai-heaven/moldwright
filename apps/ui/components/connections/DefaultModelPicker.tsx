@@ -16,7 +16,7 @@ import { useState, type ReactNode } from 'react'
 
 type DefaultModelPickerProps = {
     connections: BoxConnection[]
-    current: BoxDefault
+    current: BoxDefault | null
     credit: MoldwrightCredit
     onPick: (pick: BoxDefault) => void
     children: ReactNode
@@ -39,7 +39,7 @@ export function DefaultModelPicker({ connections, current, credit, onPick, child
                         {sources.map(source => (
                             <CommandGroup key={source.id} heading={source.name}>
                                 {enabledModels(source).map(model => {
-                                    const selected = current.connectionId === source.id && current.model === model.id
+                                    const selected = current?.connectionId === source.id && current.model === model.id
                                     const description = modelDescription(source, model.id, t)
                                     const name = source.id === RERUN_CONNECTION_ID ? modelName(source.id, model.id) : model.label
                                     const pick = () => {

@@ -263,6 +263,8 @@
             "keys": "Payez directement votre fournisseur, au jeton."
         },
         "default": {
+            "none": "Aucun modèle par défaut enregistré",
+            "noneHint": "Choisissez le modèle des coworkers sans modèle propre.",
             "via": "Via {source}. Les coworkers sans modèle propre l’utilisent.",
             "pausedPick": "Les crédits Moldwright sont en pause, donc les coworkers sans modèle propre le sont aussi. Choisissez un autre modèle pour les relancer.",
             "pausedAdd": "Les crédits Moldwright sont en pause, donc les coworkers sans modèle propre le sont aussi. Ajoutez un forfait ou une clé API pour les relancer.",

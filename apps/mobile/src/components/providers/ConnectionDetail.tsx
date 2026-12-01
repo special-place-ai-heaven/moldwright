@@ -62,7 +62,7 @@ export function ConnectionDetail({ connection, view, error, onBack, onRename, on
                 </Section>
             )}
 
-            <Models connection={connection} defaultModel={view.default.connectionId === connection.id ? view.default.model : null} readOnly={readOnly} onModels={onModels} />
+            <Models connection={connection} defaultModel={view.default?.connectionId === connection.id ? view.default.model : null} readOnly={readOnly} onModels={onModels} />
 
             {isOpenRouter && <BaseUrl baseUrl={connection.baseUrl} readOnly={readOnly} onCommit={onBaseUrl} />}
             {isOpenRouter && connection.credentialOnFile && <CustomModels connection={connection} readOnly={readOnly} onChange={onExtraModels} />}

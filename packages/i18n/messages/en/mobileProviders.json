@@ -28,6 +28,8 @@
         "apiKeys": "Your API keys",
         "apiKeysPitch": "Pay your provider directly, per token.",
         "addApiKey": "Add API key",
+        "noDefault": "No default model saved",
+        "noDefaultHint": "Pick the model for coworkers with no model of their own.",
         "via": "Via {name}",
         "creditsUsedUpPickModel": "Moldwright credits are used up until they are back {backOn}, so coworkers with no model of their own are paused. Pick another model to keep them going.",
         "creditsUsedUpAddSource": "Moldwright credits are used up until they are back {backOn}, so coworkers with no model of their own are paused. Add a plan or an API key to keep them going.",

@@ -72,22 +72,24 @@ export function ProvidersList({ view, failed, onClose, onOpen, onAdd, onAddKind,
 }
 
 function DefaultCard({ view, readOnly, onChange, onFix }: { view: AiConnectionsView; readOnly: boolean; onChange: () => void; onFix: (connectionId: string) => void }) {
-    const source = view.connections.find(connection => connection.id === view.default.connectionId)
+    const source = view.connections.find(connection => connection.id === view.default?.connectionId)
     const broken = source !== undefined && source.status !== 'connected'
     const creditGone = source?.status === 'credit_used_up'
     const canChange = view.connections.some(connection => connection.status === 'connected')
     const t = useTranslations('mobileProviders.list')
-    const subtitle = !broken
-        ? t('via', { name: source?.name ?? 'Rerun' })
-        : creditGone
-          ? canChange
-              ? t('creditsUsedUpPickModel', { backOn: view.credit.backOn })
-              : t('creditsUsedUpAddSource', { backOn: view.credit.backOn })
-          : t('defaultBroken', { name: source.name })
+    const subtitle = !view.default
+        ? t('noDefaultHint')
+        : !broken
+          ? t('via', { name: source?.name ?? 'Rerun' })
+          : creditGone
+            ? canChange
+                ? t('creditsUsedUpPickModel', { backOn: view.credit.backOn })
+                : t('creditsUsedUpAddSource', { backOn: view.credit.backOn })
+            : t('defaultBroken', { name: source.name })
 
     return (
         <Card>
-            <ProviderRow id="provider-default" provider={source?.provider ?? 'rerun'} title={view.default.label} subtitle={subtitle} subtitleLines={broken ? 0 : 2} onPress={canChange ? onChange : undefined} disabled={readOnly} />
+            <ProviderRow id="provider-default" provider={view.default ? (source?.provider ?? 'rerun') : undefined} title={view.default?.label ?? t('noDefault')} subtitle={subtitle} subtitleLines={broken ? 0 : 2} onPress={canChange ? onChange : undefined} disabled={readOnly} />
             {broken && !creditGone && (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg }}>
                     <Button label={signsIn(source.provider) ? t('signInAgain') : t('addKey')} size="sm" disabled={readOnly} onPress={() => onFix(source.id)} />

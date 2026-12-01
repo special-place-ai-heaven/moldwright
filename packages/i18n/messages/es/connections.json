@@ -263,6 +263,8 @@
             "keys": "Paga directamente a tu proveedor, por token."
         },
         "default": {
+            "none": "No hay ningún modelo predeterminado guardado",
+            "noneHint": "Elige el modelo para los coworkers sin modelo propio.",
             "via": "Mediante {source}. Los coworkers sin modelo propio lo usan.",
             "pausedPick": "Los créditos de Moldwright están en pausa, así que los coworkers sin modelo propio también. Elige otro modelo para que sigan.",
             "pausedAdd": "Los créditos de Moldwright están en pausa, así que los coworkers sin modelo propio también. Añade un plan o una clave API para que sigan.",

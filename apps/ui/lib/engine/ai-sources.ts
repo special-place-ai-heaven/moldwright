@@ -1,6 +1,6 @@
 import { moldwrightCreditTotalMicros, type MoldwrightCreditColumns } from '@moldwright/cloud/billing'
 import { modelLabel, modelPower, type CatalogModel } from '@/lib/engine/models'
-import type { BoxConnection, BoxDefault } from '@/lib/engine/types'
+import type { BoxConnection } from '@/lib/engine/types'
 import { shortUntil } from '@/lib/time'
 import { formatNumber, shortDate } from '@moldwright/i18n/format'
 import { PROVIDER_API_KEY_URLS, PROVIDER_LABELS, RERUN_CONNECTION_ID, RERUN_MODEL, RERUN_MODELS, RERUN_TIERS, RERUN_TIER_PICKER, OPENCODE_SNAPSHOT, canonicalModelId, cliServesModel, isFreeOpencodeModel, opencodePlanOf, opencodeServesModel, type OpencodePlan, type ProviderModel, type PlanLimitWindow, type Provider, type MoldwrightTier } from '@moldwright/contracts'
@@ -69,12 +69,6 @@ export const KEY_PROVIDERS: KeyProvider[] = ['anthropic', 'openai', 'google', 'o
 
 export function keyProviders(customOffered: boolean): AddableProvider[] {
     return customOffered ? [...KEY_PROVIDERS, 'custom'] : KEY_PROVIDERS
-}
-
-export const RERUN_FALLBACK: BoxDefault = { connectionId: RERUN_CONNECTION_ID, model: RERUN_MODEL }
-
-export function effectiveDefault(boxDefault: BoxDefault | null): BoxDefault {
-    return boxDefault ?? RERUN_FALLBACK
 }
 
 export type MoldwrightCredit = { usedMicros: number; budgetMicros: number; resetAt: string | null; percent: number; paused?: boolean }

@@ -44,11 +44,11 @@ export function SheetFrame({ title, onBack, onClose, children }: { title: string
     )
 }
 
-export function LogoTile({ provider, size = LOGO_TILE }: { provider: Provider; size?: number }) {
+export function LogoTile({ provider, size = LOGO_TILE }: { provider?: Provider; size?: number }) {
     const theme = useTheme()
     return (
         <View style={{ width: size, height: size, borderRadius: radius.sm + 2, borderCurve: 'continuous', borderWidth: 1, borderColor: theme.border, backgroundColor: theme.background, alignItems: 'center', justifyContent: 'center' }}>
-            <ProviderLogo provider={provider} size={Math.round(size * 0.5)} />
+            {provider && <ProviderLogo provider={provider} size={Math.round(size * 0.5)} />}
         </View>
     )
 }
@@ -62,7 +62,7 @@ export function ConnectionBadge({ connection }: { connection: AiConnectionView }
 
 type ProviderRowProps = {
     id: string
-    provider: Provider
+    provider?: Provider
     title: string
     subtitle?: string
     subtitleLines?: number

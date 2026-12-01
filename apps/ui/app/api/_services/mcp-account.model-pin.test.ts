@@ -51,13 +51,13 @@ describe('dispatchAccountTool, what a coworker runs on', () => {
         })
     })
 
-    it('marks Rerun as the default when none was saved, as Providers shows', async () => {
+    it('marks no connection as the default when none was saved, as Providers shows', async () => {
         vi.mocked(listAccountConnections).mockResolvedValue({ connections: [connection('rerun', 'Moldwright', 'rerun', ['rerun-auto']), CONNECTIONS[1]], default: null })
 
         const answer = (await dispatchAccountTool(workspaceActor(WORKSPACE_ID), 'list_ai_connections', {})) as { default: unknown; connections: { id: string; isDefault: boolean }[] }
 
         expect(answer.default).toBeNull()
-        expect(answer.connections.map(c => [c.id, c.isDefault])).toEqual([['rerun', true], ['claude-clem', false]])
+        expect(answer.connections.map(c => [c.id, c.isDefault])).toEqual([['rerun', false], ['claude-clem', false]])
     })
 
     it('lists credential rejection independently of connected without leaking error or auth data', async () => {
