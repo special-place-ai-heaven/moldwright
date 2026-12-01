@@ -384,6 +384,28 @@ describe('tool SQL on a restricted connection', () => {
         }
     })
 
+    it('copying an ordinary table still works on a new database', async () => {
+        const fresh = agentTools('fresh-copy')
+        expect(await run(fresh, 'db_execute', { statements: [{ sql: 'CREATE TABLE source (v TEXT)' }, { sql: "INSERT INTO source VALUES ('a'), ('b')" }] })).toMatch(/^OK/)
+        expect(await run(fresh, 'db_execute', { sql: 'CREATE TABLE copy AS SELECT * FROM source' })).toMatch(/^OK/)
+        expect(await run(fresh, 'db_query', { sql: 'SELECT v FROM copy ORDER BY v' })).toBe('2 row(s)\n[{"v":"a"},{"v":"b"}]')
+
+        const carol = coworkerTools('carol')
+        expect(await run(carol, 'shared_db_execute', { statements: [{ sql: 'CREATE TABLE carol_source (v TEXT)' }, { sql: "INSERT INTO carol_source VALUES ('a'), ('b')" }] })).toMatch(/^OK/)
+        expect(await run(carol, 'shared_db_execute', { sql: 'CREATE TABLE carol_copy AS SELECT * FROM carol_source' })).toMatch(/^OK/)
+        expect(await run(carol, 'shared_db_query', { sql: 'SELECT v FROM carol_copy ORDER BY v' })).toBe('2 row(s)\n[{"v":"a"},{"v":"b"}]')
+        expect((await tablePolicies(await getSharedDb())).get('carol_copy')?.owner).toBe('carol')
+    })
+
+    it('copying an engine-internal table is refused', async () => {
+        const fresh = agentTools('fresh-copy')
+        expect(await run(fresh, 'db_execute', { sql: 'CREATE TABLE internal_copy AS SELECT * FROM _rerun_views' })).toMatch(/^Execution failed: /)
+        expect(await engineRows('fresh-copy', "SELECT count(*) AS n FROM sqlite_master WHERE name = 'internal_copy'")).toEqual([{ n: 0 }])
+
+        const carol = coworkerTools('carol')
+        expect(await run(carol, 'shared_db_execute', { sql: 'CREATE TABLE carol_internal AS SELECT * FROM _rerun_shared_tables' })).toMatch(/^Execution failed: /)
+        expect((await (await getSharedDb()).execute("SELECT count(*) AS n FROM sqlite_master WHERE name = 'carol_internal'")).rows[0]!.n).toBe(0)
+    })
 })
 
 describe('SQL process lifetime', () => {
