@@ -54,7 +54,7 @@ export type SecretBearingAgent = Pick<LoadedAgent, 'id' | 'env'> & { resolved?: 
 
 const sharedEnvValues = (): string[] =>
     Object.entries(readSharedEnvSync())
-        .filter(([name]) => !SHARED_NON_SECRET_KEYS.includes(name))
+        .filter(([name]) => isSecretEnvName(name) || !SHARED_NON_SECRET_KEYS.includes(name))
         .map(([, value]) => value)
 
 export function agentSecretValues(agent: SecretBearingAgent): string[] {
