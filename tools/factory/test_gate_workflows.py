@@ -3,7 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate as G
 
 WF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows")
-PR_CODE = re.compile(r"(?<![\w/])(tools/factory/|scripts/)\S*\.(py|mjs)|unittest discover|pnpm install|npm (ci|install)(?!.*--ignore-scripts)|pip install(?!.*--require-hashes)")
+PR_CODE = re.compile(r"(?<![\w/.])(\./|tools/|scripts/|packages/|apps/)\S*\.(py|mjs|cjs|js|ts|sh)\b|unittest discover|pnpm install|npm (ci|install)(?!.*--ignore-scripts)|pip install(?!.*--require-hashes)")
 
 
 def jobs(text):
@@ -34,6 +34,8 @@ def problems(text, check):
         run = s.split("run:", 1)[1] if "run:" in s else ""
         if PR_CODE.search(re.sub(r'--prepare "[^"]*"', "", run).replace("$RUNNER_TEMP/gatebase/", "/gb/")):
             bad.append("runs PR code: " + run.strip()[:80])
+        if s.startswith("uses: ./") or "\n        uses: ./" in s:
+            bad.append("uses a local action from the PR tree: " + s.strip()[:60])
         if "cache:" in s or "node-version-file" in s or "python-version-file" in s:
             bad.append("reads a PR version or cache file: " + s.strip()[:60])
         if s.startswith("uses: pnpm/action-setup@") and ("version: " not in s or "package_json_file: ../../_temp/gatebase/package.json" not in s):
@@ -70,6 +72,10 @@ class GateWorkflows(unittest.TestCase):
         ):
             with self.subTest(want):
                 self.assertTrue(any(want in p for p in problems(edit(good), "No stubs or switched-off tests")))
+        for step, want in (("      - uses: ./.github/actions/setup\n", "local action"), ("      - run: bash scripts/ci/prep.sh\n", "runs PR code"),
+                           ("      - run: node ./tools/x.mjs\n", "runs PR code")):
+            with self.subTest(want=step):
+                self.assertTrue(any(want in p for p in problems(good.replace("      - name: Check the lines", step + "      - name: Check the lines", 1), "No stubs or switched-off tests")))
         rg = read("red-green.yml")
         self.assertTrue(any("pnpm/action-setup" in p for p in problems(rg.replace("          version: 12.18.0\n", ""), "Done-test red before green")))
         self.assertTrue(any("runs PR code" in p for p in problems(rg.replace("      - name: Prove", "      - run: pnpm install --frozen-lockfile\n      - name: Prove"), "Done-test red before green")))

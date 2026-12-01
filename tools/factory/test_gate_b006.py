@@ -316,6 +316,14 @@ class GateWiring(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("GATEFILES_TOUCHED FAIL 1 gate file(s) changed, e.g. tools/factory/gate.py: need BRUCE plus a second non-builder ACCEPT @ea5a0cba (have: none)", lines)
         self.assertIn("BRUCE", next(l for l in lines if l.startswith("REVIEWS ")))
+        moldwright = {"id": G.B006_REPO_ID, "full_name": G.B006_REPO}
+        for roles, ok in ((["BRUCE"], False), (["LINUS", "MARGARET"], False), (["BRUCE", "LINUS"], True)):
+            tree = dict(self.TREE, **{"/issues/5/comments": [RF.comment(r, H, i) for i, r in enumerate(roles)]})
+            with mock.patch.object(G, "changed_gatefiles", lambda *a, **k: ["tools/factory/gate.py"]):
+                _, lines, _ = run_full_gate(tree, base_repo=moldwright)
+            got = next(l for l in lines if l.startswith("GATEFILES_TOUCHED "))
+            self.assertTrue(got.startswith("GATEFILES_TOUCHED PASS" if ok else "GATEFILES_TOUCHED FAIL"), got)
+            self.assertTrue(got.endswith("(have: %s)" % ", ".join(sorted(roles))), got)
         with mock.patch.object(G, "_local_sha", lambda: None), mock.patch.dict(os.environ, {"GATE_SHA": ""}):
             code, lines, _ = run_full_gate(self.TREE)
         self.assertIn("GATEFILES_TOUCHED N/A not moldwright", lines)

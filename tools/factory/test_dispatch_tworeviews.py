@@ -101,6 +101,14 @@ class TwoReviews(Base):
         self.assertEqual(self.state(), "review_wait")
         self.assertEqual(self.gate_calls, [])
 
+    def test_an_unreadable_base_diff_fails_closed_to_a_second_reviewer(self):
+        self.w.issues[0]["body"] = ready()
+        self.gate_changed = RuntimeError("gh api failed")
+        self.to_review()
+        self.accept("r1")
+        self.assertEqual(self.state(), "review_wait")
+        self.assertEqual(len(self.gate_calls), 1)
+
     def test_with_one_reviewer_in_the_pool_the_job_waits_and_says_why(self):
         self.cfg["reviewers"] = [{"id": "r1", "name": "R1"}]
         self.to_review()

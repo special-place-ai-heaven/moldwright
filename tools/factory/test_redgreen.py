@@ -123,6 +123,10 @@ class Prove(unittest.TestCase):
             ok, why, _ = RG.prove(root, base, ["grep -q new lib.txt"])
         self.assertTrue(ok, why)
         self.assertFalse(os.path.exists(marker))
+        with open(cfg, "a") as f:
+            f.write("[pr]\n\tplanted = yes\n")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": cfg, "GIT_CONFIG_SYSTEM": cfg}):
+            self.assertEqual(RG.git(root, "config", "--default", "none", "--get", "pr.planted").strip(), "none")
 
     def test_prepare_runs_before_each_phase(self):
         root, base = self.repo({"lib.txt": "new\n", "test_lib.py": "pass\n"})

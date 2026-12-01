@@ -336,9 +336,15 @@ class Base(unittest.TestCase):
         self.addCleanup(self.close)
         import gate
         self.gate_changed, self.gate_calls = [], []
-        patch = unittest.mock.patch.object(gate, "changed_gatefiles", lambda full, bases, h, files=None: self.gate_calls.append((full, bases, h)) or list(self.gate_changed))
+        patch = unittest.mock.patch.object(gate, "changed_gatefiles", self.fake_changed_gatefiles)
         patch.start()
         self.addCleanup(patch.stop)
+
+    def fake_changed_gatefiles(self, full, bases, h, files=None):
+        self.gate_calls.append((full, bases, h))
+        if isinstance(self.gate_changed, Exception):
+            raise self.gate_changed
+        return list(self.gate_changed)
 
     def close(self):
         if getattr(self, "d", None):
