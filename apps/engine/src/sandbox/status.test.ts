@@ -16,7 +16,8 @@ function setAccounts(passwd: string, group: string) {
 }
 
 const { beforeEach, describe, expect, it, vi } = await import('vitest')
-const { chmod, rm, symlink, writeFile } = await import('node:fs/promises')
+const { chmod, mkdir, rm, symlink, writeFile } = await import('node:fs/promises')
+const { execFileSync, spawnSync } = await import('node:child_process')
 const { sandboxStatusSchema } = await import('@moldwright/contracts')
 
 type StatusModule = typeof import('./status.js')
@@ -25,13 +26,23 @@ type SelftestResult = Awaited<ReturnType<Selftest>>
 type FailureCode = Extract<SelftestResult, { passed: false }>['code']
 
 const COWORKER_UID = 10002
-const PERMISSIONS_VERSION = 10
+const PERMISSIONS_VERSION = 11
 const NEXT_SCHEMA = 2
 const SECRET_MODE = 0o600
 const READABLE_MODE = 0o644
 const recordPath = resolve(dataRoot, 'sandbox-prepared.json')
 const elsewhere = resolve(dataRoot, 'elsewhere.json')
 const uid = process.getuid!()
+const TRAVERSE_ONLY = 0o711
+const LISTABLE = 0o755
+const GROUP_WRITABLE = 0o775
+const aclTools = spawnSync('getfacl', ['--version']).status === 0
+const egressDir = mkdtempSync(resolve(tmpdir(), 'rerun-sandbox-status-egress-'))
+const workDir = resolve(dataRoot, 'work')
+const reposDir = resolve(workDir, 'repos')
+const sbxHome = resolve(dataRoot, 'sbx-home')
+const workTree = resolve(workDir, 'wt')
+const outsideDir = resolve(dataRoot, 'outside-dir')
 
 const validRecord = () => ({ schema: 1, dataVersion: PERMISSIONS_VERSION, engineUid: uid, coworkerUid: COWORKER_UID, preparedAt: '2026-12-01T00:00:00.000Z', commit: null })
 
@@ -60,6 +71,8 @@ async function freshStatus(extraRoots?: string): Promise<StatusModule> {
 }
 
 beforeEach(async () => {
+    await chmod(egressDir, TRAVERSE_ONLY)
+    for (const path of [workDir, sbxHome, outsideDir]) await rm(path, { recursive: true, force: true })
     setAccounts('coworker:x:10002:10002::/nonexistent:/usr/sbin/nologin\n', 'coworker:x:10002:\n')
     await rm(recordPath, { force: true })
     await rm(elsewhere, { force: true })
@@ -89,7 +102,7 @@ describe('computeSandboxStatus', () => {
     ])('refuses an extra root that %s, naming no host path', async (_name, root) => {
         await writeRecord(validRecord())
         status = await freshStatus(root)
-        const result = checked(await status.computeSandboxStatus({ dataRoot, selftest: passing }))
+        const result = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing }))
         expect(result).toMatchObject({ available: false, code: 'data_dir_unsupported' })
         expect(result.available ? '' : result.reason).not.toContain(dataRoot)
         expect(result.available ? '' : result.reason).not.toContain(root)
@@ -98,18 +111,18 @@ describe('computeSandboxStatus', () => {
     it('accepts an extra root beside the data dir', async () => {
         await writeRecord(validRecord())
         status = await freshStatus(mkdtempSync(resolve(tmpdir(), 'rerun-sandbox-status-extra-')))
-        expect(checked(await status.computeSandboxStatus({ dataRoot, selftest: passing }))).toEqual({ available: true, checkedAt: expect.any(String) })
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing }))).toEqual({ available: true, checkedAt: expect.any(String) })
     })
 
     it('needs the image coworker', async () => {
         setAccounts('alice:x:10002:10002::/home/alice:/bin/bash\n', 'alice:x:10002:\n')
         await writeRecord(validRecord())
-        expect(checked(await status.computeSandboxStatus({ dataRoot, selftest: passing }))).toMatchObject({ available: false, code: 'coworker_absent' })
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing }))).toMatchObject({ available: false, code: 'coworker_absent' })
     })
 
     it('needs the prepared record', async () => {
         const selftest = vi.fn(passing)
-        expect(checked(await status.computeSandboxStatus({ dataRoot, selftest }))).toMatchObject({ available: false, code: 'permissions_not_prepared' })
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest }))).toMatchObject({ available: false, code: 'permissions_not_prepared' })
         expect(selftest).not.toHaveBeenCalled()
     })
 
@@ -132,13 +145,88 @@ describe('computeSandboxStatus', () => {
     ])('refuses a record with %s', async (_name, plant) => {
         await plant()
         const selftest = vi.fn(passing)
-        expect(checked(await status.computeSandboxStatus({ dataRoot, selftest }))).toMatchObject({ available: false, code: 'permissions_not_prepared' })
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest }))).toMatchObject({ available: false, code: 'permissions_not_prepared' })
+        expect(selftest).not.toHaveBeenCalled()
+    })
+
+    it.each<[string, () => Promise<void>]>([
+        [
+            'a work folder that is a symlink',
+            async () => {
+                await mkdir(outsideDir)
+                await symlink(outsideDir, workDir)
+            },
+        ],
+        [
+            'a repos folder others can write to',
+            async () => {
+                await mkdir(reposDir, { recursive: true })
+                await chmod(reposDir, GROUP_WRITABLE)
+            },
+        ],
+        [
+            'a sandbox home granting the coworker',
+            async () => {
+                await mkdir(sbxHome, { mode: TRAVERSE_ONLY })
+                execFileSync('setfacl', ['-m', 'u:10002:rx', sbxHome])
+            },
+        ],
+        [
+            'a work folder with a default coworker entry',
+            async () => {
+                await mkdir(workDir, { mode: TRAVERSE_ONLY })
+                execFileSync('setfacl', ['-m', 'd:u:10002:rx', workDir])
+            },
+        ],
+        [
+            'an extra root under the data dir granting the coworker',
+            async () => {
+                await mkdir(workTree, { recursive: true, mode: TRAVERSE_ONLY })
+                execFileSync('setfacl', ['-m', 'u:10002:rx', workTree])
+                status = await freshStatus(workTree)
+            },
+        ],
+    ])('refuses %s before the record, naming no host path', async (_name, plant) => {
+        if (process.env.CI) expect(aclTools).toBe(true)
+        if (!aclTools) return
+        await writeRecord(validRecord())
+        await plant()
+        const selftest = vi.fn(passing)
+        const result = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest }))
+        expect(result).toMatchObject({ available: false, code: 'permissions_not_prepared' })
+        expect(result.available ? '' : result.reason).not.toContain(dataRoot)
+        expect(selftest).not.toHaveBeenCalled()
+    })
+
+    it.each<[string, () => Promise<string>]>([
+        ['missing', async () => resolve(dataRoot, 'no-egress')],
+        [
+            'a symlink',
+            async () => {
+                const link = resolve(outsideDir, 'egress-link')
+                await mkdir(outsideDir)
+                await symlink(egressDir, link)
+                return link
+            },
+        ],
+        [
+            'listable by others',
+            async () => {
+                await chmod(egressDir, LISTABLE)
+                return egressDir
+            },
+        ],
+    ])('refuses an egress directory that is %s', async (_name, plant) => {
+        await writeRecord(validRecord())
+        const selftest = vi.fn(passing)
+        const result = checked(await status.computeSandboxStatus({ dataRoot, egressDir: await plant(), selftest }))
+        expect(result).toEqual({ available: false, code: 'selftest_failed', reason: 'the egress directory is not set up', checkedAt: expect.any(String) })
         expect(selftest).not.toHaveBeenCalled()
     })
 
     it.each<FailureCode>(['launcher_refused', 'launcher_missing', 'selftest_failed'])('reports a selftest failing with %s under that code', async code => {
         await writeRecord(validRecord())
-        expect(checked(await status.computeSandboxStatus({ dataRoot, selftest: failing(code) }))).toEqual({ available: false, code, reason: `fake ${code}`, checkedAt: expect.any(String) })
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: failing(code) }))).toEqual({ available: false, code, reason: `fake ${code}`, checkedAt: expect.any(String) })
     })
 
     it('turns an unexpected throw into a failed selftest', async () => {
@@ -146,12 +234,12 @@ describe('computeSandboxStatus', () => {
         const throwing: Selftest = async () => {
             throw new Error('probe vanished')
         }
-        expect(checked(await status.computeSandboxStatus({ dataRoot, selftest: throwing }))).toEqual({ available: false, code: 'selftest_failed', reason: 'probe vanished', checkedAt: expect.any(String) })
+        expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: throwing }))).toEqual({ available: false, code: 'selftest_failed', reason: 'probe vanished', checkedAt: expect.any(String) })
     })
 
     it('is available when every check and the selftest pass', async () => {
         await writeRecord(validRecord())
-        const result = checked(await status.computeSandboxStatus({ dataRoot, selftest: passing }))
+        const result = checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing }))
         expect(result).toEqual({ available: true, checkedAt: expect.any(String) })
         expect(status.sandboxStatus()).toEqual(result)
     })
@@ -166,7 +254,7 @@ describe('computeSandboxStatus', () => {
                 }),
         )
         const running = { available: false, code: 'selftest_running', reason: 'the sandbox selftest is running', checkedAt: null }
-        const pending = status.computeSandboxStatus({ dataRoot, selftest })
+        const pending = status.computeSandboxStatus({ dataRoot, egressDir, selftest })
         expect(checked(status.sandboxStatus())).toEqual(running)
         await vi.waitFor(() => expect(selftest).toHaveBeenCalled())
         expect(checked(status.sandboxStatus())).toEqual(running)

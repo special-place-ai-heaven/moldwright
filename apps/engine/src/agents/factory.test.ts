@@ -1,9 +1,18 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { resolve } from 'node:path'
+import { delimiter, resolve } from 'node:path'
+import { vi } from 'vitest'
 
+const EXECUTABLE = 0o755
 process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-factory-'))
 process.env.RERUN_API_KEY = ''
+const fakeBin = mkdtempSync(resolve(tmpdir(), 'rerun-factory-bin-'))
+writeFileSync(resolve(fakeBin, 'getent'), `#!/bin/sh\nfile="${fakeBin}/$1"\nif [ -s "$file" ]; then cat "$file"; exit 0; fi\nexit 2\n`, { mode: EXECUTABLE })
+writeFileSync(resolve(fakeBin, 'passwd'), 'coworker:x:10002:10002::/nonexistent:/usr/sbin/nologin\n')
+writeFileSync(resolve(fakeBin, 'group'), 'coworker:x:10002:\n')
+process.env.PATH = `${fakeBin}${delimiter}${process.env.PATH ?? ''}`
+
+vi.mock('node:fs/promises', async importOriginal => ({ ...(await importOriginal<typeof import('node:fs/promises')>()), lchown: async () => {} }))
 
 const { beforeAll, describe, expect, it } = await import('vitest')
 const { existsSync } = await import('node:fs')
@@ -34,6 +43,12 @@ describe('createAgent', () => {
         expect(agent.env).toEqual({})
         expect(agent.resolved).toEqual({ connection: null, provider: 'rerun', model: RERUN_MODEL })
         expect(await getAgentIndex(agent.id)).toMatchObject({ id: agent.id, name: 'Scout', status: 'idle' })
+    })
+
+    it('keeps the agent folder traverse-only and closes the soul once it exists', async () => {
+        const agent = await createAgent({ config: { name: 'Closed' } })
+        expect((await stat(agentDir(agent.id))).mode & 0o777).toBe(0o711)
+        expect((await stat(soulPath(agent.id))).mode & 0o077).toBe(0)
     })
 
     it('always writes a user agent, whatever kind it was handed', async () => {
