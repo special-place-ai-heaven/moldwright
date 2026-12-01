@@ -325,6 +325,7 @@ def build_brief(j):
         *build_asks(j),
         '3. Run only the test files you touched, with the worker pool capped at 2. No full suite. Then run the lint and the type check of every package the change touched (`pnpm --filter <package> lint`, `pnpm --filter <package> ts-check`), and for Python files under `tools/factory` run `ruff check` on them where ruff is installed; fix what they report before opening the pull request. Lint warnings do not block; lint errors do. Give the lint and the type check each a shell call of their own, with `timeoutMs` set above the default of 120000 (the limit is 600000); never chain them with the commit or `pr-open`.',
         '4. Commit, push, and open one pull request into dev. Title: the issue title plus "(#%s)". Body: what changed, which test failed before and passes now, and the line "Closes #%s". The body also holds a section `## Asks` with one line per **Change** bullet of the issue, `ASK <n>: <file>:<line>`, where `git diff origin/dev...HEAD` does it. A Change bullet you cannot point to in that diff is not done: do it before pr-open. A bullet with no hunk of its own (one that only forbids something, or states a fact about dev) gets the line `ASK <n>: none, <why>`; never point it at an unrelated line. An ask that asks for a change you cannot make inside the Files ends the job with `BLOCKED: plan: ask <n> <why>` instead of pointing it at an unrelated line.' % (j["issue"], j["issue"]),
+        'When a red check of your pull request has a step with no result and no log to read, the runner was lost, not your change: start it again once with `gh run rerun <run id> --failed` and wait for it. When the run started again is red too, end with `BLOCKED: <one sentence>` naming the check and the run link.',
         '5. Leave the worktree open. It is closed after the merge by a sweep.',
         'A file you write that is not part of the change (the pull request body before pr-open, a note) goes into `/tmp`, carries the issue number in its name, and is removed once it is used. Never put one in your worktree or in the folder above it.',
         '',
@@ -350,7 +351,7 @@ def replan_brief(j, repo, n):
         '',
         'Do three things:',
         '1. Read the issue against today\'s dev in a throwaway checkout.',
-        '2. Rewrite each bullet of **Change**, **Files**, **Done-test** and **Run** that no longer holds where it stands, so no bullet a correction voids is left: the prover gets every **Change** and **Corrections** bullet as an ask. Then add a `**Corrections**` block to the issue with one `- ` bullet per rewrite, and run each changed Run line once. A new or changed Run line is written inside the `**Run**` block itself, not only in Corrections: the red-before-green check reads only that block. Before you save the body, run `python3 -I tools/factory/issuecheck.py <file>` from the root of the throwaway checkout and save only when it prints OK. When the issue has a **Proven branch** line and you change Files or Change, take that line out: you cannot push the branch again, and the builder starts from today\'s dev.',
+        '2. Rewrite each bullet of **Change**, **Files**, **Done-test** and **Run** that no longer holds where it stands, so no bullet a correction voids is left: the prover gets every **Change** and **Corrections** bullet as an ask. So a Corrections bullet says only what the change must do or where; it never carries a count from your own local proof (added or removed lines, test counts, run times). Line or test counts and run times or results belong in the issue comment, not in either Change or Corrections. Then add a `**Corrections**` block to the issue with one `- ` bullet per rewrite that changes what the diff must do, naming the file and the change, because the builder points every such bullet at a hunk; and run each changed Run line once. A correction to the issue text alone (a bullet or a line taken out, a fact or a line number re-read, a Run line re-run, a **Proven branch** line removed) gets no Corrections bullet: write it in one sentence on the PLAN READY line. When no rewrite changes what the diff must do, add no **Corrections** block. A new or changed Run line is written inside the `**Run**` block itself, not only in Corrections: the red-before-green check reads only that block. Before you save the body, run `python3 -I tools/factory/issuecheck.py <file>` from the root of the throwaway checkout and save only when it prints OK. When the issue has a **Proven branch** line and you change Files or Change, take that line out: you cannot push the branch again, and the builder starts from today\'s dev.',
         '3. Put the issue back in the queue: `/data/tools/bin/gh issue edit %s -R %s --add-label factory --remove-label factory-blocked --remove-label factory-plan`. '
         'If that command exits non-zero because a label is not on the issue, run it again without that absent `--remove-label`.' % (j["issue"], repo),
         '',
@@ -417,7 +418,7 @@ def proof_brief(j, pr, head, asks):
         '',
         'For each ask write one line: `ASK <n>: MET <evidence>` (the file and the line in the diff and the test that shows it, or the check of this commit that shows it) or `ASK <n>: NOT MET <why>`; every ask number gets exactly one line, and only an ask you found not met is NOT MET. When the diff is right and the issue is wrong (an ask the checks refuse, a file the change must touch that is not in Files, a Run line that is not in the Run block), write that ask as `ASK <n>: NOT MET (plan) <what is wrong in the issue text, its Files or its Run block>`; the job then goes back to the planner, not to the builder. A Run line is MET when the check "Done-test red before green" passed at this commit: that check ran every Run line of the issue at this commit and passes only when each one passes there and the done-test fails on dev\'s code; name the test file and line the Run line runs. When the issue carries `**Red before green**: not applicable`, that check runs the Run lines at this commit only, without the run on dev\'s code: a Run line is MET when the check reports that the Run lines pass at the head (name the check and the line).',
         '',
-        'When the pull request body has a `## Tests adapted` section, read every test file listed there: it must still assert what the issue asks for. An ask whose test was weakened to pass is NOT MET.',
+        'When the pull request body has a `## Tests adapted` section, read every test file listed there: it must still assert what the issue asks for. An ask whose test was weakened to pass is NOT MET. A test file listed under `## Tests adapted` that is not in Files is not a file missing from Files: the build brief lets the builder change it and pr-open let it through, so it is never a NOT MET (plan) for that reason; judge it only by the rule on `## Tests adapted` above. A file the diff changes that is neither in Files nor listed under `## Tests adapted` is still `NOT MET (plan)` as above.',
         '',
         'Post those lines on the pull request with your review tool, and write the same lines in your answer, above your last line: the dispatcher reads your answer, not the pull request.',
         *(['', 'Your last answer could not be read: %s. Write every ASK line in the answer itself.' % j["proof_why"]] if j.get("proof_why") and j.get("proof_why_head") == head else []),
@@ -2138,8 +2139,10 @@ class Dispatcher:
             return
         if st in states.QUEUE and not self.retry_result_allows_replay(j):
             return
-        if st == "queued" and proven_line(j.get("body")):
+        if st == "queued" and proven_line(j.get("body")) and not depends_on({"number": int(j["issue"]), "body": j.get("body") or ""}):
             if self.take(j):
+                if self.recheck_first(j):
+                    return
                 self.open_proven(j, proven_line(j.get("body")))
             return
         if st == "queued":
@@ -2501,6 +2504,19 @@ class Dispatcher:
         passed = {r.get("workflow_id") for r in runs if r.get("conclusion") == "success" and r.get("workflow_id") is not None}
         return head if checks_verdict(runs)[0] == "OK" and failed <= passed else None
 
+    def red_before(self, sha, failed):
+        if not failed:
+            return None
+        try:
+            parent = self.gh(["api", "repos/%s/commits/%s" % (self.repo, sha), "--jq", ".parents[0].sha"]).strip()
+            if not parent:
+                return None
+            runs = json.loads(self.gh(["api", "repos/%s/actions/runs?head_sha=%s&per_page=100" % (self.repo, parent)])).get("workflow_runs") or []
+        except (Error, ValueError, KeyError, TypeError, IndexError, AttributeError):
+            return None
+        red = {r.get("workflow_id") for r in runs if r.get("conclusion") in ("failure", "timed_out")}
+        return parent if failed <= red else None
+
     def dev_results(self):
         for j in self.jobs():
             if j["state"] != "merged" or not j.get("own_merge") or j.get("dev_result") in ("green", "unproved"):
@@ -2516,11 +2532,14 @@ class Dispatcher:
             passed_on_merge = {r.get("workflow_id") for r in runs if r.get("conclusion") in OK_CONCLUSIONS}
             unproven = {r.get("workflow_id") for r in runs if r.get("workflow_id") not in passed_on_merge}
             healed = self.dev_healed(j["merge_sha"], unproven) if verdict == "FAIL" else None
+            failed = {r.get("workflow_id") for r in runs if r.get("conclusion") in ("failure", "timed_out")}
             if verdict == "OK":
                 result = "green"
             elif healed:
                 result, why = "green", "dev green again at %s, a later commit that contains this merge" % healed[:7]
                 j["dev_healed_by"] = healed
+            elif verdict == "FAIL" and (parent := self.red_before(j["merge_sha"], failed)):
+                result, why = "unproved", "dev was already red at %s before this merge: %s" % (parent[:7], why)
             elif verdict == "FAIL" and "dev_rerun" not in j:
                 for r in runs:
                     if r.get("conclusion") in ("failure", "timed_out") and r.get("id") is not None:
