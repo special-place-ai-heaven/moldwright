@@ -13,6 +13,7 @@ const { SYSTEM_DB_MIGRATIONS, SYSTEM_DB_VERSION, migrateSystemDb } = await impor
 const { backfillPaidSources } = await import('../paid-data/backfill.js')
 const { SHARED_DB_MIGRATIONS } = await import('./sharedDb.js')
 const { BRAIN_DB_MIGRATIONS } = await import('./brainDb.js')
+const { AGENT_DB_MIGRATIONS } = await import('./agentDb.js')
 
 type Step = Parameters<typeof migrateSqlite>[1][number]
 
@@ -78,6 +79,7 @@ describe('sqlite ladders', () => {
         ['system.db', SYSTEM_DB_MIGRATIONS],
         ['shared.db', SHARED_DB_MIGRATIONS],
         ['brain.db', BRAIN_DB_MIGRATIONS],
+        ['agent.db', AGENT_DB_MIGRATIONS],
     ])('%s numbers its steps from 1 without gaps', (_name, steps) => {
         expect(steps.map(s => s.version)).toEqual(steps.map((_, i) => i + 1))
         expect(new Set(steps.map(s => s.id)).size).toBe(steps.length)
@@ -149,6 +151,18 @@ describe('sqlite ladders', () => {
             [
               2,
               "row-write-policy",
+            ],
+            [
+              3,
+              "quarantine-triggers",
+            ],
+          ]
+        `)
+        expect(AGENT_DB_MIGRATIONS.map(s => [s.version, s.id])).toMatchInlineSnapshot(`
+          [
+            [
+              1,
+              "quarantine-triggers",
             ],
           ]
         `)

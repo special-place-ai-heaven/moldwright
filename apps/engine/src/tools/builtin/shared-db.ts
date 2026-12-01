@@ -1,7 +1,9 @@
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
 import { assertSharedTableOwnership, getSharedDb, readSharedDbSchema, recordTableOwnership, setSharedTableAccess, SharedTablePermissionError, SHARED_HIDDEN_TABLES } from '../../db/sharedDb.js'
-import { assertNoAttach, assertReadOnlySql, executeStore, listTables, serializeRow } from '../../db/sqlStore.js'
+import { sharedDbPath } from '../../config/paths.js'
+import { queryResultText, runExecute, runQuery } from '../../db/sql-executor.js'
+import { listTables } from '../../db/sqlStore.js'
 import type { RunContext } from '../../runtime/context.js'
 
 const MAX_OUTPUT = 50_000
@@ -35,12 +37,8 @@ export function sharedDbTools(ctx: RunContext): ToolSet {
             }),
             execute: async ({ sql, params, limit }) => {
                 try {
-                    assertReadOnlySql(sql)
-                    const client = await getSharedDb()
-                    const rs = await client.execute({ sql, args: params })
-                    const rows = (rs.rows as unknown as Record<string, unknown>[]).slice(0, limit).map(r => serializeRow(rs.columns, r))
-                    const note = rs.rows.length > limit ? `\n[truncated to ${limit} of ${rs.rows.length} rows]` : ''
-                    return `${rs.rows.length} row(s)\n${JSON.stringify(rows)}${note}`.slice(0, MAX_OUTPUT)
+                    await getSharedDb()
+                    return queryResultText(await runQuery(sharedDbPath(), { sql, params, limit })).slice(0, MAX_OUTPUT)
                 } catch (e) {
                     return `Query failed: ${await withCurrentShape((e as Error).message)}`
                 }
@@ -62,7 +60,7 @@ export function sharedDbTools(ctx: RunContext): ToolSet {
                     const client = await getSharedDb()
                     const sqlList = statements?.map(s => s.sql) ?? (sql ? [sql] : [])
                     await assertSharedTableOwnership(client, sqlList, agentName)
-                    const result = await executeStore(client, { sql, params, statements })
+                    const result = await runExecute(sharedDbPath(), { sql, params, statements, ownership: { agentName } })
                     await recordTableOwnership(client, sqlList, agentName)
                     const lastId = result.lastInsertRowid !== null ? `, lastInsertRowid=${result.lastInsertRowid}` : ''
                     return `OK, ${result.statements} statement(s), ${result.rowsAffected} row(s) affected${lastId}`

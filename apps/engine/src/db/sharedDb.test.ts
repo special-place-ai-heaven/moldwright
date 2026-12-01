@@ -6,7 +6,7 @@ process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-shareddb-'))
 
 const { describe, expect, it } = await import('vitest')
 const { getSharedDb, readSharedDbSchema, recordTableOwnership, sharedDbExists, SHARED_HIDDEN_TABLES } = await import('./sharedDb.js')
-const { executeStore, listTables } = await import('./sqlStore.js')
+const { listTables } = await import('./sqlStore.js')
 
 describe('shared database', () => {
     it('is a single client for the whole process', async () => {
@@ -22,7 +22,7 @@ describe('shared database', () => {
 
     it('remembers which agent created a table', async () => {
         const client = await getSharedDb()
-        await executeStore(client, { sql: 'CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, email TEXT)', params: [] })
+        await client.execute('CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, email TEXT)')
         await recordTableOwnership(client, ['CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, email TEXT)'], 'alice')
         expect(await readSharedDbSchema()).toContain('leads(id INTEGER PK, email TEXT) created by alice')
     })
@@ -35,18 +35,18 @@ describe('shared database', () => {
 
     it('reads a quoted table name and follows a rename', async () => {
         const client = await getSharedDb()
-        await executeStore(client, { sql: 'CREATE TABLE "odd name" (x TEXT)', params: [] })
+        await client.execute('CREATE TABLE "odd name" (x TEXT)')
         await recordTableOwnership(client, ['CREATE TABLE "odd name" (x TEXT)'], 'carol')
         expect(await readSharedDbSchema()).toContain('odd name(x TEXT) created by carol')
 
-        await executeStore(client, { sql: 'ALTER TABLE "odd name" RENAME TO renamed', params: [] })
+        await client.execute('ALTER TABLE "odd name" RENAME TO renamed')
         await recordTableOwnership(client, ['ALTER TABLE "odd name" RENAME TO renamed'], 'carol')
         expect(await readSharedDbSchema()).toContain('renamed(x TEXT) created by carol')
     })
 
     it('forgets a dropped table', async () => {
         const client = await getSharedDb()
-        await executeStore(client, { sql: 'DROP TABLE renamed', params: [] })
+        await client.execute('DROP TABLE renamed')
         await recordTableOwnership(client, ['DROP TABLE renamed'], 'carol')
         expect(await readSharedDbSchema()).not.toContain('renamed')
     })
@@ -59,7 +59,7 @@ describe('shared database', () => {
 
     it('caps the schema it hands to the prompt and says what it left out', async () => {
         const client = await getSharedDb()
-        for (let i = 0; i < 6; i++) await executeStore(client, { sql: `CREATE TABLE IF NOT EXISTS bulk_${i} (x TEXT)`, params: [] })
+        for (let i = 0; i < 6; i++) await client.execute(`CREATE TABLE IF NOT EXISTS bulk_${i} (x TEXT)`)
         const capped = await readSharedDbSchema({ maxTables: 3, more: n => `... and ${n} more tables` })
         expect(capped.split('\n')).toHaveLength(4)
         expect(capped).toMatch(/and \d+ more tables/)

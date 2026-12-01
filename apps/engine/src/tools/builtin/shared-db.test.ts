@@ -37,7 +37,7 @@ describe('shared database tools', () => {
         expect(await run(alice, 'shared_db_execute', { sql: 'INSERT INTO leads VALUES (?, ?)', params: ['a@x.io', 3] })).toBe('OK, 1 statement(s), 1 row(s) affected, lastInsertRowid=1')
         await run(alice, 'shared_db_execute', { statements: [{ sql: "INSERT INTO leads VALUES ('b@x.io', 5)" }, { sql: "INSERT INTO leads VALUES ('c@x.io', 7)" }] })
         expect(await run(bob, 'shared_db_query', { sql: 'SELECT email FROM leads WHERE score > ? ORDER BY score', params: [4] })).toBe('2 row(s)\n[{"email":"b@x.io"},{"email":"c@x.io"}]')
-        expect(await run(bob, 'shared_db_query', { sql: 'SELECT email FROM leads ORDER BY score', limit: 1 })).toBe('3 row(s)\n[{"email":"a@x.io"}]\n[truncated to 1 of 3 rows]')
+        expect(await run(bob, 'shared_db_query', { sql: 'SELECT email FROM leads ORDER BY score', limit: 1 })).toBe('1 row(s)\n[{"email":"a@x.io"}]\n[truncated: only the first 1 row(s) are shown]')
     })
 
     it('refuses the file functions on both tools', async () => {
@@ -53,11 +53,11 @@ describe('shared database tools', () => {
 
     it('takes the last letter of the error as the table name', async () => {
         const out = await run(bob, 'shared_db_execute', { sql: 'INSERT INTO leads (email, stage) VALUES (?, ?)', params: ['d@x.io', 'new'] })
-        expect(out).toBe('Execution failed: SQLITE_ERROR: table leads has no column named stage')
+        expect(out).toBe('Execution failed: table leads has no column named stage')
 
         await run(bob, 'shared_db_execute', { sql: 'CREATE TABLE e (other REAL)' })
         const misleading = await run(bob, 'shared_db_execute', { sql: 'INSERT INTO leads (email, stage) VALUES (?, ?)', params: ['d@x.io', 'new'] })
-        expect(misleading).toBe('Execution failed: SQLITE_ERROR: table leads has no column named stage\nCurrent shape: e(other REAL)')
+        expect(misleading).toBe('Execution failed: table leads has no column named stage\nCurrent shape: e(other REAL)')
         await run(bob, 'shared_db_execute', { sql: 'DROP TABLE e' })
     })
 
@@ -109,7 +109,7 @@ describe('shared database tools', () => {
         await interrupted.execute('PRAGMA user_version = 1')
         await interrupted.execute("ALTER TABLE _rerun_shared_tables ADD COLUMN row_write TEXT NOT NULL DEFAULT 'owner'")
         await migrateSqlite(interrupted, SHARED_DB_MIGRATIONS, ':memory:')
-        expect(Number((await interrupted.execute('PRAGMA user_version')).rows[0]!.user_version)).toBe(2)
+        expect(Number((await interrupted.execute('PRAGMA user_version')).rows[0]!.user_version)).toBe(3)
     })
 
     it('blocks another coworker from dropping an owned table, forgets the owner when its creator drops it, and hides its own bookkeeping', async () => {

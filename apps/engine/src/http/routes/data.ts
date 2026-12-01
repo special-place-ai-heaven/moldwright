@@ -3,10 +3,12 @@ import type { Context } from 'hono'
 import type { Client } from '@libsql/client'
 import { z } from 'zod'
 import { dbExecuteSchema, dbQuerySchema, rowFilterSchema, rowUpdateSchema, tableSourcesRequestSchema, tableSourcesResultSchema, tableViewInputSchema } from '@moldwright/contracts'
-import { deleteTableRows, dropTable, executeStore, exportTableRows, groupTableRows, listTables, purgeTable, queryStore, readTableRows, updateTableRow } from '../../db/sqlStore.js'
+import { runExecute, runQuery } from '../../db/sql-executor.js'
+import { deleteTableRows, dropTable, exportTableRows, groupTableRows, listTables, purgeTable, readTableRows, updateTableRow } from '../../db/sqlStore.js'
 import { deleteTableViews, deleteView, listViews, saveView } from '../../db/tableViews.js'
 import { lookupPaidSources } from '../../db/repos/paid-sources.js'
 import type { RowWrite, TablePolicy } from '../../db/sharedDb.js'
+import { HttpError } from '../../lib/errors.js'
 
 export type TableAccess = {
     policies: (client: Client) => Promise<Map<string, TablePolicy>>
@@ -40,7 +42,7 @@ function toCsvValue(value: unknown): string {
     return str
 }
 
-export function createDataRouter(getClient: (c: Context) => Promise<Client>, hidden: string[] = [], sourceAgentIds?: (c: Context) => string[] | Promise<string[]>, access?: TableAccess): Hono {
+export function createDataRouter(getClient: (c: Context) => Promise<Client>, dbFile: (c: Context) => string, hidden: string[] = [], sourceAgentIds?: (c: Context) => string[] | Promise<string[]>, access?: TableAccess): Hono {
     const routes = new Hono()
 
     if (sourceAgentIds) {
@@ -69,22 +71,24 @@ export function createDataRouter(getClient: (c: Context) => Promise<Client>, hid
     }
 
     routes.post('/query', async c => {
-        const client = await getClient(c)
+        await getClient(c)
         const { sql, params, limit } = dbQuerySchema.parse(await c.req.json())
         try {
-            return c.json(await queryStore(client, sql, params, limit))
+            return c.json(await runQuery(dbFile(c), { sql, params, limit }))
         } catch (err) {
-            return c.json({ error: err instanceof Error ? err.message : 'Query failed' }, 400)
+            if (err instanceof HttpError) throw err
+            return failure(c, err, 'Query failed')
         }
     })
 
     routes.post('/execute', async c => {
-        const client = await getClient(c)
+        await getClient(c)
         const input = dbExecuteSchema.parse(await c.req.json())
         try {
-            return c.json(await executeStore(client, input))
+            return c.json(await runExecute(dbFile(c), input))
         } catch (err) {
-            return c.json({ error: err instanceof Error ? err.message : 'Execution failed' }, 400)
+            if (err instanceof HttpError) throw err
+            return failure(c, err, 'Execution failed')
         }
     })
 

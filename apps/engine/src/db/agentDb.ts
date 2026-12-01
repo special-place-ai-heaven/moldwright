@@ -1,15 +1,32 @@
 import { existsSync } from 'node:fs'
 import type { Client } from '@libsql/client'
 import { agentDataDir, agentDataDbPath } from '../config/paths.js'
+import { migrateSqlite, type SqliteMigration } from './ladder.js'
+import { stopExecutor } from './sql-executor.js'
 import { checkpointStore, closeStore, formatSchema, listTables, openStore } from './sqlStore.js'
 import { VIEWS_TABLE, viewNamesByTable } from './tableViews.js'
+import { QUARANTINED_TRIGGERS_TABLE, quarantineTriggers } from './triggerQuarantine.js'
 
 const storeKey = (id: string) => `agent:${id}`
 
-export const AGENT_HIDDEN_TABLES = [VIEWS_TABLE]
+export const AGENT_HIDDEN_TABLES = [VIEWS_TABLE, QUARANTINED_TRIGGERS_TABLE]
+
+export const AGENT_DB_MIGRATIONS: SqliteMigration[] = [{ version: 1, id: 'quarantine-triggers', up: quarantineTriggers }]
+
+const ready = new Map<string, Promise<Client>>()
 
 export function getAgentDb(id: string): Promise<Client> {
-    return openStore(storeKey(id), agentDataDbPath(id), agentDataDir(id))
+    const cached = ready.get(id)
+    if (cached) return cached
+    const opening = openStore(storeKey(id), agentDataDbPath(id), agentDataDir(id)).then(async client => {
+        await migrateSqlite(client, AGENT_DB_MIGRATIONS, agentDataDbPath(id), { atomic: true })
+        return client
+    })
+    ready.set(id, opening)
+    opening.catch(() => {
+        if (ready.get(id) === opening) ready.delete(id)
+    })
+    return opening
 }
 
 export function agentDbExists(id: string): boolean {
@@ -24,7 +41,9 @@ export async function checkpointAgentDb(id: string): Promise<void> {
 }
 
 export function closeAgentDb(id: string): void {
+    ready.delete(id)
     closeStore(storeKey(id))
+    stopExecutor(agentDataDbPath(id))
 }
 
 export async function listAgentDbTables(id: string) {

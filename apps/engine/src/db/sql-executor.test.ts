@@ -58,6 +58,8 @@ function sqlChildPids(): number[] {
         .map(Number)
 }
 
+const NODE_AND_SHELL_KEYS = new Set(['PWD', 'NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE'])
+
 const COUNT_TO_THIRTY_MILLION = 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 30000000) SELECT count(*) AS n FROM c'
 
 describe('tool SQL on a restricted connection', () => {
@@ -140,6 +142,8 @@ describe('tool SQL on a restricted connection', () => {
         ]
         for (const sql of steps) expect(await run(agent, 'db_execute', { sql })).toMatch(/^OK/)
         expect(await run(agent, 'db_query', { sql: 'SELECT id, title FROM todo' })).toBe('1 row(s)\n[{"id":1,"title":"first"}]')
+        expect(await run(agent, 'db_execute', { sql: "INSERT INTO todo (title) VALUES ('second')" })).toMatch(/^OK, 1 statement\(s\), 1 row\(s\) affected/)
+        expect(await run(agent, 'db_execute', { sql: 'CREATE TABLE after_insert (x)' })).toMatch(/^OK, 1 statement\(s\), 0 row\(s\) affected/)
         expect(await run(agent, 'db_execute', { sql: 'DROP TABLE todo' })).toMatch(/^OK/)
     })
 
@@ -272,7 +276,7 @@ describe('tool SQL on a restricted connection', () => {
             expect(pids.length).toBeGreaterThan(0)
             for (const pid of pids) {
                 const keys = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map(entry => entry.split('=')[0])
-                expect(keys.filter(key => key !== 'PWD')).toEqual([])
+                expect(keys.filter(key => !NODE_AND_SHELL_KEYS.has(key))).toEqual([])
             }
             const before = pids.length
             closeAgentDb('environ')
