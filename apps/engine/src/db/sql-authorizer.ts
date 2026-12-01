@@ -3,7 +3,7 @@ const { constants: C } = process.getBuiltinModule('node:sqlite') as unknown as {
 export type SqlProfile = 'RO' | 'RW'
 export type TableAccess = { owner: string; rowWrite: 'owner' | 'shared' }
 export type Ownership = { agentName: string; tables: Map<string, TableAccess>; created: Set<string>; dropped: Set<string>; appendOnly: Set<string> }
-export type AuthorizerContext = { txnStep: boolean; ownership?: Ownership }
+export type AuthorizerContext = { txnStep: boolean; schemaChange: boolean; ownership?: Ownership }
 export type Authorizer = (code: number, arg1: string | null, arg2: string | null) => number
 
 const SQLITE_OWN_TABLES = new Set(['sqlite_master', 'sqlite_schema', 'sqlite_temp_master', 'sqlite_temp_schema', 'sqlite_sequence'])
@@ -15,10 +15,6 @@ export function isInternalName(name: string | null): boolean {
     return lower.startsWith('_rerun_') || (lower.startsWith('sqlite_') && !SQLITE_OWN_TABLES.has(lower))
 }
 
-function isSequenceCounterWrite(code: number, table: string | null, column: string | null): boolean {
-    if (table?.toLowerCase() !== SEQUENCE_TABLE) return false
-    return code === C.SQLITE_INSERT || (code === C.SQLITE_UPDATE && column !== 'name')
-}
 
 const ALLOWED_FUNCTIONS = new Set([
     'abs', 'char', 'coalesce', 'concat', 'concat_ws', 'format', 'glob', 'hex', 'ifnull', 'iif', 'if', 'instr', 'length', 'like', 'likelihood', 'likely', 'lower', 'ltrim', 'max', 'min', 'nullif', 'octet_length', 'printf', 'quote', 'random', 'randomblob', 'replace', 'round', 'rtrim', 'sign', 'substr', 'substring', 'trim', 'typeof', 'unhex', 'unicode', 'unlikely', 'upper', 'zeroblob', 'changes', 'total_changes', 'last_insert_rowid', 'sqlite_version',
@@ -34,6 +30,7 @@ const ALWAYS = new Set([C.SQLITE_SELECT, C.SQLITE_RECURSIVE])
 const WRITE_ON_ARG1 = new Set([C.SQLITE_INSERT, C.SQLITE_UPDATE, C.SQLITE_DELETE, C.SQLITE_CREATE_TABLE, C.SQLITE_DROP_TABLE, C.SQLITE_CREATE_VIEW, C.SQLITE_DROP_VIEW, C.SQLITE_REINDEX])
 const WRITE_ON_ARG2 = new Set([C.SQLITE_CREATE_INDEX, C.SQLITE_DROP_INDEX, C.SQLITE_DROP_TRIGGER, C.SQLITE_ALTER_TABLE])
 const ROW_CHANGES = new Set([C.SQLITE_UPDATE, C.SQLITE_DELETE])
+const TABLE_SCHEMA_CHANGES = new Set([C.SQLITE_CREATE_TABLE, C.SQLITE_DROP_TABLE, C.SQLITE_ALTER_TABLE])
 const OWNER_SCHEMA_CHANGES = new Set([C.SQLITE_DROP_TABLE, C.SQLITE_ALTER_TABLE, C.SQLITE_CREATE_INDEX, C.SQLITE_DROP_INDEX])
 
 function ownershipAllows(code: number, table: string, ownership: Ownership | undefined): boolean {
@@ -59,7 +56,10 @@ export function authorizerFor(profile: SqlProfile, ctx: AuthorizerContext): Auth
         if (code === C.SQLITE_FUNCTION) return ALLOWED_FUNCTIONS.has((arg2 ?? '').toLowerCase()) ? C.SQLITE_OK : C.SQLITE_DENY
         if (profile !== 'RW') return C.SQLITE_DENY
         const target = writeTarget(code, arg1, arg2)
-        if (target === null || isInternalName(target) || isSequenceCounterWrite(code, arg1, arg2)) return C.SQLITE_DENY
-        return ownershipAllows(code, target, ctx.ownership) ? C.SQLITE_OK : C.SQLITE_DENY
+        if (target === null || isInternalName(target)) return C.SQLITE_DENY
+        if (target.toLowerCase() === SEQUENCE_TABLE) return code !== C.SQLITE_INSERT && ctx.schemaChange ? C.SQLITE_OK : C.SQLITE_DENY
+        if (!ownershipAllows(code, target, ctx.ownership)) return C.SQLITE_DENY
+        if (TABLE_SCHEMA_CHANGES.has(code)) ctx.schemaChange = true
+        return C.SQLITE_OK
     }
 }

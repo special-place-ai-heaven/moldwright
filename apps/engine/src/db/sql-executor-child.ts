@@ -47,7 +47,7 @@ const { authorizerFor, isInternalName } = (await import(`./sql-authorizer${exten
 const { quoteIdent, serializeRow } = (await import(`./sql-values${extension}`)) as typeof import('./sql-values.js')
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as unknown as { DatabaseSync: new (path: string, options: DatabaseOptions) => Database }
 
-const context: AuthorizerContext = { txnStep: false }
+const context: AuthorizerContext = { txnStep: false, schemaChange: false }
 const connections = new Map<SqlProfile, Database>()
 let openedFile: string | null = null
 
@@ -149,6 +149,7 @@ function execute(db: Database, request: Extract<ExecutorRequest, { op: 'execute'
         let lastInsertRowid: number | bigint = 0
         for (const { sql, params } of request.statements) {
             context.ownership?.appendOnly.clear()
+            context.schemaChange = false
             const statement = db.prepare(sql)
             const appendOnly = engineStep(() => rowCounts(db, context.ownership?.appendOnly ?? new Set()))
             const changedBefore = totalChanges.get()?.n
