@@ -51,9 +51,7 @@ import type { BoxConnection, EngineAgentConfigPatch, EngineMcpServer, EngineAgen
 import { MAX_DUPLICATES_PER_CALL, MAX_MEMORIES_PER_CALL, MAX_MEMORY_CHARS, MAX_UPLOAD_MB } from '@/lib/mcp/account-tools'
 import { asBooleanRecord, asNumber, asString, asStringArray, clamp, requireConfirmation, requireString } from '@/lib/mcp/args'
 import { connectionModels, readModelPin, type ModelPin } from '@/lib/mcp/model-pin'
-import { effectiveDefault } from '@/lib/engine/ai-sources'
 import { projectRun } from '@/lib/mcp/run-projection'
-import { assertModelEntitled } from '@/app/api/_services/engine-plan.service'
 import { truncateField } from '@/lib/mcp/truncate'
 import { describeSkillFiles, normalizeSkillFilePath, planSkillFileRemovals, readSkillReferenceFile, removeSkillFiles } from '@/lib/skills/reference-files'
 import { connectorMcpServerNames, connectorSkillOwners, readRegistry } from '@/lib/services/registry'
@@ -359,7 +357,6 @@ function engineErrorCode(body: string): string | undefined {
 
 export async function dispatchAccountTool(actor: Actor, name: string, args: Record<string, unknown>, { actorUserId = null }: { actorUserId?: string | null } = {}): Promise<unknown> {
     const workspaceId = actor.workspaceId
-    if (typeof args.model === 'string') await assertModelEntitled(args.model, workspaceId)
     switch (name) {
         case 'list_spaces': {
             const supabase = createServiceRoleClient()
@@ -604,7 +601,7 @@ export async function dispatchAccountTool(actor: Actor, name: string, args: Reco
                     models: connectionModels(connection),
                     connected: connection.connected,
                     credentialRejected: connection.credentialRejected,
-                    isDefault: effectiveDefault(workspaceDefault ?? null).connectionId === connection.id,
+                    isDefault: workspaceDefault?.connectionId === connection.id,
                     planLimits: connection.planLimits ? { windows: connection.planLimits.windows, readAt: connection.planLimits.capturedAt } : null,
                     signIn: connection.signIn ? { minutesLeft: connection.signIn.minutesLeft, renewalDue: connection.signIn.renewalDue } : null,
                 })),
@@ -617,7 +614,6 @@ export async function dispatchAccountTool(actor: Actor, name: string, args: Reco
             const { connections } = await engineListConnections(conn)
             const pin = readModelPin({ connectionId: requireString(args.connectionId, 'connectionId'), model: requireString(args.model, 'model') }, connections)
             if (!pin?.connectionId || !pin.model) throw new Error('set_default_model needs a connectionId and a model.')
-            await assertModelEntitled(pin.model, workspaceId)
             await engineSetBoxDefault(conn, { connectionId: pin.connectionId, model: pin.model })
             return { default: { connectionId: pin.connectionId, connectionName: connections.find(connection => connection.id === pin.connectionId)?.name ?? null, provider: pin.provider, model: pin.model } }
         }

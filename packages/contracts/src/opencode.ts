@@ -130,8 +130,6 @@ export function toProviderModel({ id, label, plan, contextWindow, images, price 
     return { id, label, plan, contextWindow, images, price }
 }
 
-export const OPENCODE_DEFAULT_MODEL = 'go/deepseek-v4-pro'
-
 const usageWindowSchema = z.object({ status: z.string(), percent: z.number(), resetsAt: z.string().nullable().optional() })
 export const opencodeUsageSchema = z.object({
     usage: z.object({ rolling: usageWindowSchema.optional(), weekly: usageWindowSchema.optional(), monthly: usageWindowSchema.optional() }),

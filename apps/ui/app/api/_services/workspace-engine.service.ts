@@ -1,5 +1,4 @@
 import { assertEngineEntitlement } from '@/app/api/_services/capacity.service'
-import { pushBoxPlan } from '@/app/api/_services/engine-plan.service'
 import type { Database } from '@/app/api/database.types'
 import { claimPoolEngine } from '@moldwright/cloud/engines'
 import { requestCompanyBrainSeed } from '@/lib/brain/request-seed'
@@ -61,17 +60,7 @@ export async function ensureWorkspaceEngine(workspaceId: number, { forRestore = 
     const { instance } = claim
 
     if (!forRestore) await requestCompanyBrainSeed(workspaceId, `brain-seed-${workspaceId}`)
-    await pushBoxPlan(workspaceId, { baseUrl: buildBaseUrl(instance.engineHost), apiKey: instance.engineApiKey })
     return { ok: true, instanceId: instance.id }
-}
-
-export async function syncEnginePlan(workspaceId: number): Promise<void> {
-    try {
-        const engine = await findWorkspaceEngine(workspaceId)
-        if (engine) await pushBoxPlan(workspaceId, engine.conn)
-    } catch (err) {
-        console.error(`[plan] failed to sync the plan of workspace ${workspaceId}`, err)
-    }
 }
 
 export async function attachCustomEngine(workspaceId: number, params: { engineHost: string; engineApiKey: string }): Promise<void> {

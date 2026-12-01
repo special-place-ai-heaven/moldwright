@@ -1,13 +1,14 @@
 import englishKit from '@moldwright/i18n/messages/en/kit.json'
 import { z } from 'zod'
 
-import { BUDGET_OPTIONS, EXPERT_AVAILABILITIES, EXPERT_TYPES, LANGUAGE_OPTIONS, SKILL_OPTIONS } from './options'
+import { EXPERT_PROFILE_OPTIONS } from '@moldwright/contracts'
+import { EXPERT_AVAILABILITIES, EXPERT_TYPES } from './options'
 
 export { EXPERT_AVAILABILITIES, EXPERT_TYPES } from './options'
 
-const budgetValues: readonly string[] = BUDGET_OPTIONS
-const skillValues: readonly string[] = SKILL_OPTIONS
-const languageValues: readonly string[] = LANGUAGE_OPTIONS
+const budgetValues: readonly string[] = EXPERT_PROFILE_OPTIONS.budgets
+const skillValues: readonly string[] = EXPERT_PROFILE_OPTIONS.skills
+const languageValues: readonly string[] = EXPERT_PROFILE_OPTIONS.languages
 
 export type ExpertValidationMessage = keyof typeof englishKit.experts.validation
 

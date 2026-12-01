@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import type { GettingStartedItem } from '@/lib/onboarding/getting-started'
 import {
+    notificationKindSchema,
+    type NotificationKind,
     toolsSchema,
     toolDescriptorSchema,
     toolFamilySchema,
@@ -267,8 +269,7 @@ export type ToolsetInfo = {
 
 export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 
-export const notificationKindSchema = z.preprocess(value => (value === 'alert' ? 'info' : value), z.enum(['info', 'question', 'approval', 'connector', 'done', 'error']))
-export type NotificationKind = z.infer<typeof notificationKindSchema>
+export { notificationKindSchema, type NotificationKind }
 
 export const RETIRED_NOTIFICATION_KIND = 'progress'
 const wireNotificationKindSchema = z.union([notificationKindSchema, z.literal(RETIRED_NOTIFICATION_KIND)])

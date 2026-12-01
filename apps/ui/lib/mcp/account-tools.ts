@@ -1,3 +1,4 @@
+import { CONTEXT_SIZE_TOKENS, contextSizeSchema } from '@moldwright/contracts'
 import { SHARE_TOOL_DEFS } from './share-tools'
 import { TEMPLATE_TOOL_DEFS } from './template-tools'
 
@@ -5,6 +6,8 @@ export const MAX_MEMORIES_PER_CALL = 100
 export const MAX_MEMORY_CHARS = 20_000
 export const MAX_UPLOAD_MB = 5
 export const MAX_DUPLICATES_PER_CALL = 10
+
+const CONTEXT_SIZE_THRESHOLDS = `${Object.entries(CONTEXT_SIZE_TOKENS).map(([size, tokens]) => `${size} at ${tokens / 1000}k`).join(', ')} tokens`
 
 const SETUP_PROPERTY = {
     type: 'object',
@@ -134,7 +137,7 @@ const AGENT_TOOL_DEFS = [
                 soul: { type: 'string', description: 'Full replacement of the system prompt, in markdown.' },
                 ...MODEL_PIN_PROPERTIES,
                 verbosity: { type: 'string', description: 'How long its answers to the user are: minimal | concise | normal | detailed. Defaults to normal, the model native behaviour. It shapes the prose only, never how much work the coworker does.' },
-                contextSize: { type: 'string', enum: ['small', 'medium', 'large', 'off'], description: 'When this coworker compacts its context inside a run: small at 240k, medium at 480k, large at 940k tokens, off never. Used only where the model window is measured; elsewhere the provider default applies.' },
+                contextSize: { type: 'string', enum: contextSizeSchema.options, description: `When this coworker compacts its context inside a run: ${CONTEXT_SIZE_THRESHOLDS}, off never. Used only where the model window is measured; elsewhere the provider default applies.` },
                 tools: { type: 'object', description: 'Capability families to toggle, e.g. {"shell": false, "browser": true}.', additionalProperties: { type: 'boolean' } },
                 selfImprovement: { type: 'object', description: 'e.g. {"allowSoulEdit": false}.', additionalProperties: { type: 'boolean' } },
                 setup: SETUP_PROPERTY,
@@ -470,7 +473,7 @@ const AGENT_TOOL_DEFS = [
                 model: { type: 'string', minLength: 1, maxLength: 100, description: 'Model for this run only, inside the coworker\'s own provider.' },
                 thinkingLevel: { type: 'string', enum: ['low', 'medium', 'high'] },
                 copyIndex: { type: 'integer', minimum: 1, maximum: 64, description: 'Copy number of this run among parallel runs of the same coworker; the run sees it as RERUN_COPY.' },
-                contextSize: { type: 'string', enum: ['small', 'medium', 'large', 'off'], description: 'When this run compacts its context: small at 240k, medium at 480k, large at 940k tokens, off never. Default: the coworker\'s own setting, else small.' },
+                contextSize: { type: 'string', enum: contextSizeSchema.options, description: `When this run compacts its context: ${CONTEXT_SIZE_THRESHOLDS}, off never. Default: the coworker's own setting, else small.` },
                 reviewNote: {
                     type: 'object',
                     description: 'Lets this run stage one review note for the commit `head` with its stage_review_note tool. get_run returns the note as `reviewNote` only once the run is done.',

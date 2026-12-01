@@ -14,7 +14,6 @@ vi.mock('@/app/api/_services/agent-setup.service', () => ({ declareService: vi.f
 vi.mock('@/app/api/_services/chat.service', () => ({ ensureSessionRow: vi.fn(), resolveAgentTarget: vi.fn() }))
 vi.mock('@/app/api/_services/services.service', () => ({ allocateServiceInstance: vi.fn(), listCatalogServices: vi.fn(), listInstalledServices: vi.fn(), loadManifest: vi.fn(), searchCatalogServices: vi.fn(), toAuthMethodSummaries: vi.fn(() => []), uninstallService: vi.fn() }))
 vi.mock('@/app/api/_services/mcp-shares.service', () => ({ dispatchShareTool: vi.fn() }))
-vi.mock('@/app/api/_services/engine-plan.service', () => ({ assertModelEntitled: vi.fn() }))
 
 const advertisedNames: string[] = ACCOUNT_TOOL_NAMES
 
@@ -37,6 +36,7 @@ describe('account tool defs', () => {
 
     it('describes what each tool does, for the calling model', () => {
         expect(ACCOUNT_TOOL_DEFS.filter(tool => tool.description.length < 40)).toEqual([])
+        expect(JSON.stringify(ACCOUNT_TOOL_DEFS)).toContain('small at 240k, medium at 480k, large at 940k tokens, off never')
     })
 
     it('advertises the confirm flag on every tool that asks for one', () => {

@@ -1,29 +1,19 @@
 import { PowerBars } from '@/components/ui/power-bars'
-import { Badge } from '@moldwright/ui/primitives'
-import { useTranslations } from 'next-intl'
 import type { ReactNode } from 'react'
 
 type ModelTierRowProps = {
     label: string
     description?: string
     power?: number
-    locked?: boolean
     trailing?: ReactNode
 }
 
-export function ModelTierRow({ label, description, power, locked, trailing }: ModelTierRowProps) {
-    const t = useTranslations('agent.modelTierRow')
+export function ModelTierRow({ label, description, power, trailing }: ModelTierRowProps) {
     return (
         <span className="flex min-w-0 flex-1 items-center gap-2">
             <span className={description ? 'shrink-0' : 'min-w-0 flex-1 truncate text-left'}>{label}</span>
             {description && <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground">{description}</span>}
-            {locked ? (
-                <Badge size="xs" glow={false} className="shrink-0 tracking-wide uppercase">
-                    {t('pro')}
-                </Badge>
-            ) : (
-                trailing
-            )}
+            {trailing}
             <PowerBars power={power} className="shrink-0" />
         </span>
     )

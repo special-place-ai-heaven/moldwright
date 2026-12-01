@@ -252,7 +252,6 @@
     "coworkerNotReachable": "Coworker not reachable",
     "upgradeToEditContent": "Upgrade your plan to edit this content.",
     "updateProposalFailed": "Failed to update the proposal",
-    "modelNeedsPaidPlan": "{model} is available with a paid plan.",
     "noMachineYet": "This workspace has no machine yet",
     "workspaceRestoring": "Your workspace is being restored. It will be back in a minute or two.",
     "addSharedCoworkerFailed": "Could not add this coworker to your board",
@@ -469,5 +468,19 @@
     "factoryProjectQuotaUnset": "Set a project quota in Settings to add projects",
     "factoryProjectQuotaExceeded": "This workspace has reached its limit of {max} projects: remove one, or raise the quota in Settings",
     "factoryProjectNotReady": "{name} is not ready yet: wait until the factory has finished copying it",
-    "factoryProjectUploadRetry": "Upload the folder again."
+    "factoryProjectUploadRetry": "Upload the folder again.",
+    "twoStepConfirmFirst": "Confirm it's you with one of your methods first.",
+    "twoStepLoadFailed": "Could not load your security settings.",
+    "twoStepSetupFailed": "Could not turn on two-step verification. Please try again.",
+    "twoStepRemoveFailed": "Could not remove this method.",
+    "twoStepCodesFailed": "Could not make new backup codes.",
+    "twoStepNotYours": "This method is not on your account.",
+    "backupCodeWrong": "This code does not work. Check it, or try another one.",
+    "backupCodeTooManyTries": "Too many tries. Wait a few minutes, then try again.",
+    "passkeyNameRequired": "Give this passkey a name.",
+    "passkeyNameTooLong": "Keep the name under {max} characters.",
+    "passkeySaveFailed": "Could not save this name.",
+    "passkeyRefused": "The passkey did not answer. Try again, or use another method.",
+    "passkeyLimit": "You can add up to {max} passkeys. Remove one first.",
+    "signOutSessionFailed": "Could not sign this session out."
 }

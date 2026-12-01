@@ -1,6 +1,6 @@
 import { loadMessages } from '@moldwright/i18n/messages'
 import { localeNativeName, matchLocale, parseAcceptLanguage, resolveLocale } from '@moldwright/i18n'
-import { formatBytes, formatDuration, longDate, messageDayLabel, shortDate, shortRelativeTime, shortUntil, weekdayNames } from '@moldwright/i18n/format'
+import { formatBytes, formatDuration, longDate, messageDayLabel, shortDate, shortRelativeTime, shortUntil, timeAgo, weekdayNames } from '@moldwright/i18n/format'
 import { pseudoLocalize } from '@moldwright/i18n/pseudo'
 import { mergeMessages } from '@moldwright/i18n'
 import { describe, expect, it } from 'vitest'
@@ -41,6 +41,11 @@ describe('resolveLocale', () => {
 
 describe('format', () => {
     it('keeps the English output it had before the packs', () => {
+        expect(timeAgo(ago(30_000), 'en', NOW)).toBe('now')
+        expect(timeAgo(ago(2 * HOUR), 'en', NOW)).toBe('2 hours ago')
+        expect(timeAgo(ago(DAY + HOUR), 'en', NOW)).toBe('yesterday')
+        expect(timeAgo(ago(3 * DAY), 'en', NOW)).toBe('3 days ago')
+        expect(timeAgo(ago(10 * DAY), 'en', NOW)).toBe(shortDate(ago(10 * DAY), 'en'))
         expect(shortRelativeTime(ago(30_000), 'en', NOW)).toBe('now')
         expect(shortRelativeTime(ago(5 * MINUTE), 'en', NOW)).toBe('5m')
         expect(shortRelativeTime(ago(3 * HOUR), 'en', NOW)).toBe('3h')

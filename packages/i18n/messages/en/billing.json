@@ -465,8 +465,6 @@
                 "bodyNoCoworker": "Your coworker is ready to pick the task back up. Your receipt is on its way by email.",
                 "credits": "Credits",
                 "creditsValue": "{credits, plural, one {# credit} other {# credits}} a month",
-                "models": "Models",
-                "modelsValue": "Every premium model",
                 "coworkers": "Coworkers",
                 "coworkersValue": "Unlimited",
                 "resume": "Resume the task"
@@ -587,11 +585,6 @@
                 "trial": "{credits, plural, one {# credit} other {# credits}}, once",
                 "pro": "{credits, plural, one {# credit} other {# credits}} every month"
             },
-            "models": {
-                "title": "Models",
-                "trial": "Lighter models",
-                "pro": "Every premium model unlocked"
-            },
             "coworkers": {
                 "title": "Coworkers",
                 "trial": "{count} active",
@@ -610,7 +603,6 @@
         },
         "headlines": {
             "credits": "{credits, plural, one {# credit/mo} other {# credits/mo}}",
-            "models": "Premium models",
             "coworkers": "Unlimited coworkers"
         }
     },

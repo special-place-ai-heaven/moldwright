@@ -90,11 +90,12 @@ describe('ModelBuckets search', () => {
         const SHORT = FILLER.slice(0, 3)
         const onDefaults = { ...openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']), discoveredModelsSource: 'engine_defaults' }
         render(connectionSummarySchema.parse({ ...onDefaults, listsOwnModels: true }))
-        expect(container!.textContent).toContain('until its own list arrives')
+        expect(container!.textContent).toContain('its own list replaces them if it loads')
         for (const noPromise of [onDefaults, { ...onDefaults, provider: 'claude', listsOwnModels: false }]) {
             render(connectionSummarySchema.parse(noPromise))
             expect(container!.textContent).toContain('usual models for this source.')
             expect(container!.textContent).not.toContain('until its own list arrives')
+            expect(container!.textContent).not.toContain('its own list replaces them if it loads')
         }
         render(openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']))
         expect(container!.textContent).not.toContain('usual models for this source')

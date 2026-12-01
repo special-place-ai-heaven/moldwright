@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { RERUN_MODELS, providerSchema, type Provider } from './agent.js'
-import { OPENCODE_DEFAULT_MODEL, isFreeOpencodeModel, providerModelSchema, type ProviderModel } from './opencode.js'
+import { isFreeOpencodeModel, providerModelSchema, type ProviderModel } from './opencode.js'
 import { OPENCODE_SNAPSHOT } from './opencode-snapshot.js'
 
 const withoutCredentials = (value: string): boolean => {
@@ -224,10 +224,7 @@ export const DEFAULT_CONNECTION_MODELS: Record<z.infer<typeof providerSchema>, s
         'qwen/qwen3.8-flash',
         'minimax/minimax-m3.1-flash',
     ],
-    opencode: [
-        OPENCODE_DEFAULT_MODEL,
-        ...OPENCODE_SNAPSHOT.filter(model => model.plan === 'go' && !isFreeOpencodeModel(model.price) && model.id !== OPENCODE_DEFAULT_MODEL).map(model => model.id),
-    ],
+    opencode: OPENCODE_SNAPSHOT.filter(model => model.plan === 'go' && !isFreeOpencodeModel(model.price)).map(model => model.id),
     custom: [],
 }
 
@@ -235,7 +232,7 @@ export const PROVIDER_LABELS: Record<z.infer<typeof providerSchema>, string> = {
     rerun: 'Moldwright',
     anthropic: 'Anthropic',
     claude: 'Claude',
-    codex: 'Codex',
+    codex: 'ChatGPT',
     openai: 'OpenAI',
     google: 'Google',
     openrouter: 'OpenRouter',
@@ -291,7 +288,7 @@ export type AiConnectionView = z.infer<typeof aiConnectionViewSchema>
 
 export const aiConnectionsViewSchema = z.object({
     connections: z.array(aiConnectionViewSchema),
-    default: z.object({ connectionId: z.string(), model: z.string(), label: z.string() }),
+    default: z.object({ connectionId: z.string(), model: z.string(), label: z.string() }).nullable(),
     credit: z.object({ percent: z.number(), usedUp: z.boolean(), backOn: z.string() }),
     addable: z.array(
         z.object({

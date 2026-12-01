@@ -248,7 +248,6 @@
     "coworkerNotReachable": "Coworker injoignable",
     "upgradeToEditContent": "Passez à un abonnement supérieur pour modifier ce contenu.",
     "updateProposalFailed": "Impossible de mettre à jour la proposition",
-    "modelNeedsPaidPlan": "{model} est disponible avec un abonnement payant.",
     "noMachineYet": "Ce workspace n'a pas encore de machine",
     "workspaceRestoring": "Votre workspace est en cours de restauration. Il sera de retour dans une minute ou deux.",
     "addSharedCoworkerFailed": "Impossible d'ajouter ce coworker à votre board",
@@ -465,5 +464,19 @@
     "factoryProjectQuotaUnset": "Définissez un quota de projets dans les Paramètres pour ajouter des projets",
     "factoryProjectQuotaExceeded": "Ce workspace a atteint sa limite de {max} projets : supprimez-en un, ou augmentez le quota dans les Paramètres",
     "factoryProjectNotReady": "{name} n'est pas encore prêt : attendez que la factory ait fini de le copier",
-    "factoryProjectUploadRetry": "Envoyez à nouveau le dossier."
+    "factoryProjectUploadRetry": "Envoyez à nouveau le dossier.",
+    "twoStepConfirmFirst": "Confirmez d'abord que c'est vous avec l'une de vos méthodes.",
+    "twoStepLoadFailed": "Impossible de charger vos paramètres de sécurité.",
+    "twoStepSetupFailed": "Impossible d'activer la validation en deux étapes. Veuillez réessayer.",
+    "twoStepRemoveFailed": "Impossible de supprimer cette méthode.",
+    "twoStepCodesFailed": "Impossible de générer de nouveaux codes de secours.",
+    "twoStepNotYours": "Cette méthode n'est pas liée à votre compte.",
+    "backupCodeWrong": "Ce code ne fonctionne pas. Vérifiez-le, ou essayez-en un autre.",
+    "backupCodeTooManyTries": "Trop de tentatives. Patientez quelques minutes, puis réessayez.",
+    "passkeyNameRequired": "Donnez un nom à cette clé d'accès.",
+    "passkeyNameTooLong": "Le nom doit faire moins de {max} caractères.",
+    "passkeySaveFailed": "Impossible d'enregistrer ce nom.",
+    "passkeyRefused": "La clé d'accès n'a pas répondu. Réessayez, ou utilisez une autre méthode.",
+    "passkeyLimit": "Vous pouvez ajouter jusqu'à {max} clés d'accès. Retirez-en une d'abord.",
+    "signOutSessionFailed": "Impossible de déconnecter cette session."
 }

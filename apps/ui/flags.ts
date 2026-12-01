@@ -1,4 +1,5 @@
 import { isAdminEmail } from '@/lib/auth/admin-emails'
+import { readSettledUser } from '@/lib/auth/two-step/gate'
 import { COMPUTER_RELEASED, I18N_RELEASED, PUBLISHED_ACCESS_RELEASED, REWIND_RELEASED } from '@/lib/features'
 import { createClient } from '@/supabase/server'
 import { dedupe, flag } from 'flags/next'
@@ -6,9 +7,7 @@ import { dedupe, flag } from 'flags/next'
 type Entities = { user?: { email: string } }
 
 export const identify = dedupe(async (): Promise<Entities> => {
-    const supabase = await createClient()
-    const { data } = await supabase.auth.getUser()
-    const email = data.user?.email
+    const email = (await readSettledUser(await createClient()))?.email
     return { user: email ? { email: email.toLowerCase() } : undefined }
 })
 

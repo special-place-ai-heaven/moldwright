@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { OPENCODE_DEFAULT_MODEL } from './opencode.js'
 
 export const MCP_SERVER_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/
 export const mcpServerNameSchema = z.string().regex(MCP_SERVER_NAME_RE, 'must be 1-64 characters: letters, digits, underscores, or hyphens')
@@ -74,6 +73,12 @@ export const RERUN_TIERS = Object.keys(RERUN_MODELS) as MoldwrightTier[]
 
 export const RERUN_MODEL = RERUN_MODELS.balanced
 
+export const RERUN_TIER_PICKER: Record<MoldwrightTier, { power: number; offered: boolean }> = {
+    fast: { power: 2, offered: false },
+    balanced: { power: 4, offered: true },
+    smart: { power: 5, offered: false },
+}
+
 export function moldwrightTierOf(model: unknown): MoldwrightTier {
     return RERUN_TIERS.find(tier => RERUN_MODELS[tier] === model) ?? 'balanced'
 }
@@ -89,7 +94,7 @@ export const DEFAULT_PROVIDER_MODEL: Record<Provider, string> = {
     openai: 'gpt-5.4',
     google: 'gemini-3.6-flash',
     openrouter: 'anthropic/claude-sonnet-5.5',
-    opencode: OPENCODE_DEFAULT_MODEL,
+    opencode: '',
     custom: '',
 }
 
@@ -113,6 +118,8 @@ export type ThinkingLevel = z.infer<typeof thinkingLevelSchema>
 
 export const contextSizeSchema = z.enum(['small', 'medium', 'large', 'off'])
 export type ContextSize = z.infer<typeof contextSizeSchema>
+
+export const CONTEXT_SIZE_TOKENS: Record<Exclude<ContextSize, 'off'>, number> = { small: 240000, medium: 480000, large: 940000 }
 
 export const agentConfigSchema = z.object({
     name: z.string(),

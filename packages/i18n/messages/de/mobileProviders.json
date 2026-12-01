@@ -28,6 +28,8 @@
         "apiKeys": "Deine API-Schlüssel",
         "apiKeysPitch": "Bezahl deinen Anbieter direkt, pro Token.",
         "addApiKey": "API-Schlüssel hinzufügen",
+        "noDefault": "Kein Standardmodell gespeichert",
+        "noDefaultHint": "Wähle das Modell für Coworker ohne eigenes Modell.",
         "via": "Über {name}",
         "creditsUsedUpPickModel": "Das Moldwright-Guthaben ist aufgebraucht, bis es {backOn} zurück ist, daher sind Coworker ohne eigenes Modell pausiert. Wähle ein anderes Modell, damit sie weiterarbeiten.",
         "creditsUsedUpAddSource": "Das Moldwright-Guthaben ist aufgebraucht, bis es {backOn} zurück ist, daher sind Coworker ohne eigenes Modell pausiert. Füge einen Tarif oder einen API-Schlüssel hinzu, damit sie weiterarbeiten.",

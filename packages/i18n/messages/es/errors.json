@@ -248,7 +248,6 @@
     "coworkerNotReachable": "Coworker inaccesible",
     "upgradeToEditContent": "Mejora tu plan para editar este contenido.",
     "updateProposalFailed": "No se pudo actualizar la propuesta",
-    "modelNeedsPaidPlan": "{model} está disponible con un plan de pago.",
     "noMachineYet": "Este workspace aún no tiene máquina",
     "workspaceRestoring": "Tu workspace se está restaurando. Volverá en un minuto o dos.",
     "addSharedCoworkerFailed": "No se pudo añadir este coworker a tu board",
@@ -465,5 +464,19 @@
     "factoryProjectQuotaUnset": "Define una cuota de proyectos en Ajustes para añadir proyectos",
     "factoryProjectQuotaExceeded": "Este workspace ha alcanzado su límite de {max} proyectos: elimina uno o aumenta la cuota en Ajustes",
     "factoryProjectNotReady": "{name} aún no está listo: espera a que la factory termine de copiarlo",
-    "factoryProjectUploadRetry": "Sube la carpeta de nuevo."
+    "factoryProjectUploadRetry": "Sube la carpeta de nuevo.",
+    "twoStepConfirmFirst": "Primero confirma que eres tú con uno de tus métodos.",
+    "twoStepLoadFailed": "No se pudo cargar tu configuración de seguridad.",
+    "twoStepSetupFailed": "No se pudo activar la verificación en dos pasos. Inténtalo de nuevo.",
+    "twoStepRemoveFailed": "No se pudo quitar este método.",
+    "twoStepCodesFailed": "No se pudieron generar nuevos códigos de respaldo.",
+    "twoStepNotYours": "Este método no pertenece a tu cuenta.",
+    "backupCodeWrong": "Este código no funciona. Revísalo o prueba con otro.",
+    "backupCodeTooManyTries": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+    "passkeyNameRequired": "Ponle un nombre a esta llave de acceso.",
+    "passkeyNameTooLong": "El nombre debe tener menos de {max} caracteres.",
+    "passkeySaveFailed": "No se pudo guardar este nombre.",
+    "passkeyRefused": "La llave de acceso no respondió. Inténtalo de nuevo o usa otro método.",
+    "passkeyLimit": "Puedes añadir hasta {max} llaves de acceso. Quita una primero.",
+    "signOutSessionFailed": "No se pudo cerrar esta sesión."
 }

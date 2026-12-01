@@ -5,6 +5,7 @@ import { OAUTH_PROVIDER_COOKIE, isOAuthProvider, type OAuthProvider } from '@/li
 import { internalPath } from '@/lib/auth/internal-path'
 import { PENDING_INVITE_COOKIE } from '@/lib/auth/pending-invite'
 import { AUTH_RETURN_COOKIE, readAuthReturnCookie } from '@/lib/auth/auth-return'
+import { callerUserAgent } from '@/lib/auth/two-step/devices'
 import { site } from '@/lib/site'
 import { routes } from '@/lib/routes'
 import { selectMaybeSingle } from '@/supabase/supabase-helpers'
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
     const sessionCookies: { name: string; value: string; options: CookieOptions }[] = []
 
     const supabase = createServerClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+        global: { headers: callerUserAgent(request.headers) },
         cookies: {
             getAll() {
                 return cookieStore.getAll()
