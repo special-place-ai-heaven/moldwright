@@ -74,7 +74,38 @@ MAX_REPLANS = 2
 RECHECK_WAIT_S = 3600
 REPLAN_BY = ("Boss", "Scope Shaper")
 ROOM_HOLD_MAX_S, ROOM_PROBE_S, ROOM_PROBLEM_ROW = 60 * 60, 3 * 60, 3
-CHECKOUT_FAULT = re.compile(r"Traceback \(most recent call last\):\n(?:[ \t].*\n)*?[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*|SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
+
+
+class CheckoutFault:
+    header = "Traceback (most recent call last):\n"
+    frame = re.compile(r"[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*")
+    other = re.compile(r"SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
+    span = re.compile(r"(?s).+")
+
+    def traceback(self, text):
+        scanned, at = 0, text.find(self.header)
+        while at != -1:
+            if at >= scanned:
+                pos = at + len(self.header)
+                while pos < len(text) and text[pos] in " \t":
+                    found = self.frame.match(text, pos)
+                    if found:
+                        return at, found.end()
+                    pos = text.find("\n", pos) + 1 or len(text)
+                scanned = pos
+            at = text.find(self.header, at + len(self.header))
+        return None
+
+    def search(self, text):
+        tb, other = self.traceback(text), self.other.search(text)
+        if tb and (other is None or tb[0] < other.start()):
+            return self.span.match(text, *tb)
+        return other
+
+
+CHECKOUT_FAULT = CheckoutFault()
+
+
 class WtNewFault:
     plan = re.compile(r"(?is)(?=\bplan marker\b)")
     wt = re.compile(r"(?is)(?=\bwt new\b)")

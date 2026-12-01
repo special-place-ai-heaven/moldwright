@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dispatch as D
 
 OLD_CHECKOUT_FAULT = re.compile(r"Traceback \(most recent call last\):\n(?:[ \t]+.*\n)*?[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*|SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
+HEAD_CHECKOUT_FAULT = re.compile(r"Traceback \(most recent call last\):\n(?:[ \t].*\n)*?[ \t]+File \"/data/tools/(?:factory|factory-[0-9a-f]+)/.*|SWITCHED BACK to checkout.*|the ceiling of \d+ job folders.*|DOCTOR FAULT.*|under half the floor.*")
 OLD_WT_NEW_FAULT = re.compile(r"(?is)(?=.*\bwt new\b)(?!.*\bplan marker\b).*\b(?:cannot|could not|crash\w*|fail\w*|refus\w*)\b")
 
 HEADER = "Traceback (most recent call last):\n"
@@ -337,6 +338,142 @@ class Differential(unittest.TestCase):
         for _ in range(20000):
             text = "".join(rng.choice(pieces) + rng.choice((" ", "", "\n")) for _ in range(rng.randint(1, 10)))
             self.same_wt(text)
+
+
+def repeated_headers(size):
+    return " " + HEADER + (" " + HEADER) * (size // (len(HEADER) + 1))
+
+
+def exception_group(n):
+    return "".join("  | " + HEADER + '  |   File "/app/t%d.py", line %d, in t\n  |     raise E%d\n  | E%d: x\n' % (i, i, i, i) for i in range(n))
+
+
+def unittest_log(n):
+    return "".join("    " + HEADER + '      File "/usr/lib/python3/unittest/case.py", line %d, in run\n        step()\n    AssertionError: %d != 0\n' % (i, i) for i in range(n))
+
+
+NESTED = {
+    "repeated_headers_256k": lambda: repeated_headers(256 * 1024),
+    "repeated_headers_1m": lambda: repeated_headers(1024 * 1024),
+    "exception_group_4000": lambda: exception_group(4000),
+    "unittest_log_4000": lambda: unittest_log(4000),
+}
+
+
+class NestedHeaders(unittest.TestCase):
+    def check(self, make, with_frame):
+        text = make()
+        if with_frame:
+            text += FACTORY_FRAME
+        found, took = timed(D.CHECKOUT_FAULT.search, text)
+        self.assertLess(took, BUDGET_S)
+        if with_frame:
+            self.assertIsNotNone(found)
+            self.assertEqual(found.start(), text.index("Traceback"))
+            self.assertEqual(found.group(0), text[text.index("Traceback"):])
+        else:
+            self.assertIsNone(found)
+
+
+for key, make in NESTED.items():
+    setattr(NestedHeaders, "test_%s_without_factory_frame" % key, lambda self, m=make: self.check(m, False))
+    setattr(NestedHeaders, "test_%s_with_factory_frame" % key, lambda self, m=make: self.check(m, True))
+
+
+DIFF_TOKENS = [
+    HEADER.rstrip("\n"),
+    " " + HEADER.rstrip("\n"),
+    "  | " + HEADER.rstrip("\n"),
+    "\t" + HEADER.rstrip("\n"),
+    "x " + HEADER.rstrip("\n"),
+    "\xa0" + HEADER.rstrip("\n"),
+    FACTORY_FRAME,
+    '\tFile "/data/tools/factory-ab12/a.py", line 3, in h',
+    'File "/data/tools/factory/a.py", line 3, in h',
+    '\xa0 File "/data/tools/factory/a.py", line 3, in h',
+    '  File "/app/x.py", line 1, in f',
+    "    v = g()",
+    "  | boom\u2028 more",
+    " \u2028",
+    "the ceiling of 12 job folders",
+    "SWITCHED BACK to checkout abc",
+    "DOCTOR FAULT y",
+    "under half the floor",
+    "",
+    " ",
+    "\r",
+    "ValueError: x",
+]
+
+DIFF_EDGES = [
+    "",
+    HEADER,
+    HEADER + HEADER,
+    " " + HEADER + " " + HEADER + FACTORY_FRAME,
+    " " + HEADER + " " + HEADER + "x" + FACTORY_FRAME,
+    HEADER + " " + HEADER + "\n" + HEADER + FACTORY_FRAME,
+    " " + HEADER + "x " + HEADER + FACTORY_FRAME + "\n",
+    " " + HEADER + "x" + HEADER + " " + HEADER + FACTORY_FRAME,
+    HEADER + " a " + HEADER + FACTORY_FRAME,
+    HEADER + " a " + HEADER + "b\n" + FACTORY_FRAME,
+    HEADER + "  " + HEADER + "\n" + FACTORY_FRAME,
+    "  | " + HEADER + "  | " + HEADER + FACTORY_FRAME,
+    "x" + HEADER + FACTORY_FRAME + " " + HEADER,
+    HEADER + FACTORY_FRAME + "\n" + HEADER,
+    HEADER + " ",
+    HEADER + " \n",
+    HEADER + "\t",
+    HEADER[:-1],
+    HEADER.replace("\n", "\r\n") + FACTORY_FRAME,
+    HEADER + " " + HEADER.replace("\n", "\r\n") + FACTORY_FRAME,
+    HEADER + " \r" + FACTORY_FRAME,
+    HEADER + "\xa0" + FACTORY_FRAME,
+    HEADER + " \u2028" + FACTORY_FRAME,
+    HEADER + " a\u2028" + FACTORY_FRAME,
+    " " + HEADER + " the ceiling of 12 job folders",
+    " " + HEADER + FACTORY_FRAME + "\nDOCTOR FAULT",
+    "DOCTOR FAULT " + HEADER + FACTORY_FRAME,
+    "SWITCHED BACK to checkout " + HEADER + FACTORY_FRAME,
+    HEADER + " SWITCHED BACK to checkout x\n" + FACTORY_FRAME,
+    "under half the floor" + HEADER + FACTORY_FRAME,
+    HEADER + " x\n" + HEADER + FACTORY_FRAME,
+    HEADER + " x\nx" + HEADER + FACTORY_FRAME,
+    HEADER + " x " + HEADER + "x\n " + HEADER + FACTORY_FRAME,
+]
+
+
+def diff_corpus(count, seed):
+    rng = random.Random(seed)
+    for _ in range(count):
+        lines = [rng.choice(DIFF_TOKENS) for _ in range(rng.randint(0, 8))]
+        text = rng.choice(("\n", "\n", "\r\n", "\r", "\n\n")).join(lines)
+        if rng.random() < 0.7:
+            text += "\n"
+        yield text
+
+
+class NestedDifferential(unittest.TestCase):
+    def same(self, text):
+        old, new = HEAD_CHECKOUT_FAULT.search(text), D.CHECKOUT_FAULT.search(text)
+        self.assertEqual(span(new), span(old), repr(text))
+        if old is not None:
+            self.assertEqual((new.start(), new.end()), (old.start(), old.end()))
+
+    def test_edges(self):
+        for text in DIFF_EDGES:
+            self.same(text)
+
+    def test_seeded_corpus(self):
+        count, seen = 200000, 0
+        for text in diff_corpus(count, 11):
+            self.same(text)
+            seen += 1
+        self.assertEqual(seen, count)
+
+    def test_seeded_corpus_finds_both_outcomes(self):
+        hits = sum(HEAD_CHECKOUT_FAULT.search(t) is not None for t in diff_corpus(20000, 11))
+        self.assertGreater(hits, 2000)
+        self.assertLess(hits, 18000)
 
 
 if __name__ == "__main__":
