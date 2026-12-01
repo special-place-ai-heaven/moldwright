@@ -204,8 +204,11 @@ is not on the launcher's deny list below, and is not a secret name (`isSecretEnv
 `*_KEY`, `*_SECRET`, `*API_KEY*`, `*PASSWORD*`, `AWS_*`, `OPENAI_*`, `ANTHROPIC_*`, `GIT_ASKPASS`,
 `SSH_ASKPASS`, `GIT_SSH*`, `GIT_CREDENTIAL_*`, `GIT_CONFIG*` and `MW_SBX_*`, matched case-insensitively
 (GROVE-20d3, BRUCE_MW-1855 B-1). So no token reaches a sandboxed child, the coworker's own API keys
-included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. `RERUN_AGENT_DB`
-and `RERUN_SHARED_DB` never reach one either, even when the coworker or an MCP server sets them: `agent.db`
+included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. Of the `RERUN_*`
+names, only `RERUN_WORKSPACE` and the session labels (`LABEL_ENV_NAMES` in `agents/session-labels.ts`) may
+reach the sandbox, and only with the value the engine set: `agentProcessEnv` and `withEngineOwnedEnv` drop
+every `RERUN_*` name of the coworker's settings and of an MCP server's declared env, so a label the engine
+leaves unset is absent. `RERUN_AGENT_DB` and `RERUN_SHARED_DB` never reach one: `agent.db`
 stays engine-private in `data/` and `shared.db` in `shared-db/`, which no sandbox mounts, and their data
 goes through the `db_*` and `shared_db_*` tools. `MW_SBX_SPEC`
 carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox

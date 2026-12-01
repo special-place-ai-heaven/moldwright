@@ -76,6 +76,8 @@ Two filesystems coexist: each agent's private `workspace/` (the `filesystem` / `
 
 Two SQL databases coexist the same way: each agent's private `data/agent.db` (the `db` / `db_*` tools), and the engine-wide `shared-db/shared.db` (the `sharedDb` / `shared_db_*` tools) that every agent reads and writes. The shared file sits outside `shared/` on purpose, so no file tool can truncate it. Neither file is mounted into a sandbox nor named in a sandboxed process's environment: a script's data goes through the `db_*` and `shared_db_*` tools, so the engine's per-table rules in `db/sharedDb.ts` always apply.
 
+A sandboxed process gets only the `RERUN_*` values the engine sets itself: `RERUN_WORKSPACE` and the session labels of `agents/session-labels.ts` (`RERUN_COWORKER`, `RERUN_JOB`, `RERUN_COPY`…), each only when the engine set it for this run. A `RERUN_*` name in the coworker's settings or in an MCP server's declared env never reaches it.
+
 ### What is in the database (and why)
 
 | Table | Why it is in the DB, not a file |

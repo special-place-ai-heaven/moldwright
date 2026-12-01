@@ -1,4 +1,5 @@
-import { isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
+import { LABEL_ENV_NAMES } from '../agents/session-labels.js'
+import { isEngineEnvName, isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
 
 export const EGRESS_PORT = 3128
 const PROXY_URL = `http://127.0.0.1:${EGRESS_PORT}`
@@ -7,7 +8,7 @@ const ENGINE_LOCALE_NAMES = ['LANG', 'TERM', 'TZ']
 const LAUNCHER_KEPT_NAMES = ['PATH', 'HOME', ...ENGINE_LOCALE_NAMES]
 const LAUNCHER_SET_NAME = 'TMPDIR'
 const LOCALE_PREFIX = 'LC_'
-const ENGINE_PRIVATE_DB_NAMES = ['RERUN_AGENT_DB', 'RERUN_SHARED_DB']
+const ENGINE_SET_NAMES: readonly string[] = ['RERUN_WORKSPACE', ...LABEL_ENV_NAMES]
 const ENV_LINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const LAUNCHER_DENIED_ENV_RE = /^(?:LD_|MALLOC_|MW_SBX_|GIT_CONFIG)|^(?:GCONV_PATH|GLIBC_TUNABLES|LOCPATH|HOSTALIASES|RES_OPTIONS|LOCALDOMAIN|NLSPATH|TMPDIR|GETCONF_DIR|NIS_PATH|RESOLV_HOST_CONF|TZDIR)$/
 const SECRET_ENV_NAME_RE = /^(?:AWS_|OPENAI_|ANTHROPIC_|GIT_SSH|GIT_CREDENTIAL_|GIT_CONFIG|MW_SBX_)|^(?:GIT_ASKPASS|SSH_ASKPASS)$|_(?:TOKEN|KEY|SECRET)$|API_KEY|PASSWORD/
@@ -34,7 +35,7 @@ export const SANDBOX_ENV = {
 
 export const isSecretEnvName = (name: string): boolean => SECRET_ENV_NAME_RE.test(name.toUpperCase())
 
-const mayReachSandbox = (name: string): boolean => ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && !ENGINE_PRIVATE_DB_NAMES.includes(name)
+const mayReachSandbox = (name: string): boolean => ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && (!isEngineEnvName(name) || ENGINE_SET_NAMES.includes(name))
 
 const launcherKeeps = (name: string): boolean => LAUNCHER_KEPT_NAMES.includes(name) || name.startsWith(LOCALE_PREFIX)
 
