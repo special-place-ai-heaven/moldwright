@@ -366,6 +366,13 @@ describe('importAgent', () => {
         await expect(stat(resolve(root, 'passwd-link'))).rejects.toThrow()
         await expect(stat(resolve(root, '..', 'escape.txt'))).rejects.toThrow()
     })
+
+    it('lands the private database of an archive from an older engine in its own folder', async () => {
+        const tarball = await tarballOf({ 'config.json': JSON.stringify(config), 'SOUL.md': 'Ready to run.', 'data/agent.db': 'older engine database' })
+        const result = await importAgent({ body: bodyOf(tarball), name: 'older_db', displayName: 'Older db' })
+
+        expect(await readFile(resolve(agentDir(result.id), 'db/agent.db'), 'utf8')).toBe('older engine database')
+    })
 })
 
 describe('import and duplicate allowlist', () => {
@@ -407,4 +414,3 @@ describe('import and duplicate allowlist', () => {
         await writeSharedEnv({})
     })
 })
-

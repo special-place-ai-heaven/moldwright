@@ -250,6 +250,16 @@ describe.skipIf(!aclTools)('spec', () => {
 })
 
 describe.skipIf(!aclTools)('environment', () => {
+    it('mounts the coworker private database folder read-write, never its data folder or another coworker folder', async () => {
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        await shell(opener({ status: available, launcher: passthroughLauncher }), 'true', run)
+        const spec = specLines(run.mock.calls[0]![2].env as Record<string, string>)
+        const agentRoot = resolve(dataDir, 'agents', AGENT_ID)
+        expect(spec).toContain(`rw ${resolve(agentRoot, 'db')}`)
+        expect(spec.filter(line => line.includes(resolve(agentRoot, 'data')))).toEqual([])
+        expect(spec.filter(line => line.includes(resolve(dataDir, 'agents')) && !line.includes(`${agentRoot}/`))).toEqual([])
+    })
+
     it('drops loader, display and agent-set sandbox names and points every proxy variable at the local relay', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const ctx = { ...ctxWith(), agent: { ...agent, env: { MW_SBX_SPEC: 'rw /', LD_PRELOAD: '/evil.so', TMPDIR: '/evil', HOME: '/evil', PATH: '/evil', LINEAR_API_KEY: 'lin' } } } as never
