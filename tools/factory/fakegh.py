@@ -5,11 +5,11 @@ from urllib.parse import urlparse, parse_qs
 
 class Fake:
     def __init__(self, issues=None, comments=None, commits=None, statuses=None, checks=None, diffs=None, pulls=None, files=None,
-                 runs=None, contents=None, errors=None):
+                 runs=None, contents=None, errors=None, paths=None):
         self.issues, self.comments, self.commits = dict(issues or {}), comments or {}, commits or {}
         self.diffs, self.statuses, self.checks, self.calls, self.next = dict(diffs or {}), statuses or {}, checks or {}, [], 72
         self.pulls, self.files, self.queries = list(pulls or []), dict(files or {}), []
-        self.runs, self.contents, self.errors = dict(runs or {}), dict(contents or {}), dict(errors or {})
+        self.runs, self.contents, self.errors, self.paths = dict(runs or {}), dict(contents or {}), dict(errors or {}), dict(paths or {})
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -23,7 +23,7 @@ class Fake:
                 fake.calls.append((self.command, u.path, body, self.headers.get("Authorization")))
                 fake.queries.append(parse_qs(u.query))
                 code, out, link = fake.route(self.command, u.path.split("/")[4:], parse_qs(u.query))
-                data = out.encode() if isinstance(out, str) else json.dumps(out).encode()
+                data = out if isinstance(out, bytes) else out.encode() if isinstance(out, str) else json.dumps(out).encode()
                 self.send_response(code)
                 self.send_header("Content-Length", str(len(data)))
                 if link:
@@ -40,6 +40,8 @@ class Fake:
         for prefix, code in self.errors.items():
             if "/".join(p).startswith(prefix):
                 return code, {"message": "injected error"}, None
+        if m == "GET" and "/".join(p) in self.paths:
+            return 200, self.paths["/".join(p)], None
         if m == "GET" and p == ["actions", "runs"] and "check_suite_id" in q:
             got = self.runs.get(int(q["check_suite_id"][0]))
             return (200, got, None) if got is not None else (404, {"message": "Not Found"}, None)
@@ -68,10 +70,6 @@ class Fake:
             items = self.comments.get(int(i), [])
             nxt = '<%s/repos/o/r/%s?per_page=%d&page=%d>; rel="next"' % (self.url, "/".join(p), per, pg + 1)
             return 200, items[(pg - 1) * per:pg * per], nxt if pg * per < len(items) else None
-        if m == "GET" and p and p[0] == "commits" and sub == "check-runs" and isinstance(self.checks.get(i), list):
-            pages, pg = self.checks[i], int(q.get("page", [1])[0])
-            nxt = '<%s/repos/o/r/%s?per_page=%s&page=%d>; rel="next"' % (self.url, "/".join(p), q.get("per_page", ["30"])[0], pg + 1)
-            return 200, pages[pg - 1], nxt if pg < len(pages) else None
         got = out[(p[0], sub)]() if m == "GET" and p and (p[0], sub) in out else None
         return (200, got, None) if got is not None else (404, {"message": "Not Found"}, None)
 

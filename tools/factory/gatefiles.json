@@ -10,5 +10,10 @@
   "tools/factory/dispatch.py",
   "tools/factory/reviewpacket.py",
   "tools/factory/gatefiles.py",
-  "tools/factory/gatefiles.json"
+  "tools/factory/gatefiles.json",
+  "tools/factory/gate.py",
+  "tools/factory/ledger.py",
+  "tools/factory/ci/run_unit_tests.py",
+  "tools/factory/test_testrun.py",
+  "tools/factory/test_publication_recovery.py"
 ]}

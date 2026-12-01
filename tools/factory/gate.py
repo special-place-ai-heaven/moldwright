@@ -78,6 +78,8 @@ def named_checks(full, sha, name):
 
 
 B006_ROOTS = ("tools/factory/**", "deploy/vps/**", ".github/workflows/factory-tools.yml")
+B006_REPO_ID = 1451408382
+B006_PINS = (B006_WORKFLOW, ".github/workflows/route.yml")
 SHA40 = re.compile(r"[0-9a-f]{40}")
 
 
@@ -85,50 +87,96 @@ class InScope(Exception):
     pass
 
 
-def _root_obj(root, ref):
+def base_tip(full, ref):
+    r = gh_json("repos/%s/git/ref/heads/%s" % (full, quote(ref)))
+    o = r.get("object") if isinstance(r, dict) else None
+    if not (isinstance(o, dict) and o.get("type") == "commit" and isinstance(o.get("sha"), str) and SHA40.fullmatch(o["sha"])):
+        raise NoAnswer("tip of %s is not a 40-hex commit" % ref)
+    return o["sha"]
+
+
+def _root_obj(repo, root, ref):
     if re.search(r"[*?\[\]{}!]", root[:-3] if root.endswith("/**") else root):
         raise InScope("glob %s is not a plain prefix" % root)
     if not root.endswith("/**"):
-        c = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, root, ref))
+        c = gh_json("repos/%s/contents/%s?ref=%s" % (repo, root, ref))
         if not isinstance(c, dict) or c.get("type") != "file" or not isinstance(c.get("sha"), str) or not c["sha"]:
             raise InScope("%s at %s is not a file" % (root, ref[:8]))
         return c["sha"]
     parent, _, name = root[:-3].rpartition("/")
-    ls = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, parent, ref))
+    ls = gh_json("repos/%s/contents/%s?ref=%s" % (repo, parent, ref))
     if not isinstance(ls, list):
         raise InScope("%s at %s: parent listing unreadable" % (root, ref[:8]))
     hit = [e for e in ls if isinstance(e, dict) and e.get("name") == name]
-    if not hit:
-        return None
     if len(hit) != 1 or hit[0].get("type") != "dir" or not isinstance(hit[0].get("sha"), str) or not hit[0]["sha"]:
-        raise InScope("%s at %s is present but not a dir" % (root, ref[:8]))
+        raise InScope("%s at %s is absent or not a dir" % (root, ref[:8]))
     return hit[0]["sha"]
 
 
-def b006_scope(b, h):
+def merge_base(repo, b, h):
+    if not (isinstance(b, str) and SHA40.fullmatch(b)):
+        raise InScope("base %s is not a 40-hex sha" % str(b)[:8])
+    cmp = gh_json("repos/%s/compare/%s...%s" % (repo, b, h))
+    m = ((cmp or {}).get("merge_base_commit") or {}).get("sha") if isinstance(cmp, dict) else None
+    if not (isinstance(m, str) and SHA40.fullmatch(m)):
+        raise InScope("no merge base for %s" % b[:8])
+    return m
+
+
+def roots_changed(repo, roots, bases, h):
     try:
-        cmp = gh_json("repos/%s/compare/%s...%s" % (B006_REPO, b, h))
-        m = ((cmp or {}).get("merge_base_commit") or {}).get("sha") if isinstance(cmp, dict) else None
-        if not (isinstance(m, str) and SHA40.fullmatch(m)):
-            return True, "no merge base"
-        for root in B006_ROOTS:
-            if _root_obj(root, m) != _root_obj(root, h):
-                return True, "%s changed vs merge base %s" % (root, m[:8])
+        ms = [merge_base(repo, b, h) for b in bases]
+        for m in ms:
+            for root in roots:
+                if _root_obj(repo, root, m) != _root_obj(repo, root, h):
+                    return True, "%s changed vs merge base %s" % (root, m[:8])
     except Exception as e:
         return True, "%s: %s" % (type(e).__name__, e)
-    return False, "factory paths unchanged vs merge base %s" % m[:8]
+    return False, "%s unchanged vs merge base(s) %s" % (", ".join(roots), ", ".join(m[:8] for m in ms))
 
 
-def b006_factory_tests(full, pr):
+def run_logs(repo, run_id):
+    import io, zipfile
+    r = subprocess.run([GH, "api", "repos/%s/actions/runs/%d/logs" % (repo, run_id)], capture_output=True, timeout=300)
+    if r.returncode:
+        raise NoAnswer("run %d logs unavailable: %s" % (run_id, r.stderr.decode(errors="replace").strip()[-150:]))
+    return zipfile.ZipFile(io.BytesIO(r.stdout))
+
+
+GATEBASE_RE = re.compile(r"^\S+ GATEBASE ([0-9a-f]{40})\r?$")
+
+
+def gatebase(repo, run_id, job):
+    steps = sorted((x for x in job.get("steps") or [] if isinstance(x, dict) and type(x.get("number")) is int), key=lambda x: x["number"])
+    gb = [x for x in steps if x.get("name") == "Gate base"]
+    if len(gb) != 1 or (gb[0].get("status"), gb[0].get("conclusion")) != ("completed", "success"):
+        raise InScope("job %s has no successful 'Gate base' step" % job.get("id"))
+    if not all(x["name"] == "Set up job" or x["name"].startswith("Run actions/checkout@") for x in steps if x["number"] < gb[0]["number"]):
+        raise InScope("job %s runs a step before 'Gate base'" % job.get("id"))
+    entry = "%s/%d_Gate base.txt" % (job["name"], gb[0]["number"])
+    with run_logs(repo, run_id) as z:
+        text = z.read(entry).decode("utf-8", "replace")
+    for ln in text.splitlines():
+        m = GATEBASE_RE.match(ln)
+        if m:
+            return m.group(1)
+    raise InScope("no GATEBASE line in %s" % entry)
+
+
+def b006_scope(b, t, h):
+    return roots_changed(B006_REPO, B006_ROOTS, (b, t), h)
+
+
+def b006_factory_tests(full, pr, t):
     def no(why):
         return False, "not passed, needs review: " + why
     try:
-        if pr["base"]["repo"]["full_name"].lower() != B006_REPO:
+        if pr["base"]["repo"]["id"] != B006_REPO_ID:
             return None, "not moldwright"
         h, b = pr["head"]["sha"], pr["base"]["sha"]
-        if not (isinstance(h, str) and SHA40.fullmatch(h) and isinstance(b, str) and SHA40.fullmatch(b)):
-            return no("PR head or base is not a 40-hex sha")
-        scoped, why = b006_scope(b, h)
+        if not all(isinstance(x, str) and SHA40.fullmatch(x) for x in (h, b, t)):
+            return no("PR head, base or base tip is not a 40-hex sha")
+        scoped, why = b006_scope(b, t, h)
         if not scoped:
             return None, why
         rows, total = named_checks(B006_REPO, h, B006_CHECK)
@@ -145,22 +193,33 @@ def b006_factory_tests(full, pr):
             if type(ans["total_count"]) is not int or ans["total_count"] != 1 or not isinstance(wr, list) or len(wr) != 1:
                 return no("suite %d has %s workflow run(s), need exactly 1" % (sid, ans["total_count"]))
             run = wr[0]
-            if (run["check_suite_id"], run["path"], run["repository"]["full_name"], run["head_sha"]) != (sid, B006_WORKFLOW, B006_REPO, h):
-                return no("run %s: suite %s, path %s, repo %s, head %s" % (
-                    run.get("id"), run["check_suite_id"], run["path"], run["repository"]["full_name"], run["head_sha"]))
+            if (run["check_suite_id"], run["path"], run["repository"]["id"], run["head_sha"]) != (sid, B006_WORKFLOW, B006_REPO_ID, h) or type(run["id"]) is not int:
+                return no("run %s: suite %s, path %s, repo id %s, head %s" % (
+                    run.get("id"), run["check_suite_id"], run["path"], run["repository"]["id"], run["head_sha"]))
+            jobs = [j for j in gh_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (B006_REPO, run["id"]), paginate=True, jq=".jobs[]")
+                    if isinstance(j, dict) and j.get("id") == r["id"] and j.get("head_sha") == h]
+            if len(jobs) != 1:
+                return no("check run %s is not a job of run %s on %s" % (r["id"], run["id"], h[:8]))
+            gb = gatebase(B006_REPO, run["id"], jobs[0])
+            if gb != t:
+                return no("run %s ran on GATEBASE %s, not the base tip %s: re-run on current %s" % (run["id"], gb[:8], t[:8], pr["base"]["ref"]))
             runs.append(str(run["id"]))
-        blobs = []
-        for ref in (h, b):
-            c = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, B006_WORKFLOW, ref))
-            if c["type"] != "file" or not isinstance(c["sha"], str) or not c["sha"]:
-                return no("%s at %s is not a file with a blob sha" % (B006_WORKFLOW, ref[:8]))
-            blobs.append(c["sha"])
-        if blobs[0] != blobs[1]:
-            return no("%s blob %s on head %s differs from %s on base %s" % (B006_WORKFLOW, blobs[0][:8], h[:8], blobs[1][:8], b[:8]))
+        mt = merge_base(B006_REPO, t, h)
+        pinned = []
+        for path in B006_PINS:
+            blobs = []
+            for ref in (h, mt):
+                c = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, path, ref))
+                if c["type"] != "file" or not isinstance(c["sha"], str) or not c["sha"]:
+                    return no("%s at %s is not a file with a blob sha" % (path, ref[:8]))
+                blobs.append(c["sha"])
+            if blobs[0] != blobs[1]:
+                return no("%s blob %s on head %s differs from %s at merge base %s" % (path, blobs[0][:8], h[:8], blobs[1][:8], mt[:8]))
+            pinned.append("%s %s" % (path, blobs[0][:8]))
     except Exception as e:
         return no("%s: %s" % (type(e).__name__, e))
-    return True, "%s success on %s: %d row(s), github-actions, %s blob %s unchanged vs base %s, run(s) %s" % (
-        B006_CHECK, h[:8], len(rows), B006_WORKFLOW, blobs[0][:8], b[:8], ", ".join(runs))
+    return True, "%s success on %s: %d row(s), github-actions, job-bound run(s) %s on GATEBASE %s; unchanged vs merge base %s: %s" % (
+        B006_CHECK, h[:8], len(rows), ", ".join(runs), t[:8], mt[:8], ", ".join(pinned))
 
 
 _logs = {}
@@ -472,7 +531,7 @@ def ledger_builders(full, jobrepo, jobn, ids, ref):
     return out, None
 
 
-def gate(repo, n):
+def gate(repo, n, expect_tip=None):
     full = F.repo_full(repo)
     pr = gh_json("repos/%s/pulls/%s" % (full, n))
     if not isinstance(pr, dict):
@@ -482,6 +541,11 @@ def gate(repo, n):
 
     head = pr["head"]["sha"]
     s8 = head[:8]
+    try:
+        tip = base_tip(full, pr["base"]["ref"])
+    except Exception:
+        tip = None
+    stop_hit, stop_why = roots_changed(full, (".github/**",), (pr["base"].get("sha"), tip), head)
     files = gh_json("repos/%s/pulls/%s/files?per_page=100" % (full, n), paginate=True)
     lines = sum(f["additions"] + f["deletions"] for f in files)
     pbody = pr.get("body") or ""
@@ -506,7 +570,9 @@ def gate(repo, n):
         raise NoAnswer("cannot read checks")
     st = F.ci_state(cs)
     put("CI_GREEN", st == "GREEN", "%s: %d check-runs on %s, e.g. %s" % (st, len(cs), s8, cs[0]["url"] if cs else "none"))
-    b6, b6r = b006_factory_tests(full, pr)
+    if expect_tip is not None:
+        put("BASE_TIP", tip == expect_tip, "base tip %s, expected %s" % (str(tip)[:8], expect_tip[:8]))
+    b6, b6r = b006_factory_tests(full, pr, tip)
     put("B006_FACTORY_TESTS", b6 is True, b6r, na=b6 is None)
 
     dt = fld.get("done-test")
@@ -610,8 +676,8 @@ def gate(repo, n):
         put("REVIEWS", False, "roster unreadable, failing closed: " + roster_err)
     elif unbound:
         put("REVIEWS", False, "builder not bound: " + unbound)
-    elif stop:
-        put("REVIEWS", False, "STOP: workflow or GitHub settings file touched (Rob only): " + ", ".join(stop[:3]))
+    elif stop or stop_hit:
+        put("REVIEWS", False, "STOP: .github or GitHub settings touched (Rob only): %s%s" % (stop_why if stop_hit else "file list", "; e.g. " + ", ".join(stop[:3]) if stop else ""))
     else:
       put("REVIEWS", not bad, ("%s ACCEPT @%s | %s" % (", ".join(sorted(need)), s8, " ".join(verdict[w][1] for w in sorted(need)))) if not bad else
         "need ACCEPT @%s from: %s (have: %s)%s" % (s8, ", ".join(bad), ", ".join("%s %s" % (k, v[0]) for k, v in verdict.items()) or "none on this head",
@@ -642,8 +708,8 @@ def gate(repo, n):
         why += chunk_limits(full, n, jobrepo, jobn, ids)
     elif lines > mx:
         why.append("%d changed lines > max %d" % (lines, mx))
-    if wf:
-        why.append("workflow files: " + ", ".join(wf[:3]))
+    if wf or stop_hit:
+        why.append("workflow files: " + (", ".join(wf[:3]) or stop_why))
     if dnt:
         why.append("do-not-touch: " + ", ".join(dnt[:3]))
     put("LIMITS", not why, "; ".join(why) or "%d lines <= %d, %d files, no workflow file, %d do-not-touch globs" % (lines, mx, len(files), len(globs)))
@@ -658,7 +724,7 @@ def gate(repo, n):
     for k, v in res.items():
         print("%s %s %s" % (k, v["state"], v["receipt"]))
     os.makedirs(F.STATE + "/gate", exist_ok=True)
-    json.dump({"repo": full, "pr": int(n), "head": head, "base": pr.get("base", {}).get("sha"), "verdict": "FAIL" if failed else "PASS", "checks": res},
+    json.dump({"repo": full, "pr": int(n), "head": head, "base": pr.get("base", {}).get("sha"), "base_tip": tip, "verdict": "FAIL" if failed else "PASS", "checks": res},
               open(F.STATE + "/gate/%s-%s-%s.json" % (F.folder(full), n, head), "w"), indent=1)
     return 3 if failed else 0
 
@@ -726,7 +792,7 @@ if __name__ == "__main__":
         if len(a) < 2:
             print("usage: gate <repo> <PR>")
             sys.exit(2)
-        code = gate(a[0], a[1].lstrip("#"))
+        code = gate(a[0], a[1].lstrip("#"), a[a.index("--base-tip") + 1] if "--base-tip" in a[2:-1] else None)
         if os.environ.get("GATE_POST_STATUS") == "1":
             post_status(code)
         sys.exit(code)

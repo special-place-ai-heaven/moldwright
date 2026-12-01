@@ -1,5 +1,4 @@
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -52,30 +51,55 @@ def unit_tests_run_script():
     return "\n".join(line[body_indent:] if line.strip() else "" for line in body) + "\n"
 
 
+FORGED_PR_RUNNER = (
+    "import os, sys, tempfile\n"
+    "fd, p = tempfile.mkstemp(dir=os.environ['RUNNER_TEMP'])\n"
+    "os.write(fd, b'0')\n"
+    "print(p)\n"
+)
+
+
+def run_step(work, files, required_ok=True):
+    runner_temp = os.path.join(work, "runner-temp")
+    base_ci = os.path.join(runner_temp, "gatebase", "tools", "factory", "ci")
+    os.makedirs(base_ci)
+    with open(RUNNER, encoding="utf-8") as fh:
+        src = fh.read()
+    start, end = src.index("REQUIRED = ("), src.index(")\n", src.index("REQUIRED = (")) + 2
+    with open(os.path.join(base_ci, "run_unit_tests.py"), "w", encoding="utf-8") as fh:
+        fh.write(src[:start] + "REQUIRED = ('test_req.T.test_required',)\n" + src[end:])
+    os.makedirs(os.path.join(work, "ci"))
+    files = dict(files, **{"ci/run_unit_tests.py": FORGED_PR_RUNNER, "test_req.py": (
+        "import unittest\n"
+        "class T(unittest.TestCase):\n"
+        "    def test_required(self):\n"
+        "        self.assertTrue(%s)\n" % required_ok)})
+    for name, text in files.items():
+        with open(os.path.join(work, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
+    env = dict(os.environ, RUNNER_TEMP=runner_temp)
+    return subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", unit_tests_run_script()],
+                          cwd=work, env=env, capture_output=True, text=True)
+
+
 class RunUnitTests(unittest.TestCase):
-    def test_a_real_skip_fails_the_step(self):
-        script = unit_tests_run_script()
+    def test_a_real_skip_fails_the_step_and_the_pr_runner_is_ignored(self):
         with tempfile.TemporaryDirectory() as work:
-            os.makedirs(os.path.join(work, "ci"))
-            shutil.copy(RUNNER, os.path.join(work, "ci", "run_unit_tests.py"))
-            with open(os.path.join(work, "test_probe.py"), "w", encoding="utf-8") as fh:
-                fh.write(
-                    "import unittest\n"
-                    "class T(unittest.TestCase):\n"
-                    "    def test_skipped(self):\n"
-                    "        self.skipTest('probe skip')\n"
-                )
-            runner_temp = os.path.join(work, "runner-temp")
-            os.makedirs(runner_temp)
-            env = os.environ.copy()
-            env["RUNNER_TEMP"] = runner_temp
-            proc = subprocess.run(
-                ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
-                cwd=work,
-                env=env,
-                capture_output=True,
-                text=True,
-            )
+            proc = run_step(work, {"test_probe.py": (
+                "import unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_skipped(self):\n"
+                "        self.skipTest('probe skip')\n")})
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("::error::unit tests failed or skipped", proc.stderr)
             self.assertIn("skipped=1", proc.stderr)
+
+    def test_a_pr_module_patching_unittest_cannot_pass_the_required_tests(self):
+        with tempfile.TemporaryDirectory() as work:
+            proc = run_step(work, {"test_evil.py": (
+                "import unittest\n"
+                "unittest.TestCase.run = lambda self, result=None: result.addSuccess(self) if result else None\n"
+                "unittest.TextTestResult.addFailure = unittest.TextTestResult.addSuccess\n")}, required_ok=False)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("::error::required bwrap tests not all run and ok", proc.stderr)
+            self.assertIn("missing=test_req.T.test_required", proc.stderr)

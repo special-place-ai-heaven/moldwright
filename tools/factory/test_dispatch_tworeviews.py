@@ -7,7 +7,9 @@ GATE = ready().replace("a/test_b.py", "tools/factory/test_proof.py").replace("a/
 
 GATE_FILES = ["tools/factory/proof.py", "tools/factory/redgreen.py", "tools/factory/cutshape.py", "tools/factory/plancheck.py",
               "tools/factory/launch.py", "tools/factory/refresh.py", "tools/factory/control-bounds.json", "tools/factory/dispatch.json",
-              "tools/factory/dispatch.py", "tools/factory/reviewpacket.py", "tools/factory/gatefiles.py", "tools/factory/gatefiles.json"]
+              "tools/factory/dispatch.py", "tools/factory/reviewpacket.py", "tools/factory/gatefiles.py", "tools/factory/gatefiles.json",
+              "tools/factory/gate.py", "tools/factory/ledger.py", "tools/factory/ci/run_unit_tests.py", "tools/factory/test_testrun.py",
+              "tools/factory/test_publication_recovery.py"]
 
 
 class GateFiles(unittest.TestCase):

@@ -12,10 +12,13 @@ WRAPPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", "gh")
 
 
 class MergeDevGate(unittest.TestCase):
-    def merge(self, gate_code, dispatcher="1"):
+    def merge(self, gate_code, dispatcher="1", tips=None):
         calls = []
+        tips = list(tips or ["b" * 40] * 2)
 
         def fake_api(path, *a, **k):
+            if "/git/ref/heads/" in path:
+                return {"object": {"type": "commit", "sha": tips.pop(0) if len(tips) > 1 else tips[0]}}
             return [] if path.endswith("/files?per_page=100") else {"default_branch": "main"} if path.count("/") == 2 else PR
 
         def fake_run(cmd, *a, **k):
@@ -49,6 +52,13 @@ class MergeDevGate(unittest.TestCase):
         code, calls, _ = self.merge(0)
         self.assertEqual(code, 0)
         self.assertTrue(any(c[1:3] == ["pr", "merge"] for c in calls))
+
+    def test_base_tip_moved_after_gate_is_not_merged(self):
+        code, calls, out = self.merge(0, tips=["b" * 40, "c" * 40])
+        self.assertEqual(code, 1)
+        self.assertIn("moved since the gate", out)
+        self.assertFalse(any(c[1:3] == ["pr", "merge"] for c in calls))
+        self.assertEqual(next(c for c in calls if c[1].endswith("gate.py"))[-2:], ["--base-tip", "b" * 40])
 
     def test_non_dispatcher_environment_cannot_merge(self):
         code, calls, out = self.merge(0, dispatcher=None)
