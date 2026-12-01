@@ -288,7 +288,7 @@ describe('computeSandboxStatus', () => {
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe: probeWith(['env'], leakingLauncher) }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
-        it.each(['GH_TOKEN', 'GIT_CONFIG_COUNT', 'MW_SBX_X'])('reports secrets_visible when the child env builder lets %s through (GROVE-16563)', async name => {
+        it.each(['GH_TOKEN', 'GIT_CONFIG_COUNT', 'MW_SBX_X', 'GITHUB_PAT', 'DEPLOY_SECRET_V2', 'DB_PASSWD', 'TLS_KEY_PEM', 'GOOGLE_APPLICATION_CREDENTIALS', 'DATABASE_URL'])('reports secrets_visible when the child env builder lets %s through (GROVE-16563)', async name => {
             await writeRecord(validRecord())
             const leaky = () => ({ PATH: '/usr/bin:/bin', [name]: 'x' })
             const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
