@@ -8,10 +8,12 @@ import { PanelList, PanelScroller } from '@/components/ui/panel-list'
 import { PANEL_CARD, PANEL_CARD_INTERACTIVE } from '@/components/ui/panel-row'
 import { SkeletonPanelRows, SkeletonRows } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { modelLogLabel } from '@/lib/engine/models'
-import type { EngineRun, EngineRunStep, EngineToolCall } from '@/lib/engine/types'
+import { offeredModels } from '@/lib/engine/ai-sources'
+import { modelLabel } from '@/lib/engine/models'
+import type { BoxConnection, EngineRun, EngineRunStep, EngineToolCall } from '@/lib/engine/types'
+import { useWorkspaceConnections } from '@/hooks/useWorkspaceConnections'
 import { toolIconOf } from '@/lib/tool-meta'
-import type { FactorySnapshot } from '@moldwright/contracts'
+import { PROVIDER_LABELS, type FactorySnapshot, type Provider } from '@moldwright/contracts'
 import { formatDate, formatNumber } from '@moldwright/i18n/format'
 import { RunStatusBadge } from '@moldwright/ui/monitoring'
 import { CheckIcon, ChevronRightIcon, ScrollTextIcon, XIcon } from '@/lib/icons'
@@ -78,8 +80,17 @@ function rowTitle(run: EngineRun, jobs: SnapshotJobs, fmt: { row: (stage: string
 
 type RunDetail = { steps: EngineRunStep[]; tools: EngineToolCall[] }
 
+function runModelText(run: EngineRun, connections: BoxConnection[]): string {
+    if (!run.model) return ''
+    const live = connections.filter(connection => connection.provider === run.provider).flatMap(connection => offeredModels(connection))
+    const label = live.find(model => model.id === run.model)?.label ?? modelLabel(run.model)
+    const provider = run.provider ? (PROVIDER_LABELS[run.provider as Provider] ?? run.provider) : null
+    return provider && provider !== label ? `${provider} ${label}` : label
+}
+
 export function AgentPanelLogs({ agentId }: { agentId: string }) {
     const t = useTranslations('agent.agentPanelLogs')
+    const { connections } = useWorkspaceConnections()
     const [runs, setRuns] = useState<EngineRun[]>([])
     const [loading, setLoading] = useState(true)
     const [details, setDetails] = useState<Record<string, RunDetail>>({})
@@ -216,7 +227,7 @@ export function AgentPanelLogs({ agentId }: { agentId: string }) {
                 ) : (
                     <PanelList>
                         {shown.map(run => (
-                            <RunRow key={run.id} run={run} title={rowTitle(run, jobs, fmt, locale)} now={now} liveTool={liveTools[run.id]} detail={details[run.id]} onOpen={() => loadDetail(run.id)} />
+                            <RunRow key={run.id} run={run} title={rowTitle(run, jobs, fmt, locale)} modelText={runModelText(run, connections)} now={now} liveTool={liveTools[run.id]} detail={details[run.id]} onOpen={() => loadDetail(run.id)} />
                         ))}
                     </PanelList>
                 )}
@@ -225,7 +236,7 @@ export function AgentPanelLogs({ agentId }: { agentId: string }) {
     )
 }
 
-function RunRow({ run, title, now, liveTool, detail, onOpen }: { run: EngineRun; title: string; now: number; liveTool?: string; detail?: RunDetail; onOpen: () => void }) {
+function RunRow({ run, title, modelText, now, liveTool, detail, onOpen }: { run: EngineRun; title: string; modelText: string; now: number; liveTool?: string; detail?: RunDetail; onOpen: () => void }) {
     const t = useTranslations('agent.agentPanelLogs')
     const locale = useLocale()
     const tokens = runTokens(run)
@@ -264,7 +275,7 @@ function RunRow({ run, title, now, liveTool, detail, onOpen }: { run: EngineRun;
                     {run.model && (
                         <>
                             <span>·</span>
-                            <span className="font-mono">{modelLogLabel(run.model)}</span>
+                            <span className="font-mono">{modelText}</span>
                         </>
                     )}
                     {trigger && (

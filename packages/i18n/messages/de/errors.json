@@ -160,6 +160,7 @@
     "customNeedsUpdate": "Eigene Endpunkte kommen mit dem nächsten Update dieser Maschine. Versuch es bald erneut.",
     "opencodeNotAvailable": "OpenCode ist noch nicht verfügbar.",
     "opencodeNeedsUpdate": "OpenCode kommt mit dem nächsten Update dieser Maschine. Versuch es bald erneut.",
+    "defaultModelsNeedsUpdate": "Anbieter hinzufügen kommt mit dem nächsten Update dieser Maschine. Versuch es bald erneut.",
     "claudePlanTokenAsApiKey": "Das ist ein Token eines Claude-Tarifs. Füge es stattdessen unter Claude Pro oder Max hinzu.",
     "providerKeyRejected": "{provider} hat diesen Schlüssel abgelehnt. Prüfe, ob er vollständig kopiert wurde und noch aktiv ist.",
     "signInOtherProvider": "Diese Anmeldung gehört zu einem anderen Anbieter.",

@@ -17,7 +17,6 @@ import { CreditsUsageBar } from '@moldwright/cloud/billing.client'
 import { Input } from '@/components/ui/input'
 import { PanelScroller } from '@/components/ui/panel-list'
 import { connectMethod, isCreditUsedUp, sourceKind, type MoldwrightCredit } from '@/lib/engine/ai-sources'
-import { catalogFor } from '@/lib/engine/models'
 import type { BoxConnection, UpdateBoxConnectionInput } from '@/lib/engine/types'
 import { AlertTriangle, CoinsIcon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
@@ -50,7 +49,6 @@ export function ConnectionDetail({ connection, credit, defaultModel, reconnectRe
     const rejected = reconnectRequested || connection.credentialRejected
     const isOpenRouter = connection.provider === 'openrouter'
     const isCustom = connection.provider === 'custom'
-    const catalog = catalogFor(connection.provider)
 
     const patch = useCallback(
         async (next: UpdateBoxConnectionInput) => {
@@ -87,7 +85,7 @@ export function ConnectionDetail({ connection, credit, defaultModel, reconnectRe
                     <ModelBuckets connection={connection} defaultModel={defaultModel} onModelsChange={models => void patch({ models })} />
                 )}
                 {isOpenRouter && <BaseUrlField baseUrl={connection.baseUrl ?? ''} onCommit={value => void patch({ baseUrl: value })} />}
-                {isOpenRouter && connection.connected && <CustomModelList models={connection.extraModels} onChange={extraModels => void patch({ extraModels })} reserved={[...catalog.models, ...(connection.discoveredModels ?? [])].map(m => m.id)} />}
+                {isOpenRouter && connection.connected && <CustomModelList models={connection.extraModels} onChange={extraModels => void patch({ extraModels })} reserved={[...connection.models, ...(connection.discoveredModels ?? []).map(m => m.id)]} />}
                 {isCustom && <CustomModelList hint={t.rich('customModels.serverHint', { mono: chunks => <span className="font-mono">{chunks}</span> })} placeholder={t('customModels.idPlaceholder')} models={connection.extraModels} onChange={extraModels => void patch({ extraModels })} reserved={[...connection.models, ...(connection.discoveredModels ?? []).map(m => m.id)]} />}
                 {isCustom && <CustomEndpointSettings key={connection.id} connection={connection} onPatch={next => void patch(next)} />}
                 </fieldset>

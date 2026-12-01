@@ -5,6 +5,7 @@ import { clearToken, deviceLogin } from '../../tools/mcp-auth.js'
 import { listAgentIdsOnDisk, readAgentConfig } from '../../agents/loader.js'
 import { mergeMcpServers, writeAgentConfig } from '../../agents/config-write.js'
 import { mcpServerSchema } from '../../agents/types.js'
+import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../../tools/mcp-resolve.js'
 
 async function readStdin(): Promise<string> {
     const chunks: Buffer[] = []
@@ -79,5 +80,6 @@ function parseServerDefinition(name: string, text: string) {
     const result = mcpServerSchema.safeParse(parsed)
     if (!result.success) throw new Error('The definition on stdin is not a valid MCP server; nothing written.')
     if (result.data.name !== name) throw new Error(`The definition is named "${result.data.name}", not "${name}"; nothing written.`)
+    if (urlHoldsPlaceholder(result.data.url)) throw new McpUrlPlaceholderError(name)
     return result.data
 }

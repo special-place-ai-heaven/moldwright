@@ -5,7 +5,7 @@ import { DetailBlock } from '@/components/connections/DetailBlock'
 import { Input } from '@/components/ui/input'
 import { PowerBars } from '@/components/ui/power-bars'
 import { TooltipLabeled } from '@/components/ui/tooltip'
-import { cliUnavailableReason, isModelEnabled, offeredModels } from '@/lib/engine/ai-sources'
+import { cliUnavailableReason, connectMethod, isModelEnabled, offeredModels } from '@/lib/engine/ai-sources'
 import type { CatalogModel } from '@/lib/engine/models'
 import type { BoxConnection } from '@/lib/engine/types'
 import { EyeOffIcon, PlusIcon, SearchIcon, StarIcon } from '@/lib/icons'
@@ -134,6 +134,14 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
     const shownAvailable = available.filter(m => matchesWords(m, words))
     const shownHidden = hidden.filter(m => matchesWords(m, words))
     const noMatch = t('noMatch', { query: query.trim() })
+
+    if (offered.length === 0 && connection.id !== RERUN_CONNECTION_ID && connection.provider !== 'custom') {
+        return (
+            <DetailBlock title={t('title')}>
+                <p className="text-[11px] text-muted-foreground">{t(connectMethod(connection.provider) === 'key' ? 'noneListed' : 'noneOffered')}</p>
+            </DetailBlock>
+        )
+    }
 
     if (connection.id === RERUN_CONNECTION_ID || offered.length <= 1) {
         if (available.length === 0 || (available.length === 1 && connection.provider !== 'custom')) return null

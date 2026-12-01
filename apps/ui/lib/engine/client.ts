@@ -4,6 +4,7 @@ import {
     ENGINE_CAPABILITY_DESKTOP,
     ENGINE_CAPABILITY_OPENCODE,
     ENGINE_CAPABILITY_CUSTOM,
+    ENGINE_CAPABILITY_DEFAULT_MODELS,
     customProbeResultSchema,
     desktopStatusSchema,
     type CustomProbeInput,
@@ -637,6 +638,10 @@ export async function supportsOpencode(conn: EngineConnection): Promise<boolean>
 
 export async function supportsCustomProvider(conn: EngineConnection): Promise<boolean> {
     return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_CUSTOM)
+}
+
+export async function supportsDefaultModels(conn: EngineConnection): Promise<boolean> {
+    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_DEFAULT_MODELS)
 }
 
 export async function supportsScheduleRename(conn: EngineConnection): Promise<boolean> {

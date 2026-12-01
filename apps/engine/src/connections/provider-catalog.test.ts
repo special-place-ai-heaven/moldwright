@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectionConfigSchema, type Provider } from '@moldwright/contracts'
+import { DEFAULT_CONNECTION_MODELS, connectionConfigSchema, type Provider } from '@moldwright/contracts'
 import { forgetProviderCatalog, providerDiscoveredModels, refreshProviderCatalog, refreshStaleProviderCatalogs, resetProviderCatalogForTests } from './provider-catalog.js'
 import { toSummary } from './loader.js'
 import { servesModel } from './resolve.js'
@@ -43,7 +43,7 @@ describe('the live model list of a key connection', () => {
     it('reads OpenRouter from the connection base URL and lists it in the summary', async () => {
         answer = () => ok(fixture('openrouter'))
         const cnx = connection('openrouter', { OPENROUTER_API_KEY: 'sk-or-secret' }, { baseUrl: 'https://router.example/api/v1/' })
-        expect(toSummary(cnx).discoveredModels).toBeNull()
+        expect(toSummary(cnx).discoveredModels?.map(model => model.id)).toEqual(DEFAULT_CONNECTION_MODELS.openrouter)
 
         await refreshProviderCatalog(cnx)
 
@@ -90,7 +90,7 @@ describe('the live model list of a key connection', () => {
         const cnx = connection('openai', { OPENAI_API_KEY: 'sk-openai' })
         answer = () => new Response('{}', { status: 500 })
         await refreshProviderCatalog(cnx)
-        expect(toSummary(cnx).discoveredModels).toBeNull()
+        expect(toSummary(cnx).discoveredModels?.map(model => model.id)).toEqual(DEFAULT_CONNECTION_MODELS.openai)
 
         answer = () => ok(fixture('openai'))
         await refreshProviderCatalog(cnx)

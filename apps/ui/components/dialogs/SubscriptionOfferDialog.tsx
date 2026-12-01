@@ -1,7 +1,6 @@
 'use client'
 
 import { track } from '@moldwright/analytics/client'
-import { DEFAULT_CONNECTION_MODELS } from '@moldwright/contracts'
 
 import { SplitDialogContent } from '@/components/dialogs/SplitDialogContent'
 import { OfferBoardPanel } from '@/components/dialogs/subscription-offer/OfferBoardPanel'
@@ -32,7 +31,7 @@ function ConnectedOffer({ onClose }: { onClose: () => void }) {
 
     const connect = (provider: AddableProvider, keys: Record<string, string>) => {
         const takenNames = connections.map(connection => connection.name)
-        return create({ name: suggestName(provider, takenNames), provider, models: DEFAULT_CONNECTION_MODELS[provider], extraModels: [], keys }, 'subscription_offer')
+        return create({ name: suggestName(provider, takenNames), provider, extraModels: [], keys }, 'subscription_offer')
     }
 
     return <SubscriptionOffer onPick={provider => track('connection_cta_clicked', { source: `onboarding_offer_${provider}` })} onKeys={connect} onSkip={onClose} onDone={onClose} opencodeOffered={opencodeOffered} />
