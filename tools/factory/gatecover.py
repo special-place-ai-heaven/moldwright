@@ -202,11 +202,11 @@ def addonly(root, base, entries):
         with open(os.path.join(base, "gatefiles.json"), encoding="utf-8") as fh:
             old["gatefiles.json"] = json.load(fh)["files"]
         new = dict(_constants(os.path.join(root, "tools/factory/gate.py"), GATE_LISTS), **{"gatefiles.json": entries})
-        pairs = [(k, x) for k in GATE_LISTS + ("gatefiles.json",) for x in old[k]]
+        gone = [(k, x) for k in GATE_LISTS + ("gatefiles.json",) for x in old[k]
+                if x not in new[k] and (k != "gatefiles.json" or os.path.lexists(os.path.join(root, x)))]
     except Exception as e:
         return ["add-only: the base or head lists are unreadable: %s: %s" % (type(e).__name__, e)]
-    return ["add-only: %s in the base %s is missing at head" % (x, k) for k, x in pairs
-            if x not in new[k] and (k != "gatefiles.json" or os.path.lexists(os.path.join(root, x)))]
+    return ["add-only: %s in the base %s is missing at head" % (x, k) for k, x in gone]
 
 
 def ratchet(root):

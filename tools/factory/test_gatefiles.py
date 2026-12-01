@@ -85,6 +85,9 @@ class GateCover(unittest.TestCase):
                 self.assertEqual(tree(hd, {}), [])
                 self.assertEqual(gatecover.check(hd, base=base), [])
                 self.assertTrue(any(p.startswith("add-only: the base or head lists are unreadable") for p in gatecover.check(hd, base=empty)))
+                with open(os.path.join(hd, "tools/factory/gate.py"), "w") as f:
+                    f.write("GATE_CHECKS = ()\n")
+                self.assertTrue(any(p.startswith("add-only: the base or head lists are unreadable") for p in gatecover.addonly(hd, base, [])))
                 tree(hd, extra, unlisted=("tools/factory/extra.json",))
                 with open(os.path.join(base, "gatecover.py"), "w") as f, open(gatecover.__file__) as src:
                     f.write(src.read())
