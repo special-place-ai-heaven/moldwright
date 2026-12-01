@@ -329,19 +329,16 @@ describe.skipIf(!aclTools)('environment', () => {
         }
     })
 
-    it('never hands the private database path to a sandboxed shell, MCP server, Claude or Codex, even one the coworker set itself', async () => {
-        const server = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: { RERUN_AGENT_DB: '/declared.db' } } as never
-        const requests = [{ kind: 'shell' }, { kind: 'mcp', mcpServer: server }, { kind: 'claude' }, { kind: 'codex' }] as const
-        for (const request of requests) {
-            const sandbox = await openSandbox({ agent: { ...agent, env: { RERUN_AGENT_DB: '/own.db' } }, ...request } as never, { status: available, runRoot })
-            try {
-                const env = sandbox.env({ RERUN_AGENT_DB: resolve(dataDir, 'agents', AGENT_ID, 'data', 'agent.db'), FOO: '1' })
-                expect(env.RERUN_AGENT_DB).toBeUndefined()
-                expect(specLines(env)).not.toContain('env RERUN_AGENT_DB')
-                expect(env.FOO).toBe('1')
-            } finally {
-                await sandbox.close()
-            }
+    const declaringServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: { RERUN_AGENT_DB: '/declared.db' } } as never
+    it.each([{ kind: 'shell' }, { kind: 'mcp', mcpServer: declaringServer }, { kind: 'claude' }, { kind: 'codex' }])('never hands the private database path to a sandboxed $kind, even one the coworker set itself', async request => {
+        const sandbox = await openSandbox({ agent: { ...agent, env: { RERUN_AGENT_DB: '/own.db' } }, ...request } as never, { status: available, runRoot })
+        try {
+            const env = sandbox.env({ RERUN_AGENT_DB: resolve(dataDir, 'agents', AGENT_ID, 'data', 'agent.db'), FOO: '1' })
+            expect(env.RERUN_AGENT_DB).toBeUndefined()
+            expect(specLines(env)).not.toContain('env RERUN_AGENT_DB')
+            expect(env.FOO).toBe('1')
+        } finally {
+            await sandbox.close()
         }
     })
 
