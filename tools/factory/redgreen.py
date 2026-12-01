@@ -1,13 +1,16 @@
 import argparse
+import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gate import TESTF
+import testrun
 
 LINE_TIMEOUT_S = 900
 
@@ -54,14 +57,25 @@ def split_changes(name_status):
     return restore, remove
 
 
-def run(lines, root):
+SANDBOX_ETC = ("/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/ssl", "/etc/ca-certificates", "/etc/passwd", "/etc/group")
+
+
+def tool_dirs(names=("node", "pnpm")):
+    binds, prefix = list(SANDBOX_ETC), []
+    for name in names:
+        found = shutil.which(name)
+        if not found:
+            continue
+        prefix.append(os.path.dirname(found))
+        binds += [os.path.dirname(found), os.path.dirname(os.path.dirname(os.path.realpath(found)))]
+    return tuple(dict.fromkeys(binds)), tuple(dict.fromkeys(prefix))
+
+
+def run(lines, root, tools=((), ())):
     script = "set -e\n" + "\n".join("(%s)" % line for line in lines) + "\n"
-    try:
-        p = subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=LINE_TIMEOUT_S * max(1, len(lines)))
-    except subprocess.TimeoutExpired:
-        return 124, "timed out"
-    return p.returncode, (p.stdout + p.stderr)[-3000:]
+    code, out = testrun._rc(root, ["bash", "-c", script], LINE_TIMEOUT_S * max(1, len(lines)),
+                            net=True, ro_extra=tools[0], path_prefix=tools[1], capture=True)
+    return code, out.decode("utf-8", "replace")[-3000:]
 
 
 def prove(root, base, lines, runner=run, prepare=()):
@@ -110,6 +124,15 @@ def main(argv=None):
     ap.add_argument("--prepare", action="append", default=[])
     a = ap.parse_args(argv)
     root = os.path.abspath(a.root)
+    runner = functools.partial(run, tools=tool_dirs())
+    try:
+        return _main(a, root, runner)
+    except testrun.Unavailable as e:
+        report("Red before green: the sandbox did not run (%s), failing closed." % e)
+        return 1
+
+
+def _main(a, root, runner):
     n = a.issue or issue_number(os.environ.get("HEAD_REF"), os.environ.get("PR_BODY"))
     if not n:
         report("Red before green: no factory issue for this pull request, nothing to prove.")
@@ -125,7 +148,7 @@ def main(argv=None):
         if not lines:
             report("Red before green for #%d: not applicable (%s); the issue has no Run lines." % (n, why))
             return 0
-        code, tail = run(list(a.prepare) + lines, root)
+        code, tail = runner(list(a.prepare) + lines, root)
         if code:
             report("Red before green for #%d: not applicable (%s), but the Run lines fail at the head (exit %d)." % (n, why, code))
             report("```\n%s\n```" % tail)
@@ -136,7 +159,7 @@ def main(argv=None):
         report("Red before green for #%d: the issue has no Run lines, nothing to prove." % n)
         return 0
     base = a.base or git(root, "rev-parse", "HEAD^1").strip()
-    ok, why, tail = prove(root, base, lines, prepare=a.prepare)
+    ok, why, tail = prove(root, base, lines, runner=runner, prepare=a.prepare)
     report("Red before green for #%d: %s." % (n, why))
     if tail and not ok:
         report("```\n%s\n```" % tail)

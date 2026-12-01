@@ -24,4 +24,52 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - run: python3 -I tools/factory/refactorcheck.py --base HEAD^1
+          persist-credentials: false
+      - name: Gate base
+        id: gatebase
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 3
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          BASE=$(git rev-parse --verify 'HEAD^1^{commit}')
+          [[ $BASE =~ ^[0-9a-f]{40}$ ]]
+          git worktree add --detach "$RUNNER_TEMP/gatebase" "$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "GATEBASE $BASE"
+          echo "GATEBASE $BASE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check refactor commits
+        env:
+          BASE: ${{ steps.gatebase.outputs.base }}
+        run: python3 -I "$RUNNER_TEMP/gatebase/tools/factory/refactorcheck.py" --base "$BASE"
+
+  gatecover:
+    needs: route
+    if: github.repository_owner == 'special-place-ai-heaven'
+    name: Gate files cover gate code
+    runs-on: ${{ fromJSON(needs.route.outputs.light || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Gate base
+        id: gatebase
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 3
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          BASE=$(git rev-parse --verify 'HEAD^1^{commit}')
+          [[ $BASE =~ ^[0-9a-f]{40}$ ]]
+          git worktree add --detach "$RUNNER_TEMP/gatebase" "$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "GATEBASE $BASE"
+          echo "GATEBASE $BASE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Gate files cover gate code
+        run: python3 -I "$RUNNER_TEMP/gatebase/tools/factory/gatecover.py" "$GITHUB_WORKSPACE"

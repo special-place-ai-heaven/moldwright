@@ -94,6 +94,23 @@ class Prove(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("only test files", why)
 
+    def test_run_lines_run_only_in_a_fresh_sandbox_copy(self):
+        root, _ = self.repo({"lib.txt": "new\n"})
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "secret"}):
+            code, out = RG.run(["test ! -e .git", 'test -z "${GH_TOKEN-}"', "touch made.txt /tmp/mark", "echo hello"], root)
+            self.assertEqual((code, out.strip()), (0, "hello"))
+            self.assertFalse(os.path.exists(os.path.join(root, "made.txt")))
+            code, _ = RG.run(["test ! -e made.txt", "test ! -e /tmp/mark", "test -f lib.txt"], root)
+            self.assertEqual(code, 0)
+        with mock.patch.object(RG.testrun, "_rc", side_effect=RG.testrun.Unavailable("no bwrap")), \
+                mock.patch.dict(os.environ, {"HEAD_REF": "chunk/5-c1"}):
+            body = os.path.join(tempfile.mkdtemp(), "body")
+            with open(body, "w") as f:
+                f.write("**Run**\n```\ntrue\n```\n")
+            with contextlib.redirect_stdout(io.StringIO()) as o:
+                self.assertEqual(RG.main(["--root", root, "--issue-body-file", body]), 1)
+            self.assertIn("failing closed", o.getvalue())
+
     def test_restore_ignores_pr_git_filters_and_global_config(self):
         marker = os.path.join(tempfile.mkdtemp(), "ran")
         root, base = self.repo({"lib.txt": "new\n", ".gitattributes": "* filter=evil\n"})
