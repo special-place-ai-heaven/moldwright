@@ -157,13 +157,15 @@ default model (see below), `null` when nobody set one.
 
 Each list entry also carries the models the engine currently knows for that connection:
 
-`discoveredModels` is that list, or `null` when the engine has none yet (for example a custom or
-OpenCode catalog that has not answered).
+`discoveredModels` is that list, or `null` when the engine has none yet (for example a custom
+catalog that has not answered). An OpenCode connection has `discoveredModels` and
+`discoveredModelsSource` both `null`; its catalog is `providerModels` (the built-in snapshot
+until the live catalog answers).
 
 `discoveredModelsSource` is one value for the whole list, not one per model: `provider` (a custom
-catalog, a provider catalog, or OpenCode), `cli` (Codex CLI models), or `engine_defaults` (the
-engine's `DEFAULT_CONNECTION_MODELS` for the provider). It is `null` exactly when
-`discoveredModels` is `null`. Engines older than this field omit it.
+catalog or a provider catalog), `cli` (Codex CLI models), or `engine_defaults` (the engine's
+`DEFAULT_CONNECTION_MODELS` for the provider). It is `null` exactly when `discoveredModels` is
+`null`. Engines older than this field omit it.
 
 `listsOwnModels` is an optional boolean with no default. The current engine sends it on every
 discovered-models branch, computed once from the provider only (`custom`, `opencode`, `codex`, or
