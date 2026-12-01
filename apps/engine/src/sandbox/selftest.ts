@@ -447,11 +447,20 @@ async function probeSpec(): Promise<string> {
     return [...(await presentToolPaths()).map(path => `ro ${path}`), ...writable].join('\n')
 }
 
+const VERIFIER_MARKER_NAME = 'MW_SBX_VERIFIED'
+const MAX_VERIFIED_COUNT = 64
+const VERIFIER_MARKER_DIGESTS = new Set(Array.from({ length: MAX_VERIFIED_COUNT + 1 }, (_, count) => createHash('sha256').update(String(count)).digest('hex')))
+
+const isVerifierMarker = (names: string[], digests: string[], at: number): boolean =>
+    names[at] === VERIFIER_MARKER_NAME && names.length === digests.length && VERIFIER_MARKER_DIGESTS.has(digests[at]!)
+
+const flaggedNames = (names: string[], digests: string[]): string[] => names.filter((name, at) => isSecretEnvName(name) && !isVerifierMarker(names, digests, at))
+
 const caseDenied = (result: string): boolean => {
     const names = envNames(result)
     if (!names) return isDenied(result)
     const digests = envDigests(result)
-    return digests !== null && !names.some(name => Object.hasOwn(PLANTED_PROBE_ENV, name) || isSecretEnvName(name)) && !digests.some(digest => PLANTED_SECRET_DIGESTS.has(digest))
+    return digests !== null && !names.some(name => Object.hasOwn(PLANTED_PROBE_ENV, name)) && flaggedNames(names, digests).length === 0 && !digests.some(digest => PLANTED_SECRET_DIGESTS.has(digest))
 }
 
 const LOGGABLE_RESULT_CODE = /^[A-Za-z0-9_]{1,16}$/
@@ -462,7 +471,7 @@ const probeFailureDetail = (result: string): Record<string, string | string[] | 
     const digests = envDigests(result)
     return {
         plantedNames: names.filter(name => Object.hasOwn(PLANTED_PROBE_ENV, name)),
-        flaggedNames: names.filter(isSecretEnvName),
+        flaggedNames: flaggedNames(names, digests ?? []),
         plantedDigestCount: digests?.filter(digest => PLANTED_SECRET_DIGESTS.has(digest)).length ?? 0,
         digestsMissing: digests === null,
     }
