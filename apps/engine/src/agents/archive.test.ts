@@ -234,6 +234,11 @@ describe('planArchive', () => {
         expect(plan.files.some(f => f.path === 'workspace/leaked.md')).toBe(false)
     })
 
+    it('leaves the database out when the exclusion names its older path, data/agent.db', async () => {
+        const plan = await planArchive(AGENT_ID, ['data/agent.db'])
+        expect(plan.files.some(f => f.path === 'db/agent.db')).toBe(false)
+    })
+
     it('notes unscanned binary database and oversized files in planArchive', async () => {
         const plan = await planArchive(AGENT_ID)
         const dbEntry = plan.files.find(f => f.path === 'db/agent.db')
@@ -267,6 +272,10 @@ describe('buildArchive', () => {
 
     it('drops an excluded file', async () => {
         expect(await entries(['workspace/leaked.md'])).not.toContain('workspace/leaked.md')
+    })
+
+    it('drops the database when the exclusion names its older path, data/agent.db', async () => {
+        expect(await entries(['data/agent.db'])).not.toContain('db/agent.db')
     })
 
     it('writes redacted bytes, not the originals', async () => {
