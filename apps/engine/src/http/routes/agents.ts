@@ -182,7 +182,7 @@ agentRoutes.patch('/:id/mcp-servers', async c => {
     const accepted = checked.flatMap(({ server, refusal }) => (refusal ? [] : [server]))
     const agent = await withAgentLock(id, async () => {
         const current = agentConfigSchema.parse(JSON.parse(await readFile(configPath(id), 'utf8')))
-        current.mcpServers = mergeMcpServers(current.mcpServers, { upsert: accepted, remove })
+        current.mcpServers = mergeMcpServers(current.mcpServers, { upsert: accepted, remove: refusals.length ? [] : remove })
         await writeAgentConfig(id, current)
         return reloadAgent(id)
     })
