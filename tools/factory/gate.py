@@ -195,6 +195,12 @@ GATE_CHECKS = (
     ("Refactor commits leave tests alone", ".github/workflows/refactor-frozen.yml"),
     ("Gate files cover gate code", ".github/workflows/refactor-frozen.yml"),
 )
+GATEBASE_REQUIRED = (
+    ".github/workflows/red-green.yml",
+    ".github/workflows/no-stubs.yml",
+    ".github/workflows/no-comments.yml",
+    ".github/workflows/refactor-frozen.yml",
+)
 GATEFILE_ROOTS = ("tools/factory/**", "scripts/no-stubs/**", "scripts/strip-comments/**", ".github/workflows/**")
 
 
@@ -219,22 +225,22 @@ def gate_checks(full, pr, t):
     h = pr["head"]["sha"]
     if not all(isinstance(x, str) and SHA40.fullmatch(x) for x in (h, t)):
         return False, "not passed, needs review: PR head or base tip is not a 40-hex sha"
-    got, ok, active = [], True, 0
+    got, ok = [], True
     for name, wf in GATE_CHECKS:
         try:
-            on = gate_based(_file_text(B006_REPO, wf, t), name)
+            bound = gate_based(_file_text(B006_REPO, wf, t), name)
         except Exception as e:
             got.append("%s FAIL base workflow %s unreadable: %s" % (name, wf, e))
             ok = False
             continue
-        if not on:
-            got.append("%s N/A: %s at base tip %s has no Gate base step for it yet (CI_GREEN covers it)" % (name, wf, t[:8]))
+        if wf in GATEBASE_REQUIRED and not bound:
+            got.append("%s FAIL %s is in GATEBASE_REQUIRED but has no Gate base step for it at base tip %s" % (name, wf, t[:8]))
+            ok = False
             continue
-        active += 1
-        r, why = trusted_check(h, t, pr["base"]["ref"], name, wf, (wf, ".github/workflows/route.yml"))
+        r, why = trusted_check(h, t, pr["base"]["ref"], name, wf, (wf, ".github/workflows/route.yml"), bound=bound)
         ok = ok and r is True
-        got.append("%s %s %s" % (name, "PASS" if r is True else "FAIL", why))
-    return (ok if (active or not ok) else None), " | ".join(got)
+        got.append("%s %s %s %s" % (name, "BOUND" if bound else "UNBOUND-REQUIRED", "PASS" if r is True else "FAIL", why))
+    return ok, " | ".join(got)
 
 
 def _tree_blobs(repo, root, ref):
@@ -266,7 +272,7 @@ def changed_gatefiles(full, bases, h, files=None):
     return sorted(changed)
 
 
-def trusted_check(h, t, base_ref, check_name, wf_path, pins):
+def trusted_check(h, t, base_ref, check_name, wf_path, pins, bound=True):
     def no(why):
         return False, "not passed, needs review: " + why
     try:
@@ -291,7 +297,7 @@ def trusted_check(h, t, base_ref, check_name, wf_path, pins):
                     if isinstance(j, dict) and j.get("id") == r["id"] and j.get("head_sha") == h]
             if len(jobs) != 1:
                 return no("check run %s is not a job of run %s on %s" % (r["id"], run["id"], h[:8]))
-            gb = gatebase(B006_REPO, run["id"], jobs[0])
+            gb = gatebase(B006_REPO, run["id"], jobs[0]) if bound else t
             if gb != t:
                 return no("run %s ran on GATEBASE %s, not the base tip %s: re-run on current %s" % (run["id"], gb[:8], t[:8], base_ref))
             runs.append(str(run["id"]))
@@ -309,8 +315,8 @@ def trusted_check(h, t, base_ref, check_name, wf_path, pins):
             pinned.append("%s %s" % (path, blobs[0][:8]))
     except Exception as e:
         return no("%s: %s" % (type(e).__name__, e))
-    return True, "%s success on %s: %d row(s), github-actions, job-bound run(s) %s on GATEBASE %s; unchanged vs merge base %s: %s" % (
-        check_name, h[:8], len(rows), ", ".join(runs), t[:8], mt[:8], ", ".join(pinned))
+    return True, "%s success on %s: %d row(s), github-actions, job-bound run(s) %s %s; unchanged vs merge base %s: %s" % (
+        check_name, h[:8], len(rows), ", ".join(runs), ("on GATEBASE " + t[:8]) if bound else "not yet bound to GATEBASE", mt[:8], ", ".join(pinned))
 
 
 _logs = {}
@@ -787,7 +793,7 @@ def gate(repo, n, expect_tip=None):
     elif unbound:
         put("REVIEWS", False, "builder not bound: " + unbound)
     elif stop or stop_hit:
-        put("REVIEWS", False, "STOP: .github or GitHub settings touched (Rob only): %s%s" % (stop_why if stop_hit else "file list", "; e.g. " + ", ".join(stop[:3]) if stop else ""))
+        put("REVIEWS", False, "STOP: .github or GitHub settings touched (the factory never lands it; the team lands it through the gate: LINUS + BRUCE (+ JEZ) ACCEPT on the head, green CI, GROVE go, JUNIO merges): %s%s" % (stop_why if stop_hit else "file list", "; e.g. " + ", ".join(stop[:3]) if stop else ""))
     else:
       put("REVIEWS", not bad, ("%s ACCEPT @%s | %s" % (", ".join(sorted(need)), s8, " ".join(verdict[w][1] for w in sorted(need)))) if not bad else
         "need ACCEPT @%s from: %s (have: %s)%s" % (s8, ", ".join(bad), ", ".join("%s %s" % (k, v[0]) for k, v in verdict.items()) or "none on this head",
@@ -829,8 +835,7 @@ def gate(repo, n, expect_tip=None):
 
     failed = [k for k, v in res.items() if v["state"] == "FAIL"]
     LAST.update(full=full, head=head)
-    head_line = "GATE %s %s#%s @%s%s | gate %s" % ("FAIL" if failed else "PASS", F.short(full), n, s8, (": " + ", ".join(failed)) if failed else "",
-                                                 os.environ.get("GATE_SHA") or "UNVERIFIED")
+    head_line = "GATE %s %s#%s @%s%s | gate %s" % ("FAIL" if failed else "PASS", F.short(full), n, s8, (": " + ", ".join(failed)) if failed else "", gate_sha())
     print(head_line)
     for k, v in res.items():
         print("%s %s %s" % (k, v["state"], v["receipt"]))
@@ -838,6 +843,24 @@ def gate(repo, n, expect_tip=None):
     json.dump({"repo": full, "pr": int(n), "head": head, "base": pr.get("base", {}).get("sha"), "base_tip": tip, "verdict": "FAIL" if failed else "PASS", "checks": res},
               open(F.STATE + "/gate/%s-%s-%s.json" % (F.folder(full), n, head), "w"), indent=1)
     return 3 if failed else 0
+
+
+def _local_sha():
+    d = os.path.dirname(os.path.abspath(__file__))
+    try:
+        sha = subprocess.run(["git", "-C", d, "rev-parse", "--verify", "HEAD^{commit}"], capture_output=True, text=True, timeout=30)
+        dirty = subprocess.run(["git", "-C", d, "status", "--porcelain", "--", "."], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    v = sha.stdout.strip()
+    return v if not sha.returncode and not dirty.returncode and not dirty.stdout.strip() and SHA40.fullmatch(v) else None
+
+
+def gate_sha():
+    v = os.environ.get("GATE_SHA") or ""
+    if v:
+        return v if SHA40.fullmatch(v) else "UNVERIFIED (GATE_SHA is not a 40-hex sha)"
+    return _local_sha() or "UNVERIFIED"
 
 
 def _post(full, sha, state, context, desc):

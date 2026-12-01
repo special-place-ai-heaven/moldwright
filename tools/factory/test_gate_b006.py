@@ -148,6 +148,19 @@ class B006(unittest.TestCase):
             with self.subTest(label):
                 self.assertNotPassed(self.run_gate(w), why)
 
+    def test_unbound_skips_only_the_gatebase_binding(self):
+        w = world()
+        w["paths"]["actions/runs/%d/logs" % RUN] = logs(gatebase=MT, second=MT)
+        f = fakegh.Fake(**w)
+        f.start()
+        self.addCleanup(f.stop)
+        with mock.patch.object(G, "GH", self.gh), mock.patch.dict(os.environ, {"FAKEGH_URL": f.url}):
+            bound = G.trusted_check(H, T, "dev", G.B006_CHECK, G.B006_WORKFLOW, G.B006_PINS)
+            unbound = G.trusted_check(H, T, "dev", G.B006_CHECK, G.B006_WORKFLOW, G.B006_PINS, bound=False)
+        self.assertNotPassed(bound, "not the base tip")
+        self.assertTrue(unbound[0], unbound[1])
+        self.assertIn("not yet bound to GATEBASE", unbound[1])
+
     def test_impostor_app(self):
         self.w["checks"][H]["check_runs"] = [check(app={"slug": "some-app"})]
         self.assertNotPassed(self.run_gate())
@@ -303,12 +316,14 @@ class GateWiring(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("GATEFILES_TOUCHED FAIL 1 gate file(s) changed, e.g. tools/factory/gate.py: need BRUCE plus a second non-builder ACCEPT @ea5a0cba (have: none)", lines)
         self.assertIn("BRUCE", next(l for l in lines if l.startswith("REVIEWS ")))
-        code, lines, _ = run_full_gate(self.TREE)
+        with mock.patch.object(G, "_local_sha", lambda: None), mock.patch.dict(os.environ, {"GATE_SHA": ""}):
+            code, lines, _ = run_full_gate(self.TREE)
         self.assertIn("GATEFILES_TOUCHED N/A not moldwright", lines)
         self.assertTrue(next(l for l in lines if l.startswith("GATE ")).endswith("| gate UNVERIFIED"))
-        with mock.patch.dict(os.environ, {"GATE_SHA": T}):
-            code, lines, _ = run_full_gate(self.TREE)
-        self.assertTrue(next(l for l in lines if l.startswith("GATE ")).endswith("| gate " + T))
+        for env, local, want in ((T, None, T), ("dev", MT, "UNVERIFIED (GATE_SHA is not a 40-hex sha)"), ("", MT, MT)):
+            with mock.patch.object(G, "_local_sha", lambda: local), mock.patch.dict(os.environ, {"GATE_SHA": env}):
+                code, lines, _ = run_full_gate(self.TREE)
+            self.assertTrue(next(l for l in lines if l.startswith("GATE ")).endswith("| gate " + want), lines[0])
 
     def test_stop_by_github_tree_not_file_list(self):
         for change in ({"/contents/?ref=" + H: ls(".github", "c" * 40)}, {"/contents/?ref=" + H: G.NoAnswer("HTTP 502")},
@@ -326,31 +341,45 @@ GB_WF = "jobs:\n  route:\n    uses: ./.github/workflows/route.yml\n  check:\n   
 class GateChecks(unittest.TestCase):
     PR = PR
 
-    def run_checks(self, texts, trusted=(True, "trusted")):
+    def run_checks(self, texts, trusted=(True, "trusted"), required=None):
         def text(repo, path, ref):
             v = texts[path]
             if isinstance(v, Exception):
                 raise v
             return v
         calls = []
-        def tc(h, t, ref, name, wf, pins):
-            calls.append((name, wf, pins))
+        def tc(h, t, ref, name, wf, pins, bound=True):
+            calls.append((name, bound))
             return trusted
-        with mock.patch.object(G, "_file_text", text), mock.patch.object(G, "trusted_check", tc):
+        with mock.patch.object(G, "_file_text", text), mock.patch.object(G, "trusted_check", tc), \
+                mock.patch.object(G, "GATEBASE_REQUIRED", G.GATEBASE_REQUIRED if required is None else required):
             return G.gate_checks(G.B006_REPO, self.PR, T), calls
 
-    def test_each_check_is_required_once_its_base_workflow_has_gate_base(self):
-        off = {wf: GB_WF % (name, "") for name, wf in G.GATE_CHECKS}
-        (ok, why), calls = self.run_checks(off)
-        self.assertEqual((ok, calls), (None, []))
-        self.assertIn("Done-test red before green N/A", why)
-        on = dict(off, **{".github/workflows/no-stubs.yml": GB_WF % ("No stubs or switched-off tests", "      - name: Gate base\n")})
-        (ok, why), calls = self.run_checks(on)
-        self.assertEqual((ok, calls), (True, [("No stubs or switched-off tests", ".github/workflows/no-stubs.yml", (".github/workflows/no-stubs.yml", ".github/workflows/route.yml"))]))
-        (ok, why), _ = self.run_checks(on, trusted=(False, "not passed, needs review: 0 of 0"))
+    def wfs(self, step):
+        out = {}
+        for name, wf in G.GATE_CHECKS:
+            out[wf] = out.get(wf, "jobs:\n") + (GB_WF % (name, step)).split("jobs:\n", 1)[1]
+        return out
+
+    def test_bound_when_listed_and_stepped(self):
+        (ok, why), calls = self.run_checks(self.wfs("      - name: Gate base\n"))
+        self.assertIs(ok, True)
+        self.assertEqual(calls, [(n, True) for n, _ in G.GATE_CHECKS])
+        self.assertEqual(why.count(" BOUND PASS "), len(G.GATE_CHECKS))
+
+    def test_listed_without_gate_base_fails_and_unbound_is_still_required(self):
+        (ok, why), calls = self.run_checks(self.wfs(""))
         self.assertIs(ok, False)
-        self.assertIn("No stubs or switched-off tests FAIL not passed", why)
-        (ok, why), _ = self.run_checks(dict(off, **{".github/workflows/red-green.yml": G.NoAnswer("HTTP 502")}))
+        self.assertEqual(calls, [])
+        self.assertIn("Done-test red before green FAIL .github/workflows/red-green.yml is in GATEBASE_REQUIRED", why)
+        (ok, why), calls = self.run_checks(self.wfs(""), required=(), trusted=(False, "not passed, needs review: 0 of 0"))
+        self.assertIs(ok, False)
+        self.assertEqual(calls, [(n, False) for n, _ in G.GATE_CHECKS])
+        self.assertIn("No stubs or switched-off tests UNBOUND-REQUIRED FAIL not passed", why)
+        (ok, why), _ = self.run_checks(self.wfs(""), required=())
+        self.assertIs(ok, True)
+        self.assertNotIn("N/A", why)
+        (ok, why), _ = self.run_checks(dict(self.wfs("      - name: Gate base\n"), **{".github/workflows/red-green.yml": G.NoAnswer("HTTP 502")}))
         self.assertIs(ok, False)
         other = GB_WF % ("Refactor commits leave tests alone", "      - name: Gate base\n")
         self.assertFalse(G.gate_based(other, "Gate files cover gate code"))

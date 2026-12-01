@@ -5,8 +5,12 @@ import gatecover
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 
 
+GATE_PY = "GATE_CHECKS = (('a', 'w1.yml'), ('b', 'w2.yml'), ('c', 'w2.yml'))\nGATEBASE_REQUIRED = ('w2.yml', 'w1.yml')\n"
+
+
 def tree(td, edits):
     files = {rel: "" for rel in gatecover.SEEDS + gatecover.EXTRAS}
+    files["tools/factory/gate.py"] = GATE_PY
     files.update(edits)
     for rel, text in files.items():
         os.makedirs(os.path.dirname(os.path.join(td, rel)), exist_ok=True)
@@ -24,7 +28,9 @@ class GateCover(unittest.TestCase):
 
     def test_unlisted_import_dynamic_import_and_late_path_insert_fail(self):
         cases = (
-            ({"tools/factory/gate.py": "import helper\n", "tools/factory/helper.py": ""}, "tools/factory/helper.py: in the gate closure but not in gatefiles.json"),
+            ({"tools/factory/gate.py": GATE_PY + "import helper\n", "tools/factory/helper.py": ""}, "tools/factory/helper.py: in the gate closure but not in gatefiles.json"),
+            ({"tools/factory/gate.py": GATE_PY.replace("('w2.yml', 'w1.yml')", "('w2.yml',)")}, "GATEBASE_REQUIRED ['w2.yml'] != GATE_CHECKS workflows ['w1.yml', 'w2.yml']"),
+            ({"tools/factory/gate.py": "GATE_CHECKS = ()\n"}, "unreadable"),
             ({"tools/factory/ledger.py": "x = 'helper'\n__import__(x)\n"}, "non-literal dynamic import"),
             ({"tools/factory/redgreen.py": "import sys\nimport gate\nsys.path.insert(0, '.')\n"}, "before sys.path.insert"),
             ({"tools/factory/ledger.py": "import json\nopen('helper.json')\n", "tools/factory/helper.json": "{}"}, None),

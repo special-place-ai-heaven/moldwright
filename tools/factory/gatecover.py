@@ -92,8 +92,29 @@ def closure(root):
     return files, problems
 
 
+def _constants(path, names):
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    out = {}
+    for st in tree.body:
+        if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and st.targets[0].id in names:
+            out[st.targets[0].id] = ast.literal_eval(st.value)
+    return out
+
+
+def ratchet(root):
+    try:
+        c = _constants(os.path.join(root, "tools/factory/gate.py"), ("GATE_CHECKS", "GATEBASE_REQUIRED"))
+        want = sorted({wf for _, wf in c["GATE_CHECKS"]})
+        got = sorted(c["GATEBASE_REQUIRED"])
+    except Exception as e:
+        return ["gate.py: GATE_CHECKS / GATEBASE_REQUIRED unreadable: %s: %s" % (type(e).__name__, e)]
+    return [] if got == want else ["gate.py: GATEBASE_REQUIRED %s != GATE_CHECKS workflows %s" % (got, want)]
+
+
 def check(root):
     files, problems = closure(root)
+    problems += ratchet(root)
     with open(os.path.join(root, "tools/factory/gatefiles.json"), encoding="utf-8") as fh:
         listed = set(json.load(fh)["files"])
     problems += ["%s: in the gate closure but not in gatefiles.json" % f for f in sorted(files - listed)]

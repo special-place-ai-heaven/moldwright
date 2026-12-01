@@ -72,6 +72,9 @@ def die(msg, code=2):
     sys.exit(code)
 
 
+STOP_PATH = "the team lands it through the gate: LINUS + BRUCE (+ JEZ) ACCEPT on the head, green CI, GROVE go, JUNIO merges"
+
+
 def run(cmd, cwd="/tmp", check=True, timeout=300):
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
     if check and r.returncode:
@@ -924,7 +927,7 @@ def cmd_ci_wait(a):
 
 
 RULES = [
-    ("STOP", r"^\.github/(workflows|actions)/|^\.github/(CODEOWNERS|dependabot\.yml)$", "workflow or GitHub settings file: Rob only"),
+    ("STOP", r"^\.github/(workflows|actions)/|^\.github/(CODEOWNERS|dependabot\.yml)$", "workflow or GitHub settings file: the factory never lands it; the team lands it through the gate: LINUS + BRUCE (+ JEZ) ACCEPT on the head, green CI, GROVE go, JUNIO merges"),
     ("BRUCE", r"auth|oidc|keycloak|login|session|token|secret|password|crypto|permission|guard|role|cors|csrf|sanitize|upload", "auth, secrets or trust boundary"),
     ("BRUCE", r"(^|/)(package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.(toml|lock)|requirements[^/]*\.txt|pyproject\.toml|Dockerfile[^/]*|docker-compose[^/]*\.yml)$", "dependencies or image"),
     ("CODD", r"migration|schema|\.sql$|\.entity\.ts$|prisma|typeorm|seed", "schema, migration or data"),
@@ -1211,7 +1214,7 @@ def cmd_merge_dev(a):
         die("PR is %s%s" % (pr["state"], " (draft)" if pr["draft"] else ""))
     files = api("repos/%s/pulls/%s/files?per_page=100" % (full, n)) or []
     if any(re.match(WF, f["filename"]) for f in files):
-        die("PR changes workflow files. Rob only.")
+        die("PR changes workflow files: the factory never lands it; %s." % STOP_PATH)
     tip = base_tip(full, base)
     cs = checks(full, pr["head"]["sha"])
     s = ci_state(cs)
