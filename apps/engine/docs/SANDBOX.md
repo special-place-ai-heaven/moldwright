@@ -314,7 +314,7 @@ are written (temp file `0600`, fsync, rename). Config and other files are never 
 
 ## Desktop and browser (C7, until A1c)
 
-`computer_open_app` refuses `terminal` and `files` for every agent while the sandbox is in force; the
+`computer_open_app` offers only `browser` and refuses `terminal` and `files` for every agent; the
 operator's VNC desktop route is unchanged. The image installs `apps/engine/sandbox/chromium-policy.json`
 as a managed policy (`root:root 0644` in `root:root 0755` folders) at
 `/etc/chromium/policies/managed`, `/etc/opt/chrome/policies/managed` and
