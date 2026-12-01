@@ -23,6 +23,9 @@ PR_LINE = "Done.\nPR: https://github.com/o/r/pull/42"
 ACCEPT = "".join("EVIDENCE %d: shown\n" % n for n in range(1, 21)) + "VERDICT: ACCEPT @abcdef1"
 
 
+DEV_TIP = "d" * 40
+
+
 class World:
     def __init__(self, issues=None):
         self.issues = issues if issues is not None else [{"number": 5, "title": "Fix x", "body": ready(), "comments": []}]
@@ -260,6 +263,8 @@ class World:
             if self.ref_error:
                 raise D.Error(self.ref_error)
             name = a[1].split("/git/ref/heads/", 1)[1]
+            if name == "dev" and name not in self.branches and not getattr(self, "dev_missing", False):
+                return json.dumps({"object": {"sha": DEV_TIP, "type": "commit"}})
             if name not in self.branches:
                 raise D.Error("gh api failed: exit 1: Not Found")
             return json.dumps({"object": {"sha": self.branches[name]}})
@@ -327,7 +332,6 @@ class Base(unittest.TestCase):
                     "builders": [{"id": b, "name": b.upper()} for b in self.builders],
                     "reviewers": [{"id": r, "name": r.upper()} for r in ("r1", "r2")]}
         self.w.ledger = self.cfg["ledger_file"]
-        self.w.branches.setdefault("dev", "d" * 40)
         self.out = io.StringIO()
         self.addCleanup(self.close)
         import gate

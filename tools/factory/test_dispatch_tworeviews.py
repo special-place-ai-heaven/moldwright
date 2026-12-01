@@ -95,7 +95,7 @@ class TwoReviews(Base):
     def test_no_base_tip_fails_closed_to_a_second_reviewer(self):
         self.w.issues[0]["body"] = ready()
         self.gate_changed = []
-        self.w.branches.pop("dev")
+        self.w.dev_missing = True
         self.to_review()
         self.accept("r1")
         self.assertEqual(self.state(), "review_wait")
