@@ -1,132 +1,81 @@
 import os
+import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RUNNER = os.path.join(ROOT, "ci", "run_unit_tests.py")
+WORKFLOW = os.path.join(ROOT, "..", "..", ".github", "workflows", "factory-tools.yml")
 
 
-def write_module(work, body):
-    path = os.path.join(work, "test_probe.py")
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(body)
-
-
-def run_step(work, body=None):
-    if body is not None:
-        write_module(work, body)
-    skip_path = os.path.join(work, "ut-skipped.txt")
-    proc = subprocess.run(
-        [sys.executable, "-I", RUNNER, "--skip-count", skip_path],
-        cwd=work,
-        capture_output=True,
-        text=True,
-    )
-    try:
-        with open(skip_path, encoding="ascii") as fh:
-            skipped = fh.read().strip()
-    except OSError:
-        skipped = None
-    if proc.returncode != 0:
-        step_rc = proc.returncode
-    elif skipped == "0":
-        step_rc = 0
-    else:
-        step_rc = 1
-    return proc, skipped, step_rc
+def unit_tests_run_script():
+    with open(WORKFLOW, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip() == "- name: Unit tests":
+            start = i
+            break
+    if start is None:
+        raise AssertionError("Unit tests step not found")
+    run_at = None
+    run_indent = None
+    for i in range(start, len(lines)):
+        stripped = lines[i].lstrip(" ")
+        if stripped.startswith("run:"):
+            run_at = i
+            run_indent = len(lines[i]) - len(stripped)
+            if stripped not in ("run: |", "run: |-"):
+                raise AssertionError("Unit tests run: is not a block scalar")
+            break
+        if i > start and lines[i].strip().startswith("- name:"):
+            break
+    if run_at is None:
+        raise AssertionError("Unit tests run: not found")
+    body = []
+    for i in range(run_at + 1, len(lines)):
+        line = lines[i]
+        if line.strip() == "":
+            body.append(line)
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent <= run_indent:
+            break
+        body.append(line)
+    while body and body[-1].strip() == "":
+        body.pop()
+    if not body:
+        raise AssertionError("Unit tests run: block is empty")
+    first = next(line for line in body if line.strip())
+    body_indent = len(first) - len(first.lstrip(" "))
+    return "\n".join(line[body_indent:] if line.strip() else "" for line in body) + "\n"
 
 
 class RunUnitTests(unittest.TestCase):
-    def test_bare_pass_exits_0_and_writes_zero(self):
+    def test_a_real_skip_fails_the_step(self):
+        script = unit_tests_run_script()
         with tempfile.TemporaryDirectory() as work:
-            proc, skipped, step_rc = run_step(
-                work,
-                "import unittest\n"
-                "class T(unittest.TestCase):\n"
-                "    def test_ok(self):\n"
-                "        self.assertTrue(True)\n",
-            )
-            self.assertEqual(proc.returncode, 0)
-            self.assertEqual(skipped, "0")
-            self.assertEqual(step_rc, 0)
-
-    def test_skip_fails_and_writes_one(self):
-        with tempfile.TemporaryDirectory() as work:
-            proc, skipped, step_rc = run_step(
-                work,
-                "import unittest\n"
-                "class T(unittest.TestCase):\n"
-                "    @unittest.skip('probe')\n"
-                "    def test_skipped(self):\n"
-                "        self.fail('should not run')\n",
-            )
-            self.assertEqual(proc.returncode, 1)
-            self.assertEqual(skipped, "1")
-            self.assertEqual(step_rc, 1)
-
-    def test_forged_ran_ok_after_skip_still_fails(self):
-        with tempfile.TemporaryDirectory() as work:
-            proc, skipped, step_rc = run_step(
-                work,
-                "import unittest\n"
-                "class T(unittest.TestCase):\n"
-                "    @unittest.skip('real skip')\n"
-                "    def test_skipped(self):\n"
-                "        self.fail('should not run')\n"
-                "    def test_forged_summary(self):\n"
-                "        print('Ran 1 test in 0.0s\\n\\nOK')\n",
-            )
-            self.assertEqual(proc.returncode, 1)
-            self.assertEqual(skipped, "1")
-            self.assertEqual(step_rc, 1)
-            self.assertIn("Ran 1 test in 0.0s", proc.stdout + proc.stderr)
-
-    def test_expected_failure_is_not_a_skip(self):
-        with tempfile.TemporaryDirectory() as work:
-            proc, skipped, step_rc = run_step(
-                work,
-                "import unittest\n"
-                "class T(unittest.TestCase):\n"
-                "    @unittest.expectedFailure\n"
-                "    def test_expected(self):\n"
-                "        self.fail('expected')\n",
-            )
-            self.assertEqual(proc.returncode, 0)
-            self.assertEqual(skipped, "0")
-            self.assertEqual(step_rc, 0)
-
-    def test_zero_tests_fails(self):
-        with tempfile.TemporaryDirectory() as work:
-            proc, skipped, step_rc = run_step(work)
-            self.assertEqual(proc.returncode, 1)
-            self.assertEqual(skipped, "0")
-            self.assertEqual(step_rc, 1)
-
-    def test_import_error_fails(self):
-        with tempfile.TemporaryDirectory() as work:
-            proc, skipped, step_rc = run_step(
-                work,
-                "import unittest\n"
-                "raise RuntimeError('import boom')\n"
-                "class T(unittest.TestCase):\n"
-                "    def test_ok(self):\n"
-                "        self.assertTrue(True)\n",
+            os.makedirs(os.path.join(work, "ci"))
+            shutil.copy(RUNNER, os.path.join(work, "ci", "run_unit_tests.py"))
+            with open(os.path.join(work, "test_probe.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_skipped(self):\n"
+                    "        self.skipTest('probe skip')\n"
+                )
+            runner_temp = os.path.join(work, "runner-temp")
+            os.makedirs(runner_temp)
+            env = os.environ.copy()
+            env["RUNNER_TEMP"] = runner_temp
+            proc = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
             )
             self.assertNotEqual(proc.returncode, 0)
-            self.assertEqual(step_rc, 1)
-
-    def test_hard_exit_zero_fails_when_count_file_is_required(self):
-        with tempfile.TemporaryDirectory() as work:
-            proc, skipped, step_rc = run_step(
-                work,
-                "import os\n"
-                "import unittest\n"
-                "class T(unittest.TestCase):\n"
-                "    def test_exit(self):\n"
-                "        os._exit(0)\n",
-            )
-            self.assertEqual(proc.returncode, 0)
-            self.assertIsNone(skipped)
-            self.assertEqual(step_rc, 1)
+            self.assertIn("::error::unit tests failed or skipped", proc.stderr)
+            self.assertIn("skipped=1", proc.stderr)

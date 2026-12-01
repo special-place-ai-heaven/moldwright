@@ -1,21 +1,31 @@
+import os
 import sys
+import tempfile
 import unittest
 
 
-def main(argv):
-    if len(argv) != 2 or argv[0] != "--skip-count":
-        sys.stderr.write("usage: run_unit_tests.py --skip-count PATH\n")
+def main():
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if not runner_temp:
+        sys.stderr.write("RUNNER_TEMP is not set\n")
         return 2
-    path = argv[1]
-    prog = unittest.main(
-        module=None,
-        argv=["unittest", "discover", "-s", ".", "-p", "test_*.py", "-v"],
-        exit=False,
-    )
+    saved_stdout = sys.stdout
+    sys.stdout = sys.stderr
+    try:
+        prog = unittest.main(
+            module=None,
+            argv=["unittest", "discover", "-s", ".", "-p", "test_*.py", "-v"],
+            exit=False,
+        )
+    finally:
+        sys.stdout = saved_stdout
     result = prog.result
     skipped = len(result.skipped)
-    with open(path, "w", encoding="ascii") as fh:
+    fd, path = tempfile.mkstemp(prefix="ut-skipped-", dir=runner_temp, text=True)
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
         fh.write("%d\n" % skipped)
+    saved_stdout.write(path + "\n")
+    saved_stdout.flush()
     if skipped or not result.wasSuccessful() or result.testsRun == 0:
         sys.stderr.write(
             "::error::unit tests failed or skipped "
@@ -33,4 +43,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -43,5 +43,10 @@ jobs:
         working-directory: tools/factory
         shell: bash
         run: |
-          python3 -I ci/run_unit_tests.py --skip-count "$RUNNER_TEMP/ut-skipped.txt"
-          test "$(cat "$RUNNER_TEMP/ut-skipped.txt")" = 0
+          set +e
+          path=$(python3 -I ci/run_unit_tests.py)
+          rc=$?
+          set -e
+          test "$rc" -eq 0
+          test -n "$path"
+          test "$(cat "$path")" = 0
