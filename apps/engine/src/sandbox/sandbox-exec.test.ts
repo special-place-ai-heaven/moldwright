@@ -57,7 +57,10 @@ vi.mock('node:fs/promises', async importOriginal => ({
     },
 }))
 
-const { beforeAll, beforeEach, describe, expect, it } = await import('vitest')
+const { afterAll, beforeAll, beforeEach, describe, expect, it } = await import('vitest')
+
+afterAll(() => rmSync(runRoot, { recursive: true, force: true }))
+
 const { lstat, open, stat } = await import('node:fs/promises')
 const { SANDBOX_UNAVAILABLE } = await import('@moldwright/contracts')
 const { agentConfigSchema } = await import('../agents/types.js')

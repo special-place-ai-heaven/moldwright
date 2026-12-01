@@ -1,6 +1,5 @@
 import { execFile, type ExecFileOptions } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { constants } from 'node:fs'
 import { chmod, chown, lstat, mkdir, open, rm, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -9,7 +8,7 @@ import type { AgentConfig, McpServer } from '../agents/types.js'
 import { env as engineEnv } from '../config/env.js'
 import { mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
-import { containsPath, pinnedPath, prepareSandboxRoot } from '../datadir/permissions.js'
+import { containsPath, PINNED_DIR_FLAGS, pinnedPath, prepareSandboxRoot } from '../datadir/permissions.js'
 import { logger } from '../lib/logger.js'
 import type { RunLineage } from '../runtime/context.js'
 import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
@@ -22,7 +21,6 @@ import { sandboxStatus } from './status.js'
 const LAUNCHER_PATH = '/usr/local/libexec/mw-sbx'
 const RUN_ROOT = '/run/mw-sbx'
 const RUN_DIR_MODE = 0o750
-const RUN_DIR_OPEN_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const KEEP_OWNER = -1
 const RUN_ID_BYTES = 8
 const MAX_PORT = 65_535
@@ -151,7 +149,7 @@ type Closable = { close: () => Promise<void> }
 
 async function openRunDir(dir: string): Promise<FileHandle> {
     await mkdir(dir, { mode: RUN_DIR_MODE })
-    return open(dir, RUN_DIR_OPEN_FLAGS)
+    return open(dir, PINNED_DIR_FLAGS)
 }
 
 async function startRelays(runDir: FileHandle, request: SandboxRequest, opened: Closable[], onEgress?: (decision: EgressDecision) => void): Promise<void> {

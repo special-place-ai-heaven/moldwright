@@ -20,7 +20,7 @@ const FORBIDDEN = 403
 const BAD_GATEWAY = 502
 const SERVICE_UNAVAILABLE = 503
 const GATEWAY_TIMEOUT = 504
-const LOOPBACK = '127.0.0.1'
+export const LOOPBACK = '127.0.0.1'
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
 
 export type EgressDecision = { method: string; host: string; port: number; allowed: boolean }
