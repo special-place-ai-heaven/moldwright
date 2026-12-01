@@ -1,12 +1,12 @@
-import { CODEX_OAUTH_CLIENT_ID, CODEX_OAUTH_TOKEN_URL } from '@moldwright/contracts'
+import { CODEX_OAUTH_CLIENT_ID, CODEX_OAUTH_DEVICE_CODE_URL, CODEX_OAUTH_DEVICE_POLL_URL, CODEX_OAUTH_REDIRECT_URI, CODEX_OAUTH_TOKEN_URL, CODEX_OAUTH_VERIFICATION_URL } from '@moldwright/contracts'
 
 export const CODEX_OAUTH = {
     clientId: CODEX_OAUTH_CLIENT_ID,
-    deviceCodeUrl: 'https://auth.openai.com/api/accounts/deviceauth/usercode',
-    devicePollUrl: 'https://auth.openai.com/api/accounts/deviceauth/token',
+    deviceCodeUrl: CODEX_OAUTH_DEVICE_CODE_URL,
+    devicePollUrl: CODEX_OAUTH_DEVICE_POLL_URL,
     tokenUrl: CODEX_OAUTH_TOKEN_URL,
-    verificationUrl: 'https://auth.openai.com/codex/device',
-    redirectUri: 'https://auth.openai.com/deviceauth/callback',
+    verificationUrl: CODEX_OAUTH_VERIFICATION_URL,
+    redirectUri: CODEX_OAUTH_REDIRECT_URI,
 } as const
 
 export type CodexDeviceAuthStart = {
