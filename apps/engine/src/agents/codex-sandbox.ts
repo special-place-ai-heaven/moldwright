@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { APICallError, type wrapLanguageModel } from 'ai'
-import { createCodexAppServer, createCodexExec, createLocalMcpServer, type CodexAppServerSettings, type CodexExecSettings, type SdkMcpServer } from 'ai-sdk-provider-codex-cli'
+import { createCodexAppServer, createCodexExec, createLocalMcpServer, type CodexAppServerSettings, type CodexExecSettings, type LocalMcpServer, type SdkMcpServer } from 'ai-sdk-provider-codex-cli'
 import { codexWrapperPath } from '../config/paths.js'
 import { syncCodexAuth } from '../connections/codex-auth.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
@@ -10,7 +10,7 @@ import { codexCommand } from '../runtime/codex-cli.js'
 import type { RunLineage } from '../runtime/context.js'
 import { ensureCodexHome, projectCodexHome, writeBackCodexHome } from '../sandbox/codex-home.js'
 import { launcherFailure, openSandbox, PRELUDE_ARGV, type OpenSandbox } from '../sandbox/sandbox-exec.js'
-import { BRIDGE_SERVER_NAME, type LoadedAgent } from './types.js'
+import type { LoadedAgent } from './types.js'
 
 type LanguageModelV3 = Parameters<typeof wrapLanguageModel>[0]['model']
 type CallOptions = Parameters<LanguageModelV3['doStream']>[0]
@@ -155,21 +155,28 @@ export function sandboxedCodexExec(agent: LoadedAgent, modelId: string, settings
     return deferredModel('codex-cli', modelId, acquire, true)
 }
 
+const isSdkMcpServer = (server: unknown): server is SdkMcpServer => typeof (server as Partial<SdkMcpServer>)._start === 'function'
+
 async function startAppServer(agent: LoadedAgent, modelId: string, settings: CodexAppServerSettings, base: Record<string, string>, open: OpenSandbox, lineage?: RunLineage): Promise<Spawned> {
-    const bridge = settings.mcpServers?.[BRIDGE_SERVER_NAME] as SdkMcpServer | undefined
-    const local = bridge ? await createLocalMcpServer({ name: bridge.name, tools: bridge.tools }) : undefined
+    const local: Array<[string, LocalMcpServer]> = []
+    const stopLocal = async (): Promise<void> => {
+        await Promise.all(local.map(([, server]) => server.stop()))
+    }
     try {
-        const spawn = await openCodexSpawn(agent, base, local ? [local.port] : [], open, lineage)
-        const mcpServers = { ...settings.mcpServers, ...(local ? { [BRIDGE_SERVER_NAME]: local.config } : {}) }
+        for (const [key, server] of Object.entries(settings.mcpServers ?? {})) {
+            if (isSdkMcpServer(server)) local.push([key, await createLocalMcpServer({ name: server.name, tools: server.tools })])
+        }
+        const spawn = await openCodexSpawn(agent, base, local.map(([, server]) => server.port), open, lineage)
+        const mcpServers = { ...settings.mcpServers, ...Object.fromEntries(local.map(([key, server]) => [key, server.config])) }
         const provider = createCodexAppServer({ defaultSettings: { ...settings, ...spawn.settings, mcpServers } })
         const close = async (): Promise<void> => {
             await provider.close()
-            await local?.stop()
+            await stopLocal()
             await spawn.close()
         }
         return { model: provider(modelId), close }
     } catch (err) {
-        await local?.stop()
+        await stopLocal()
         throw err
     }
 }
