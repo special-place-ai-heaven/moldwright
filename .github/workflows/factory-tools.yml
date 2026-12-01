@@ -41,4 +41,12 @@ jobs:
           /usr/bin/bwrap --unshare-all --die-with-parent --cap-drop ALL --ro-bind / / -- /bin/true
       - name: Unit tests
         working-directory: tools/factory
-        run: python3 -I -m unittest discover -s . -p "test_*.py" -v
+        shell: bash
+        run: |
+          set +e
+          path=$(python3 -I ci/run_unit_tests.py)
+          rc=$?
+          set -e
+          test "$rc" -eq 0
+          test -n "$path"
+          test "$(cat "$path")" = 0
