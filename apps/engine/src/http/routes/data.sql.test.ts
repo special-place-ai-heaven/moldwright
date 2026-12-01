@@ -61,7 +61,7 @@ describe('agent database over HTTP', () => {
 
     it('caps the rows it returns and says so', async () => {
         const read = await post(`/agents/${id}/data/query`, { sql: 'SELECT * FROM leads', limit: 1 })
-        expect(await read.json()).toMatchObject({ rowCount: 2, truncated: true })
+        expect(await read.json()).toMatchObject({ rowCount: 1, truncated: true })
     })
 
     it('refuses a write on the query endpoint', async () => {

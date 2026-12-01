@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { createClient, type Client } from '@libsql/client'
+import { quoteIdent, serializeRow, serializeValue } from './sql-values.js'
 
 const pool = new Map<string, Client>()
 const opening = new Map<string, Promise<Client>>()
@@ -59,19 +60,6 @@ export async function withBusyRetry<T>(fn: () => Promise<T>): Promise<T> {
     }
 }
 
-export function serializeValue(value: unknown): unknown {
-    if (typeof value === 'bigint') return value.toString()
-    if (value instanceof Uint8Array) return `<blob ${value.length} bytes>`
-    if (value instanceof ArrayBuffer) return `<blob ${value.byteLength} bytes>`
-    return value
-}
-
-export function serializeRow(columns: string[], row: Record<string, unknown>): Record<string, unknown> {
-    const out: Record<string, unknown> = {}
-    for (const col of columns) out[col] = serializeValue(row[col])
-    return out
-}
-
 export type DbColumn = { name: string; type: string; pk: boolean; notnull: boolean }
 export type DbTable = { name: string; columns: DbColumn[] }
 
@@ -102,10 +90,6 @@ export async function listTables(client: Client, hidden: string[] = []): Promise
     const tables: DbTable[] = []
     for (const name of names) tables.push({ name, columns: await columnsOf(client, name) })
     return tables
-}
-
-function quoteIdent(name: string): string {
-    return `"${name.replace(/"/g, '""')}"`
 }
 
 export type RowFilter = { column: string; equals: SqlParam }
@@ -308,38 +292,6 @@ export function assertNoAttach(sql: string): void {
     if (/\battach\b/i.test(bare)) throw new Error('ATTACH is not allowed. Each database is reached through its own tools.')
     if (/\bpragma\b/i.test(bare)) throw new Error('PRAGMA statements are not allowed.')
 }
-export type QueryResult = { columns: string[]; rows: Record<string, unknown>[]; rowCount: number; truncated: boolean }
-
-export async function queryStore(client: Client, sql: string, params: SqlParam[], limit: number): Promise<QueryResult> {
-    assertReadOnlySql(sql)
-    const rs = await client.execute({ sql, args: params })
-    const rows = (rs.rows as unknown as Record<string, unknown>[]).slice(0, limit).map(r => serializeRow(rs.columns, r))
-    return { columns: rs.columns, rows, rowCount: rs.rows.length, truncated: rs.rows.length > limit }
-}
-
-export type ExecuteInput = { sql?: string; params: SqlParam[]; statements?: { sql: string; params: SqlParam[] }[] }
-export type ExecuteResult = { statements: number; rowsAffected: number; lastInsertRowid: string | null }
-
-export async function executeStore(client: Client, input: ExecuteInput): Promise<ExecuteResult> {
-    if (input.sql && input.statements && input.statements.length > 0) {
-        throw new Error('Pass either sql or statements, not both: nothing was run. Put every statement in statements, in the order they must run.')
-    }
-    if (input.statements && input.statements.length > 0) {
-        for (const s of input.statements) assertNoAttach(s.sql)
-        const results = await withBusyRetry(() =>
-            client.batch(
-                input.statements!.map(s => ({ sql: s.sql, args: s.params })),
-                'write'
-            )
-        )
-        return { statements: results.length, rowsAffected: results.reduce((n, r) => n + r.rowsAffected, 0), lastInsertRowid: null }
-    }
-    if (!input.sql) throw new Error('Provide either sql or statements.')
-    assertNoAttach(input.sql)
-    const rs = await withBusyRetry(() => client.execute({ sql: input.sql!, args: input.params }))
-    return { statements: 1, rowsAffected: rs.rowsAffected, lastInsertRowid: rs.lastInsertRowid?.toString() ?? null }
-}
-
 export type SchemaOptions = { maxTables?: number; maxChars?: number; annotate?: (table: string) => string; more?: (count: number) => string }
 
 export function formatSchema(tables: DbTable[], { maxTables, maxChars, annotate, more }: SchemaOptions = {}): string {

@@ -66,7 +66,7 @@ describe('db tools', () => {
     })
 
     it('refuses ATTACH on both tools', async () => {
-        expect(await run('db_query', { sql: "ATTACH DATABASE '/etc/x.db' AS other" })).toBe('Query failed: ATTACH is not allowed. Each database is reached through its own tools.')
+        expect(await run('db_query', { sql: "ATTACH DATABASE '/etc/x.db' AS other" })).toBe('Query failed: Only a SELECT (or WITH … SELECT) can run here. Use the execute endpoint to change data.')
         expect(await run('db_execute', { sql: "attach '/tmp/other.db' as o" })).toMatch(/^Execution failed: ATTACH is not allowed/)
         expect(await run('db_execute', { statements: [{ sql: 'SELECT 1' }, { sql: "ATTACH 'x' AS y" }] })).toMatch(/^Execution failed: ATTACH is not allowed/)
     })
@@ -82,7 +82,7 @@ describe('db tools', () => {
 
     it('notes how many rows the limit cut', async () => {
         const out = await run('db_query', { sql: 'WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r WHERE x < 5) SELECT x FROM r', limit: 2 })
-        expect(out).toBe('5 row(s)\n[{"x":1},{"x":2}]\n[truncated to 2 of 5 rows]')
+        expect(out).toBe('2 row(s)\n[{"x":1},{"x":2}]\n[truncated: only the first 2 row(s) are shown]')
     })
 
     it('caps the output at 50k characters', async () => {
@@ -96,10 +96,11 @@ describe('db tools', () => {
         expect(await run('db_execute', { sql: 'NOT SQL' })).toMatch(/^Execution failed: .*syntax error/)
     })
 
-    it('runs a DELETE through db_query', async () => {
-        await run('db_execute', { sql: "INSERT INTO notes (body, n) VALUES ('doomed', 99)" })
-        expect(await run('db_query', { sql: 'DELETE FROM notes WHERE n = 99' })).toBe('0 row(s)\n[]')
-        expect(await run('db_query', { sql: 'SELECT count(*) AS c FROM notes WHERE n = 99' })).toBe('1 row(s)\n[{"c":0}]')
+    it('refuses a DELETE through db_query and keeps the row', async () => {
+        await run('db_execute', { sql: "INSERT INTO notes (body, n) VALUES ('kept', 99)" })
+        expect(await run('db_query', { sql: 'DELETE FROM notes WHERE n = 99' })).toMatch(/^Query failed: /)
+        expect(await run('db_query', { sql: 'SELECT count(*) AS c FROM notes WHERE n = 99' })).toBe('1 row(s)\n[{"c":1}]')
+        await run('db_execute', { sql: 'DELETE FROM notes WHERE n = 99' })
     })
 
     it('shows the tables with their columns', async () => {

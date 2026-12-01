@@ -1,7 +1,8 @@
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
+import { agentDataDbPath } from '../../config/paths.js'
 import { getAgentDb, readAgentDbSchema } from '../../db/agentDb.js'
-import { assertNoAttach, executeStore, serializeRow } from '../../db/sqlStore.js'
+import { queryResultText, runExecute, runQuery } from '../../db/sql-executor.js'
 import type { RunContext } from '../../runtime/context.js'
 
 const MAX_OUTPUT = 50_000
@@ -20,12 +21,8 @@ export function dbTools(ctx: RunContext): ToolSet {
             }),
             execute: async ({ sql, params, limit }) => {
                 try {
-                    assertNoAttach(sql)
-                    const client = await getAgentDb(id)
-                    const rs = await client.execute({ sql, args: params })
-                    const rows = (rs.rows as unknown as Record<string, unknown>[]).slice(0, limit).map(r => serializeRow(rs.columns, r))
-                    const note = rs.rows.length > limit ? `\n[truncated to ${limit} of ${rs.rows.length} rows]` : ''
-                    return `${rs.rows.length} row(s)\n${JSON.stringify(rows)}${note}`.slice(0, MAX_OUTPUT)
+                    await getAgentDb(id)
+                    return queryResultText(await runQuery(agentDataDbPath(id), { sql, params, limit })).slice(0, MAX_OUTPUT)
                 } catch (e) {
                     return `Query failed: ${(e as Error).message}`
                 }
@@ -44,7 +41,8 @@ export function dbTools(ctx: RunContext): ToolSet {
             }),
             execute: async ({ sql, params, statements }) => {
                 try {
-                    const result = await executeStore(await getAgentDb(id), { sql, params, statements })
+                    await getAgentDb(id)
+                    const result = await runExecute(agentDataDbPath(id), { sql, params, statements })
                     const lastId = result.lastInsertRowid !== null ? `, lastInsertRowid=${result.lastInsertRowid}` : ''
                     return `OK, ${result.statements} statement(s), ${result.rowsAffected} row(s) affected${lastId}`
                 } catch (e) {

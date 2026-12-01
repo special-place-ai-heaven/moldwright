@@ -6,8 +6,10 @@ const dataDir = mkdtempSync(resolve(tmpdir(), 'rerun-sqlstore-'))
 process.env.RERUN_DATA_DIR = dataDir
 
 const { describe, expect, it } = await import('vitest')
-const { openStore, listTables, readTableRows, groupTableRows, deleteTableRows, dropTable, executeStore, queryStore, assertNoAttach, assertNoSqlFileAccess, assertReadOnlySql, withBusyRetry } = await import('./sqlStore.js')
+const { openStore, listTables, readTableRows, groupTableRows, deleteTableRows, dropTable, assertNoAttach, assertNoSqlFileAccess, assertReadOnlySql, withBusyRetry } = await import('./sqlStore.js')
 const { getAgentDb, readAgentDbSchema } = await import('./agentDb.js')
+const { runExecute, runQuery } = await import('./sql-executor.js')
+const { agentDataDbPath } = await import('../config/paths.js')
 
 const AGENT = 'agent-data-test'
 
@@ -135,10 +137,10 @@ describe('sqlStore hardening', () => {
     it('refuses ATTACH so no database can be reached by path', async () => {
         expect(() => assertNoAttach("ATTACH DATABASE '/tmp/other.db' AS other")).toThrow(/ATTACH/i)
         expect(() => assertNoAttach("SELECT 'attach' AS note")).not.toThrow()
-        const client = await getAgentDb(AGENT)
-        await expect(executeStore(client, { sql: "ATTACH DATABASE '/tmp/other.db' AS other", params: [] })).rejects.toThrow(/ATTACH/i)
+        await getAgentDb(AGENT)
+        await expect(runExecute(agentDataDbPath(AGENT), { sql: "ATTACH DATABASE '/tmp/other.db' AS other", params: [] })).rejects.toThrow(/ATTACH/i)
         await expect(
-            executeStore(client, { params: [], statements: [{ sql: 'SELECT 1', params: [] }, { sql: "ATTACH DATABASE '/tmp/other.db' AS other", params: [] }] })
+            runExecute(agentDataDbPath(AGENT), { params: [], statements: [{ sql: 'SELECT 1', params: [] }, { sql: "ATTACH DATABASE '/tmp/other.db' AS other", params: [] }] })
         ).rejects.toThrow(/ATTACH/i)
     })
 
@@ -174,13 +176,14 @@ describe('sqlStore hardening', () => {
     })
 
     it('refuses the file functions on the query and execute paths', async () => {
-        const client = await getAgentDb(AGENT)
-        await expect(queryStore(client, "SELECT readfile('/etc/passwd') AS v", [], 10)).rejects.toThrow(/File access/)
-        await expect(queryStore(client, "SELECT 'a -- b', readfile('/etc/passwd') AS v", [], 10)).rejects.toThrow(/File access/)
-        await expect(executeStore(client, { sql: "SELECT writefile('/tmp/x', 'y')", params: [] })).rejects.toThrow(/File access/)
-        await expect(executeStore(client, { sql: "VACUUM INTO '/tmp/copy.db'", params: [] })).rejects.toThrow(/File access/)
+        await getAgentDb(AGENT)
+        const file = agentDataDbPath(AGENT)
+        await expect(runQuery(file, { sql: "SELECT readfile('/etc/passwd') AS v", params: [], limit: 10 })).rejects.toThrow(/File access/)
+        await expect(runQuery(file, { sql: "SELECT 'a -- b', readfile('/etc/passwd') AS v", params: [], limit: 10 })).rejects.toThrow(/File access/)
+        await expect(runExecute(file, { sql: "SELECT writefile('/tmp/x', 'y')", params: [] })).rejects.toThrow(/File access/)
+        await expect(runExecute(file, { sql: "VACUUM INTO '/tmp/copy.db'", params: [] })).rejects.toThrow(/File access/)
         await expect(
-            executeStore(client, { params: [], statements: [{ sql: 'SELECT 1', params: [] }, { sql: "SELECT fsdir('/')", params: [] }] })
+            runExecute(file, { params: [], statements: [{ sql: 'SELECT 1', params: [] }, { sql: "SELECT fsdir('/')", params: [] }] })
         ).rejects.toThrow(/File access/)
     })
 
@@ -207,13 +210,13 @@ describe('sqlStore hardening', () => {
     it('lets concurrent writers through instead of failing on a locked database', async () => {
         const a = await openStore('concurrent', resolve(dataDir, 'concurrent.db'), dataDir)
         const b = await openStore('concurrent-second', resolve(dataDir, 'concurrent.db'), dataDir)
-        await executeStore(a, { sql: 'CREATE TABLE queue (n INTEGER)', params: [] })
+        await a.execute('CREATE TABLE queue (n INTEGER)')
         await Promise.all(
             Array.from({ length: 20 }, (_, i) =>
-                executeStore(i % 2 === 0 ? a : b, { sql: 'INSERT INTO queue (n) VALUES (?)', params: [i] })
+                withBusyRetry(() => (i % 2 === 0 ? a : b).execute({ sql: 'INSERT INTO queue (n) VALUES (?)', args: [i] }))
             )
         )
-        const counted = await queryStore(a, 'SELECT count(*) AS n FROM queue', [], 10)
+        const counted = await a.execute('SELECT count(*) AS n FROM queue')
         expect(Number(counted.rows[0].n)).toBe(20)
     })
 })

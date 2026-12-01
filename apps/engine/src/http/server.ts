@@ -28,7 +28,7 @@ import { agentDesktopRoutes, desktopRoutes } from './routes/desktop.js'
 import { createScreenshotRoutes } from './routes/screenshot.js'
 import { HttpError, notFound } from '../lib/errors.js'
 import { agentExists, listAgentIdsOnDisk } from '../agents/loader.js'
-import { workspaceDir, sharedDir } from '../config/paths.js'
+import { agentDataDbPath, sharedDbPath, workspaceDir, sharedDir } from '../config/paths.js'
 import { AGENT_HIDDEN_TABLES, getAgentDb } from '../db/agentDb.js'
 import { getSharedDb, SHARED_HIDDEN_TABLES, setSharedTableAccessAsUser, tablePolicies } from '../db/sharedDb.js'
 import { logger } from '../lib/logger.js'
@@ -58,6 +58,7 @@ export function createServer(): Hono {
                 if (!agentExists(id)) throw notFound('agent')
                 return getAgentDb(id)
             },
+            c => agentDataDbPath(c.req.param('id')!),
             AGENT_HIDDEN_TABLES,
             c => {
                 const id = c.req.param('id')!
@@ -85,7 +86,7 @@ export function createServer(): Hono {
         })
     )
     api.route('/shared/files', createFilesRouter(() => sharedDir()))
-    api.route('/shared/data', createDataRouter(() => getSharedDb(), SHARED_HIDDEN_TABLES, () => listAgentIdsOnDisk(), { policies: tablePolicies, set: setSharedTableAccessAsUser }))
+    api.route('/shared/data', createDataRouter(() => getSharedDb(), () => sharedDbPath(), SHARED_HIDDEN_TABLES, () => listAgentIdsOnDisk(), { policies: tablePolicies, set: setSharedTableAccessAsUser }))
     api.route('/brain', brainRoutes)
     api.route('/screenshot', createScreenshotRoutes())
     api.route('/desktop', desktopRoutes)

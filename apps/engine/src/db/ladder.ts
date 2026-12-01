@@ -2,7 +2,7 @@ import type { Client, Transaction } from '@libsql/client'
 import { logger } from '../lib/logger.js'
 
 export type MigrationClient = Pick<Transaction, 'execute' | 'executeMultiple' | 'batch'>
-export type SqliteMigration = { version: number; id: string; up: (client: MigrationClient) => Promise<void> }
+export type SqliteMigration = { version: number; id: string; up: (client: MigrationClient, file: string) => Promise<void> }
 
 export const latestVersion = (steps: { version: number }[]): number => steps.at(-1)?.version ?? 0
 
@@ -21,14 +21,14 @@ export async function migrateSqlite(client: Client, steps: SqliteMigration[], fi
     for (const step of steps) {
         if (step.version <= current) continue
         if (!atomic) {
-            await step.up(client)
+            await step.up(client, file)
             await client.execute(`PRAGMA user_version = ${step.version}`)
             continue
         }
         const tx = await client.transaction('write')
         try {
             if ((await sqliteVersion(tx)) < step.version) {
-                await step.up(tx)
+                await step.up(tx, file)
                 await tx.execute(`PRAGMA user_version = ${step.version}`)
             }
             await tx.commit()

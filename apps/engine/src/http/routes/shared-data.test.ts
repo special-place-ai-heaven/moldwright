@@ -25,9 +25,9 @@ describe('shared database over HTTP', () => {
     })
 
     it('lists each table with its row_write and owner, and lets the user set access with no owner check', async () => {
-        const { getSharedDb, recordTableOwnership } = await import('../../db/sharedDb.js')
-        await post('/shared/data/execute', { sql: 'CREATE TABLE queue (id INTEGER PRIMARY KEY)' })
-        await recordTableOwnership(await getSharedDb(), ['CREATE TABLE queue (id INTEGER PRIMARY KEY)'], 'alice')
+        const { runExecute } = await import('../../db/sql-executor.js')
+        const { sharedDbPath } = await import('../../config/paths.js')
+        await runExecute(sharedDbPath(), { sql: 'CREATE TABLE queue (id INTEGER PRIMARY KEY)', params: [], ownership: { agentName: 'alice' } })
         const put = (name: string, body: unknown) => app.request(`/shared/data/tables/${name}/access`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
         const res = await put('Queue', { rowWrite: 'shared' })
         expect(res.status).toBe(200)
