@@ -1,4 +1,4 @@
-import type { AiConnectionView, AiConnectionsView, ConnectionUsage } from '@moldwright/contracts'
+import { PROVIDER_API_KEY_URLS, type AiConnectionView, type AiConnectionsView, type ConnectionUsage } from '@moldwright/contracts'
 
 const RERUN: AiConnectionView = {
     id: 'rerun',
@@ -148,7 +148,7 @@ const ADDABLE: AiConnectionsView['addable'] = [
         suggestedName: 'OpenCode',
         guide: {
             title: 'How to get your OpenCode key',
-            steps: '1. Open [OpenCode](https://opencode.ai/auth) and sign in.\n2. Subscribe to **OpenCode Go**, or add credits to use the Console models.\n3. Create an API key, copy it (it starts with `oc_sk_`) and paste it above.',
+            steps: `1. Open [OpenCode](${PROVIDER_API_KEY_URLS.opencode}) and sign in.\n2. Subscribe to **OpenCode Go**, or add credits to use the Console models.\n3. Create an API key, copy it (it starts with \`oc_sk_\`) and paste it above.`,
         },
     },
     {
@@ -159,7 +159,7 @@ const ADDABLE: AiConnectionsView['addable'] = [
         suggestedName: 'Anthropic',
         guide: {
             title: 'How to get your Anthropic key',
-            steps: '1. Open the [Anthropic Console](https://console.anthropic.com/settings/keys) and sign in.\n2. Click **Create Key** and name it, for example "Rerun".\n3. Copy the key (it starts with `sk-ant-`) and paste it above. It is shown only once.',
+            steps: `1. Open the [Anthropic Console](${PROVIDER_API_KEY_URLS.anthropic}) and sign in.\n2. Click **Create Key** and name it, for example "Rerun".\n3. Copy the key (it starts with \`sk-ant-\`) and paste it above. It is shown only once.`,
         },
     },
     {
@@ -170,7 +170,7 @@ const ADDABLE: AiConnectionsView['addable'] = [
         suggestedName: 'OpenAI',
         guide: {
             title: 'How to get your OpenAI key',
-            steps: '1. Open [OpenAI API keys](https://platform.openai.com/api-keys) and sign in.\n2. Click **Create new secret key** and name it, for example "Rerun".\n3. Copy the key (it starts with `sk-`) and paste it above. It is shown only once.',
+            steps: `1. Open [OpenAI API keys](${PROVIDER_API_KEY_URLS.openai}) and sign in.\n2. Click **Create new secret key** and name it, for example "Rerun".\n3. Copy the key (it starts with \`sk-\`) and paste it above. It is shown only once.`,
         },
     },
     {
@@ -181,7 +181,7 @@ const ADDABLE: AiConnectionsView['addable'] = [
         suggestedName: 'Google',
         guide: {
             title: 'How to get your Google key',
-            steps: '1. Open [Google AI Studio](https://aistudio.google.com/apikey) and sign in with your Google account.\n2. Click **Create API key** and pick a Google Cloud project.\n3. Copy the key and paste it above.',
+            steps: `1. Open [Google AI Studio](${PROVIDER_API_KEY_URLS.google}) and sign in with your Google account.\n2. Click **Create API key** and pick a Google Cloud project.\n3. Copy the key and paste it above.`,
         },
     },
     {
@@ -192,7 +192,7 @@ const ADDABLE: AiConnectionsView['addable'] = [
         suggestedName: 'OpenRouter',
         guide: {
             title: 'How to get your OpenRouter key',
-            steps: '1. Open [OpenRouter keys](https://openrouter.ai/keys) and sign in.\n2. Click **Create API Key**, and add credits if your balance is empty.\n3. Copy the key (it starts with `sk-or-`) and paste it above. It is shown only once.',
+            steps: `1. Open [OpenRouter keys](${PROVIDER_API_KEY_URLS.openrouter}) and sign in.\n2. Click **Create API Key**, and add credits if your balance is empty.\n3. Copy the key (it starts with \`sk-or-\`) and paste it above. It is shown only once.`,
         },
     },
 ]

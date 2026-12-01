@@ -20,11 +20,9 @@ import { useIsWorkspaceAdmin } from '@/supabase/session/SessionProvider'
 import { useWorkspaceConnections } from '@/hooks/useWorkspaceConnections'
 import {
     keyProviders,
-    PLAN_LABELS,
     connectMethod,
     planProviders,
     providerPitch,
-    effectiveDefault,
     isCreditExhausted,
     isMoldwrightPaused,
     isUsable,
@@ -42,7 +40,7 @@ import { ProviderIcon } from '@/lib/engine/provider-icons'
 import type { BoxConnection, BoxDefault } from '@/lib/engine/types'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
-import { RERUN_CONNECTION_ID } from '@moldwright/contracts'
+import { PROVIDER_LABELS, RERUN_CONNECTION_ID } from '@moldwright/contracts'
 import { BorderBeam } from '@moldwright/ui'
 import { Stripes } from '@moldwright/ui/primitives'
 import { shortDate } from '@moldwright/i18n/format'
@@ -94,7 +92,6 @@ export function AiProvidersPanel({
 
     const selected = page.kind === 'detail' ? connections.find(c => c.id === page.connectionId) : undefined
     const stepKey = page.kind === 'add' ? `add:${page.provider}` : (selected?.id ?? 'list')
-    const current = effectiveDefault(boxDefault)
     const willBecomeBoxDefault = !boxDefault && connections.every(c => c.id === RERUN_CONNECTION_ID || !c.connected)
 
     const open = (connectionId: string) => setPage({ kind: 'detail', connectionId })
@@ -122,7 +119,7 @@ export function AiProvidersPanel({
                 <ConnectionDetail
                     connection={selected}
                     credit={credit}
-                    defaultModel={current.connectionId === selected.id ? current.model : null}
+                    defaultModel={boxDefault?.connectionId === selected.id ? boxDefault.model : null}
                     reconnectRequested={page.kind === 'detail' && page.reconnect === true}
                     onReconnected={() => open(selected.id)}
                     onBack={back}
@@ -156,7 +153,7 @@ export function AiProvidersPanel({
                     )}
                     {factory && <FactoryProvidersNote factory={factory} />}
                     <Group title={t('panel.groups.default')}>
-                        <DefaultRow connections={connections} current={current} credit={credit} onPick={pickDefault} onFix={open} readOnlyReason={readOnlyReason} />
+                        <DefaultRow connections={connections} current={boxDefault} credit={credit} onPick={pickDefault} onFix={open} readOnlyReason={readOnlyReason} />
                     </Group>
 
                     <Group title={t('panel.groups.included')}>
@@ -220,7 +217,7 @@ export function Group({ title, addMenu, children }: { title: string; addMenu?: R
 
 type DefaultRowProps = {
     connections: BoxConnection[]
-    current: BoxDefault
+    current: BoxDefault | null
     credit: MoldwrightCredit
     onPick: (pick: BoxDefault) => void
     onFix: (connectionId: string) => void
@@ -230,31 +227,33 @@ type DefaultRowProps = {
 function DefaultRow({ connections, current, credit, onPick, onFix, readOnlyReason }: DefaultRowProps) {
     const t = useTranslations('connections')
     const locale = useLocale()
-    const source = connections.find(c => c.id === current.connectionId)
+    const source = connections.find(c => c.id === current?.connectionId)
     const broken = source && !isUsable(source, credit)
     const creditGone = source && isCreditExhausted(source, credit)
     const creditPaused = source && isMoldwrightPaused(source, credit)
     const canChange = connections.some(c => isUsable(c, credit))
 
-    const description = !broken
-        ? t('panel.default.via', { source: source?.name ?? 'Moldwright' })
-        : creditPaused
-          ? canChange
-              ? t('panel.default.pausedPick')
-              : t('panel.default.pausedAdd')
-          : creditGone
-            ? credit.resetAt
-                ? t(canChange ? 'panel.default.usedUpOnPick' : 'panel.default.usedUpOnAdd', { date: shortDate(credit.resetAt, locale) })
-                : t(canChange ? 'panel.default.usedUpNextMonthPick' : 'panel.default.usedUpNextMonthAdd')
-            : t('panel.default.stopped', { source: source.name })
+    const description = !current
+        ? t('panel.default.noneHint')
+        : !broken
+          ? t('panel.default.via', { source: source?.name ?? 'Moldwright' })
+          : creditPaused
+            ? canChange
+                ? t('panel.default.pausedPick')
+                : t('panel.default.pausedAdd')
+            : creditGone
+              ? credit.resetAt
+                  ? t(canChange ? 'panel.default.usedUpOnPick' : 'panel.default.usedUpOnAdd', { date: shortDate(credit.resetAt, locale) })
+                  : t(canChange ? 'panel.default.usedUpNextMonthPick' : 'panel.default.usedUpNextMonthAdd')
+              : t('panel.default.stopped', { source: source.name })
 
     return (
         <div className="relative overflow-hidden rounded-md">
             <Stripes fade="right" color={broken ? ORANGE_STRIPES : BRAND_STRIPES} />
             <PanelRow
                 className={cn('relative', broken && 'border-orange-500/30 bg-orange-500/5')}
-                leading={<SourceAvatar provider={source?.provider ?? 'rerun'} />}
-                title={modelName(current.connectionId, current.model)}
+                leading={<SourceAvatar provider={current ? (source?.provider ?? 'rerun') : undefined} />}
+                title={current ? modelName(current.connectionId, current.model) : t('panel.default.none')}
                 description={description}
                 actions={
                     <>
@@ -330,7 +329,7 @@ export function SourceGroup({ title, only, sources, credit, taken, onOpen, facto
                         <TooltipDisabledReason key={provider} reason={addDisabledReason}>
                             <Button variant="outline" disabled={!!addDisabledReason} onClick={() => onAdd(provider)}>
                                 <ProviderIcon provider={provider} className="size-4" />
-                                {only === 'plan' ? PLAN_LABELS[provider] : providerPitch(provider, t).title}
+                                {only === 'plan' ? PROVIDER_LABELS[provider] : providerPitch(provider, t).title}
                             </Button>
                         </TooltipDisabledReason>
                     ))}

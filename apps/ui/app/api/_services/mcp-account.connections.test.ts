@@ -11,7 +11,6 @@ vi.mock('./agent.service', () => ({}))
 vi.mock('./agent-setup.service', () => ({}))
 vi.mock('./services.service', () => ({}))
 vi.mock('./mcp-shares.service', () => ({}))
-vi.mock('./engine-plan.service', () => ({}))
 
 afterEach(() => vi.unstubAllGlobals())
 

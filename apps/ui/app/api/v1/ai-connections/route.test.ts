@@ -6,7 +6,6 @@ let role: 'admin' | 'member' = 'admin'
 vi.mock('@moldwright/cloud/billing', async importOriginal => ({
     ...(await importOriginal<typeof import('@moldwright/cloud/billing')>()),
     BILLING_ENABLED: true,
-    isPremiumModelEntitled: (plan: { subscription_status: string | null }) => plan.subscription_status !== 'trialing',
     moldwrightCreditTotalMicros: (credit: { rerun_budget_micros?: number | null } | null | undefined) => credit?.rerun_budget_micros ?? 0,
 }))
 vi.mock('@/app/api/_auth/ownership', async importOriginal => {
@@ -32,11 +31,6 @@ vi.mock('@/app/api/_services/capacity.service', () => ({
             super('This workspace has no active plan.')
         }
     },
-}))
-const assertModelEntitled = vi.fn()
-vi.mock('@/app/api/_services/engine-plan.service', async importOriginal => ({
-    ModelNotEntitledError: (await importOriginal<typeof import('@/app/api/_services/engine-plan.service')>()).ModelNotEntitledError,
-    assertModelEntitled: (...args: unknown[]) => assertModelEntitled(...args),
 }))
 const conn = { baseUrl: 'https://engine.test', apiKey: 'box-key' }
 const findWorkspaceEngine = vi.fn()
@@ -109,6 +103,7 @@ const usageRoute = await import('./[id]/usage/route')
 const claudeFinish = await import('./claude/finish/route')
 const codexPoll = await import('./codex/poll/route')
 const { EngineRequestError } = await import('@/lib/engine/client')
+const { probeCustomEndpoint } = await import('@/app/api/_services/ai-connection.service')
 
 const base = 'https://moldwright.robagentic.tech/api/v1/ai-connections'
 const send = (handler: (req: Request, segment: { params: Promise<Record<string, string>> }) => Promise<Response>, method: string, path = '', body?: object, params: Record<string, string> = {}, headers: Record<string, string> = {}) =>
@@ -136,15 +131,15 @@ beforeEach(() => {
 })
 
 describe('GET /api/v1/ai-connections', () => {
-    it('shapes the web dialog for the app: Moldwright first, the default on Moldwright when none is set, premium models locked on a trial', async () => {
+    it('shapes the web dialog for the app: Moldwright first, no default when none is stored, premium models open on a trial', async () => {
         workspace.subscription_status = 'trialing'
         const view = await (await send(list.GET, 'GET')).json()
         workspace.subscription_status = 'active'
         expect(view.connections.map((entry: { id: string }) => entry.id)).toEqual(['rerun', 'cnx-claude'])
-        expect(view.default).toEqual({ connectionId: 'rerun', model: 'rerun-max', label: expect.any(String) })
-        expect(view.connections[0]).toMatchObject({ kind: 'included', status: 'connected', isDefault: true, summary: "20% of this month's credits used" })
+        expect(view.default).toBeNull()
+        expect(view.connections[0]).toMatchObject({ kind: 'included', status: 'connected', isDefault: false, summary: "20% of this month's credits used" })
         const opus = view.connections[1].models.find((model: { id: string }) => model.id === 'claude-opus-5-5')
-        expect(opus).toMatchObject({ enabled: true, locked: true })
+        expect(opus).toMatchObject({ enabled: true, locked: false })
         expect(view.addable.map((entry: { provider: string }) => entry.provider)).toEqual(['claude', 'codex', 'anthropic', 'openai', 'google', 'openrouter'])
         expect(view.addable[0]).toMatchObject({ kind: 'plan', suggestedName: 'Claude 2', guide: null })
         expect(view.addable[2].guide).toMatchObject({ title: 'How to get your Anthropic key' })
@@ -184,6 +179,11 @@ describe('OpenCode', () => {
         opencodeEnabled = true
         engine.supportsOpencode.mockResolvedValue(false)
         expect((await (await create()).json()).error).toContain('next update of this machine')
+        engine.supportsOpencode.mockResolvedValue(null)
+        const unreachable = (await (await create()).json()).error
+        expect(unreachable).toContain('Could not reach the machine')
+        expect(unreachable).not.toContain('next update')
+        expect(engine.createConnection).not.toHaveBeenCalled()
         engine.supportsOpencode.mockResolvedValue(true)
         expect(await (await create()).json()).toEqual({ connectionId: 'cnx-new' })
         expect(engine.createConnection).toHaveBeenLastCalledWith(conn, expect.objectContaining({ provider: 'opencode', keys: { OPENCODE_API_KEY: 'oc_sk_key' } }))
@@ -229,7 +229,13 @@ describe('custom endpoints', () => {
         expect((await create({})).status).toBe(400)
         engine.supportsCustomProvider.mockResolvedValue(false)
         expect((await (await create({ baseUrl: 'https://llm.acme.com/v1' })).json()).error).toContain('next update of this machine')
+        engine.supportsCustomProvider.mockResolvedValue(null)
+        const unreachable = (await (await create({ baseUrl: 'https://llm.acme.com/v1' })).json()).error
+        expect(unreachable).toContain('Could not reach the machine')
+        expect(unreachable).not.toContain('next update')
         expect(engine.createConnection).not.toHaveBeenCalled()
+        await expect(probeCustomEndpoint(7, { baseUrl: 'https://llm.acme.com/v1' })).rejects.toMatchObject({ code: 'workspaceMachineUnreachable', message: unreachable })
+        expect(engine.probeCustomEndpoint).not.toHaveBeenCalled()
     })
 
     it('refuse a private address on Moldwright Cloud and take it on a self-hosted install', async () => {
@@ -265,6 +271,15 @@ describe('POST /api/v1/ai-connections', () => {
         expect(engine.createConnection.mock.calls[0][1]).toMatchObject({ models: [] })
     })
 
+    it('reads the capability fresh at create, and says the machine is not answering when that read fails', async () => {
+        engine.supportsDefaultModels.mockResolvedValue(null)
+        const error = (await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'sk-ant-oat01-token' })).json()).error
+        expect(error).toContain('Could not reach the machine')
+        expect(error).not.toContain('next update')
+        expect(engine.supportsDefaultModels).toHaveBeenCalledWith(conn, { fresh: true })
+        expect(engine.createConnection).not.toHaveBeenCalled()
+    })
+
     it('refuses the code Claude shows in place of a token, and a key its provider turns down', async () => {
         const code = await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'abc#def' })
         expect(code.status).toBe(400)
@@ -286,16 +301,11 @@ describe('POST /api/v1/ai-connections', () => {
 })
 
 describe('PUT /api/v1/ai-connections/default', () => {
-    it('sets the pair, clears it back to Moldwright, and refuses a model the plan does not include', async () => {
+    it('sets the pair, and clears it back to Moldwright', async () => {
         expect((await send(defaultRoute.PUT, 'PUT', '/default', { connectionId: 'cnx-claude', model: 'claude-sonnet-4-6' })).status).toBe(204)
         expect(engine.setBoxDefault).toHaveBeenLastCalledWith(conn, { connectionId: 'cnx-claude', model: 'claude-sonnet-4-6' })
         expect((await send(defaultRoute.PUT, 'PUT', '/default', { connectionId: null, model: null })).status).toBe(204)
         expect(engine.setBoxDefault).toHaveBeenLastCalledWith(conn, null)
-        const { ModelNotEntitledError } = await import('@/app/api/_services/engine-plan.service')
-        assertModelEntitled.mockRejectedValue(new ModelNotEntitledError('claude-opus-5-5'))
-        const refused = await send(defaultRoute.PUT, 'PUT', '/default', { connectionId: 'cnx-claude', model: 'claude-opus-5-5' })
-        expect(refused.status).toBe(403)
-        expect(await refused.json()).toEqual({ error: 'This model is not included in your plan.' })
     })
 })
 

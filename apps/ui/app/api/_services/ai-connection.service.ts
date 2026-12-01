@@ -1,8 +1,6 @@
 import 'server-only'
 import type { WorkspaceContext } from '@/app/api/_auth/ownership'
-import { assertModelEntitled } from '@/app/api/_services/engine-plan.service'
 import { ensureWorkspaceEngine, findWorkspaceEngine, getWorkspaceConnection } from '@/app/api/_services/workspace-engine.service'
-import { isPremiumModelEntitled } from '@moldwright/cloud/billing'
 import { RERUN_CLOUD } from '@moldwright/cloud/edition'
 import {
     KEY_PROVIDERS,
@@ -11,11 +9,9 @@ import {
     providerGuide,
     providerPitch,
     creditResetPhrase,
-    effectiveDefault,
     isCreditExhausted,
     isCreditUsedUp,
     isModelEnabled,
-    isModelLocked,
     livePlanWindows,
     modelName,
     offeredModels,
@@ -94,7 +90,6 @@ export async function listAiConnections(workspaceId: number): Promise<BoxConnect
 }
 
 export async function setWorkspaceDefaultModel(workspaceId: number, pick: BoxDefault | null): Promise<void> {
-    await assertModelEntitled(pick?.model, workspaceId)
     await engineSetBoxDefault(await getWorkspaceConnection(workspaceId), pick)
 }
 
@@ -114,7 +109,7 @@ async function assertPublicBaseUrl(baseUrl: string | undefined): Promise<void> {
 }
 
 export async function isOpencodeOffered(conn: EngineConnection | null | undefined): Promise<boolean> {
-    return OPENCODE_ENABLED && !!conn && (await supportsOpencode(conn))
+    return OPENCODE_ENABLED && !!conn && (await supportsOpencode(conn)) === true
 }
 
 export async function isOpencodeOfferedTo(workspaceId: number): Promise<boolean> {
@@ -123,7 +118,7 @@ export async function isOpencodeOfferedTo(workspaceId: number): Promise<boolean>
 }
 
 export async function isCustomOffered(conn: EngineConnection | null | undefined): Promise<boolean> {
-    return !!conn && (await supportsCustomProvider(conn))
+    return !!conn && (await supportsCustomProvider(conn)) === true
 }
 
 export async function isCustomOfferedTo(workspaceId: number): Promise<boolean> {
@@ -131,11 +126,20 @@ export async function isCustomOfferedTo(workspaceId: number): Promise<boolean> {
 }
 
 
+function assertCapability(supported: boolean | null, needsUpdate: ErrorCode): void {
+    if (supported === null) throw new ConnectionInputError('workspaceMachineUnreachable')
+    if (!supported) throw new ConnectionInputError(needsUpdate)
+}
+
 async function assertProviderOffered(provider: CreateBoxConnectionInput['provider'], conn: EngineConnection): Promise<void> {
-    if (provider === 'custom' && !(await supportsCustomProvider(conn))) throw new ConnectionInputError('customNeedsUpdate')
+    if (provider === 'custom') assertCapability(await supportsCustomProvider(conn), 'customNeedsUpdate')
     if (provider !== 'opencode') return
     if (!OPENCODE_ENABLED) throw new ConnectionInputError('opencodeNotAvailable')
-    if (!(await supportsOpencode(conn))) throw new ConnectionInputError('opencodeNeedsUpdate')
+    assertCapability(await supportsOpencode(conn), 'opencodeNeedsUpdate')
+}
+
+async function assertDefaultModelsOffered(conn: EngineConnection): Promise<void> {
+    assertCapability(await supportsDefaultModels(conn, { fresh: true }), 'defaultModelsNeedsUpdate')
 }
 
 export async function createAiConnection(workspaceId: number, params: CreateBoxConnectionInput): Promise<BoxConnection> {
@@ -143,7 +147,7 @@ export async function createAiConnection(workspaceId: number, params: CreateBoxC
     await assertPublicBaseUrl(params.baseUrl)
     const conn = await connectionForCreate(workspaceId)
     await assertProviderOffered(params.provider, conn)
-    if (params.models === undefined && !(await supportsDefaultModels(conn))) throw new ConnectionInputError('defaultModelsNeedsUpdate')
+    if (params.models === undefined) await assertDefaultModelsOffered(conn)
     const keyProblem = await providerKeyProblem(params.provider, params.keys, params.baseUrl)
     if (keyProblem) throw new ConnectionInputError(keyProblem.code, keyProblem.params)
     return engineCreateConnection(conn, params)
@@ -152,7 +156,7 @@ export async function createAiConnection(workspaceId: number, params: CreateBoxC
 export async function probeCustomEndpoint(workspaceId: number, input: CustomProbeInput): Promise<CustomProbeResult> {
     await assertPublicBaseUrl(input.baseUrl)
     const conn = await connectionForCreate(workspaceId)
-    if (!(await supportsCustomProvider(conn))) throw new ConnectionInputError('customNeedsUpdate')
+    assertCapability(await supportsCustomProvider(conn), 'customNeedsUpdate')
     return engineProbeCustomEndpoint(conn, input)
 }
 
@@ -221,7 +225,7 @@ async function takenNames(workspaceId: number): Promise<string[]> {
     return (await engineListConnections(engine.conn)).connections.map(connection => connection.name)
 }
 
-function connectionView(source: BoxConnection, list: BoxConnectionsList, credit: MoldwrightCredit, premiumAllowed: boolean, t: SourceCopy, locale: string): AiConnectionView {
+function connectionView(source: BoxConnection, list: BoxConnectionsList, credit: MoldwrightCredit, t: SourceCopy, locale: string): AiConnectionView {
     const status = !source.connected || source.credentialRejected ? 'reconnect' : isCreditExhausted(source, credit) ? 'credit_used_up' : 'connected'
     return {
         id: source.id,
@@ -231,13 +235,13 @@ function connectionView(source: BoxConnection, list: BoxConnectionsList, credit:
         status,
         credentialOnFile: source.connected,
         summary: sourceSummary(source, credit, t, locale),
-        isDefault: effectiveDefault(list.default).connectionId === source.id,
+        isDefault: list.default?.connectionId === source.id,
         models: offeredModels(source).map(model => ({
             id: model.id,
             label: model.label,
             description: modelDescription(source, model.id, t),
             enabled: isModelEnabled(source, model.id),
-            locked: isModelLocked(source.id, model.id, premiumAllowed),
+            locked: false,
         })),
         baseUrl: source.baseUrl ?? '',
         extraModels: source.extraModels,
@@ -249,14 +253,12 @@ export async function readAiConnectionsView(ctx: WorkspaceContext): Promise<AiCo
     const engine = await findWorkspaceEngine(ctx.workspace.id)
     const list = engine ? await renameAliasedModels(engine.conn, await engineListConnections(engine.conn)) : { connections: [], default: null }
     const credit = moldwrightCreditOf(ctx.workspace)
-    const premiumAllowed = isPremiumModelEntitled(ctx.workspace)
-    const pick = effectiveDefault(list.default)
     const taken = list.connections.map(connection => connection.name)
     const locale = await recipientLocale(ctx.supabase, ctx.userId, ctx.workspace.id)
     const t = await translatorFor(locale, 'connections')
     return {
-        connections: pinFirst(list.connections, connection => connection.id === RERUN_CONNECTION_ID).map(source => connectionView(source, list, credit, premiumAllowed, t, locale)),
-        default: { ...pick, label: modelName(pick.connectionId, pick.model) },
+        connections: pinFirst(list.connections, connection => connection.id === RERUN_CONNECTION_ID).map(source => connectionView(source, list, credit, t, locale)),
+        default: list.default ? { ...list.default, label: modelName(list.default.connectionId, list.default.model) } : null,
         credit: { percent: credit.percent, usedUp: isCreditUsedUp(credit), backOn: creditResetPhrase(credit, t, locale) },
         addable: [...planProviders(await isOpencodeOffered(engine?.conn)), ...keyProviders(await isCustomOffered(engine?.conn))].map(provider => ({
             provider,

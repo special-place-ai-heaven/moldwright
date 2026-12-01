@@ -1,11 +1,11 @@
 import { clearPresence, touchPresence, touchSandboxActivity } from '@/app/api/_services/presence.service'
+import { readSettledUser } from '@/lib/auth/two-step/gate'
 import { createClient } from '@/supabase/server'
 
 async function currentUserId(): Promise<string | null> {
-    const supabase = await createClient()
-    const { data } = await supabase.auth.getUser()
-    if (!data.user || data.user.is_anonymous) return null
-    return data.user.id
+    const user = await readSettledUser(await createClient())
+    if (!user || user.is_anonymous) return null
+    return user.id
 }
 
 export async function POST(): Promise<Response> {

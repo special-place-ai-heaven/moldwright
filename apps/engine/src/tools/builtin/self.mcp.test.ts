@@ -11,6 +11,7 @@ type Probe = { ok: boolean; transport: string; toolNames: string[]; error?: stri
 const mocks = vi.hoisted(() => ({
     probes: new Map<string, Probe>(),
     probed: [] as Array<{ agentId: string; name: string; env: Record<string, string> }>,
+    probeTimeouts: [] as Array<number | undefined>,
     auth: {
         discoverDeviceAuth: vi.fn(),
         startDeviceFlow: vi.fn(),
@@ -24,8 +25,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../mcp.js', async importOriginal => ({
     ...(await importOriginal<typeof import('../mcp.js')>()),
-    probeMcp: async (agentId: string, server: { name: string }, env: Record<string, string>) => {
-        mocks.probed.push({ agentId, name: server.name, env })
+    probeMcp: async (agent: { id: string; env: Record<string, string> }, server: { name: string }, opts: { timeoutMs?: number }) => {
+        mocks.probed.push({ agentId: agent.id, name: server.name, env: agent.env })
+        mocks.probeTimeouts.push(opts.timeoutMs)
         return mocks.probes.get(server.name) ?? { ok: true, transport: 'http', toolNames: [] }
     },
 }))
@@ -42,6 +44,7 @@ const { agentConfigSchema } = await import('../../agents/types.js')
 const { writeAgentConfig } = await import('../../agents/config-write.js')
 const { getAgent } = await import('../../agents/registry.js')
 const { agentDir, configPath, soulPath, workspaceDir } = await import('../../config/paths.js')
+const { MCP_STATUS_TIMEOUT_MS } = await import('../mcp-status.js')
 
 const id = 'self-mcp-agent'
 const agentEnv = { LINEAR_KEY: 'k' }
@@ -70,6 +73,7 @@ beforeAll(async () => {
 beforeEach(async () => {
     mocks.probes.clear()
     mocks.probed.length = 0
+    mocks.probeTimeouts.length = 0
     await mkdir(agentDir(id), { recursive: true })
     await writeFile(soulPath(id), 'Old soul\n', 'utf8')
     await seedServers([])
@@ -241,6 +245,7 @@ describe('mcp_login_complete', () => {
         expect(mocks.auth.saveToken).toHaveBeenCalledWith(id, 'linear', { ...token, origin: 'https://l.example' })
         expect(mocks.auth.clearPending).toHaveBeenCalledWith(id, 'linear')
         expect(out).toBe('Signed in to "linear". 1 tools now available: linear_search. Active from your next message onward.')
+        expect(mocks.probeTimeouts).toEqual([MCP_STATUS_TIMEOUT_MS])
     })
 
     it('says when the connection still fails after sign-in', async () => {
@@ -283,6 +288,7 @@ describe('mcp_status', () => {
         mocks.probes.set('local', { ok: false, transport: 'stdio', toolNames: [], error: 'spawn npx ENOENT' })
         expect((await call('mcp_status', {})).split('\n')).toEqual(['connected linear (http): 2 tools — linear_a, linear_b', 'failed local (stdio): spawn npx ENOENT'])
         expect(mocks.probed.every(p => p.env === agentEnv)).toBe(true)
+        expect(mocks.probeTimeouts).toEqual([MCP_STATUS_TIMEOUT_MS, MCP_STATUS_TIMEOUT_MS])
     })
 
     it('sends a server that asks for sign-in to the Connect card', async () => {

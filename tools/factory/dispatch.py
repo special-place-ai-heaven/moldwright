@@ -22,7 +22,6 @@ import failures
 import flow
 from gist import gist
 import followups
-import gatefiles
 import handover
 import holds
 import inboxsort
@@ -2086,6 +2085,23 @@ class Dispatcher:
             return gist(j["not_met"], 200)
         return blocked_reason(out)
 
+    def base_tip(self, ref):
+        try:
+            o = json.loads(self.gh(["api", "repos/%s/git/ref/heads/%s" % (self.repo, ref)])).get("object") or {}
+        except Exception:
+            return None
+        sha = o.get("sha")
+        return sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+    def gate_job(self, j):
+        if not (j.get("base") and j.get("head")):
+            return True
+        try:
+            import gate
+            return bool(gate.changed_gatefiles(self.repo, (j["base"],), j["head"]))
+        except Exception:
+            return True
+
     def start(self, j, agent, step, state, copy=1, **kw):
         j.update(kw, sending_step=step, attempt=j.pop("retry_attempt", 1))
         self.send(j, agent, step, self.message(dict(j, state=state)), state, copy)
@@ -2305,7 +2321,8 @@ class Dispatcher:
         elif st == "review_wait":
             if self.conflicts(j):
                 return
-            head = json.loads(self.gh(["pr", "view", str(j["pr"]), "-R", self.repo, "--json", "headRefOid"]))["headRefOid"]
+            view = json.loads(self.gh(["pr", "view", str(j["pr"]), "-R", self.repo, "--json", "headRefOid,baseRefName"]))
+            head = view["headRefOid"]
             if self.cfg.get("fast_checks") and not self.fast_checks_ready(j, head):
                 return
             accepted = j.get("first_accept") or {}
@@ -2316,7 +2333,8 @@ class Dispatcher:
                 return
             r = got[0]
             self.start(j, r, "review %d of #%s at %s" % (j["round"], j["pr"], head[:7]), "reviewing",
-                       copy=got[1], reviewer=r, head=head, pool=pool, first_accept=accepted if first else None)
+                       copy=got[1], reviewer=r, head=head, base=self.base_tip(view.get("baseRefName") or "dev"), pool=pool,
+                       first_accept=accepted if first else None)
         elif st == "reviewing":
             out = self.finished_run(j)
             if out is None:
@@ -2342,7 +2360,7 @@ class Dispatcher:
             accept = bool(re.match(r"VERDICT:\s*ACCEPT", verdict)) and not stale
             first = j.get("first_accept") or {}
             second = accept and first.get("head") == j["head"] and first.get("by") != j.get("reviewer")
-            if accept and not second and gatefiles.touched(j.get("paths"), gatefiles.load()):
+            if accept and not second and self.gate_job(j):
                 name = self.names.get(j.get("reviewer"), j.get("reviewer"))
                 self.to(j, "review_wait", "accepted at %s by %s; Files name a gate file, so a second reviewer is asked" % (j["head"][:7], name),
                         first_accept={"head": j["head"], "by": j.get("reviewer")})

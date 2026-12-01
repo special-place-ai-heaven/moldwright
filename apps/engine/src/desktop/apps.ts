@@ -1,14 +1,9 @@
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import type { DesktopApp } from '@moldwright/contracts'
-import { workspaceDir } from '../config/paths.js'
+import { HttpError } from '../lib/errors.js'
 import { windowClassOf } from './panels.js'
-import { desktopEnv, ensureDesktop, trackDesktopChild } from './session.js'
+import { desktopEnv, ensureDesktop } from './session.js'
 import { startTakeover } from './takeover.js'
-
-const COMMANDS: Record<Exclude<DesktopApp, 'browser'>, { command: string; args: (root: string) => string[] }> = {
-    files: { command: 'thunar', args: root => [root] },
-    terminal: { command: 'xfce4-terminal', args: root => [`--working-directory=${root}`] },
-}
 
 function raiseExisting(windowClass: string, env: NodeJS.ProcessEnv): Promise<boolean> {
     return new Promise(done => {
@@ -21,13 +16,9 @@ function raiseExisting(windowClass: string, env: NodeJS.ProcessEnv): Promise<boo
 }
 
 export async function openDesktopApp(agentId: string, app: DesktopApp): Promise<void> {
+    if (app !== 'browser') throw new HttpError(403, 'The desktop opens only the browser: the terminal and the file manager would run outside the coworker sandbox.', 'desktop_app_refused')
     const { display } = await ensureDesktop(agentId)
     const env = desktopEnv(display)
     if (await raiseExisting(windowClassOf(app), env)) return
     if (app === 'browser') return startTakeover(agentId, undefined, { endWhenUnwatched: true })
-    const { command, args } = COMMANDS[app]
-    const root = workspaceDir(agentId)
-    const child = spawn(command, args(root), { stdio: 'ignore', env, cwd: root })
-    child.once('error', () => {})
-    trackDesktopChild(agentId, child)
 }

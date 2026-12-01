@@ -44,7 +44,7 @@ export function SourceStatus({ source, credit }: { source: BoxConnection; credit
     )
 }
 
-export function SourceAvatar({ provider, size = 'md' }: { provider: string; size?: 'sm' | 'md' }) {
+export function SourceAvatar({ provider, size = 'md' }: { provider?: string; size?: 'sm' | 'md' }) {
     return (
         <span className={cn('flex shrink-0 items-center justify-center rounded-md border bg-background', size === 'sm' ? 'size-7' : 'size-9')}>
             <ProviderIcon provider={provider} className={size === 'sm' ? 'size-3.5' : 'size-4.5'} />

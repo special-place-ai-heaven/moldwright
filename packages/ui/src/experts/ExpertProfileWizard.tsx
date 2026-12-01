@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { EXPERT_PROFILE_OPTIONS } from '@moldwright/contracts'
 import { useForm, useWatch, type Path } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowLeft, Building2, Star, UserRoundIcon, type LucideIcon } from '../icons'
@@ -14,7 +15,7 @@ import { Field } from '../forms'
 import { StepTransition, StepperBar, useStepper } from '../steps'
 import { ExpertImageFields } from './ExpertImageFields'
 import { ExpertProfilePreview } from './ExpertProfilePreview'
-import { availabilityDot, badgeFromType, BUDGET_OPTIONS, LANGUAGE_OPTIONS, SKILL_OPTIONS } from './options'
+import { availabilityDot, badgeFromType } from './options'
 import { EXPERT_AVAILABILITIES, EXPERT_TYPES, buildEditExpertSchema, type EditExpertValues } from './schema'
 import { initialsFromName, type Expert, type ExpertUpload, type OwnerExpert } from './types'
 import { useKitTranslations } from '../locale'
@@ -275,7 +276,7 @@ export function ExpertProfileWizard({ expert, bannerOptions, uploadAvatar, uploa
                                         name="budget"
                                         render={({ field }) => (
                                             <FormItem>
-                                                <Select label={t('experts.wizard.budget')} optional options={BUDGET_OPTIONS} value={field.value} onChange={field.onChange} placeholder={t('experts.wizard.budgetPlaceholder')} />
+                                                <Select label={t('experts.wizard.budget')} optional options={EXPERT_PROFILE_OPTIONS.budgets} value={field.value} onChange={field.onChange} placeholder={t('experts.wizard.budgetPlaceholder')} />
                                             </FormItem>
                                         )}
                                     />
@@ -289,7 +290,7 @@ export function ExpertProfileWizard({ expert, bannerOptions, uploadAvatar, uploa
                                         name="skills"
                                         render={({ field }) => (
                                             <FormItem>
-                                                <MultiSelect label={t('experts.wizard.skills')} optional options={SKILL_OPTIONS} value={field.value} onChange={field.onChange} placeholder={t('experts.wizard.skillsPlaceholder')} />
+                                                <MultiSelect label={t('experts.wizard.skills')} optional options={EXPERT_PROFILE_OPTIONS.skills} value={field.value} onChange={field.onChange} placeholder={t('experts.wizard.skillsPlaceholder')} />
                                             </FormItem>
                                         )}
                                     />
@@ -299,7 +300,7 @@ export function ExpertProfileWizard({ expert, bannerOptions, uploadAvatar, uploa
                                         name="languages"
                                         render={({ field }) => (
                                             <FormItem>
-                                                <MultiSelect label={t('experts.wizard.languages')} optional options={LANGUAGE_OPTIONS} value={field.value} onChange={field.onChange} placeholder={t('experts.wizard.languagesPlaceholder')} />
+                                                <MultiSelect label={t('experts.wizard.languages')} optional options={EXPERT_PROFILE_OPTIONS.languages} value={field.value} onChange={field.onChange} placeholder={t('experts.wizard.languagesPlaceholder')} />
                                             </FormItem>
                                         )}
                                     />

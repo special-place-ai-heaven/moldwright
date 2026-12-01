@@ -3,10 +3,8 @@
 import { updateAgentConfigAction } from '@/app/api/_actions/agent.actions'
 import { patchAgentModel, useAgentContext } from '@/hooks/useAgentContext'
 import { useWorkspaceConnections } from '@/hooks/useWorkspaceConnections'
-import { isPremiumModelEntitled } from '@moldwright/cloud/billing'
 import type { BoxDefault } from '@/lib/engine/types'
 import type { EngineProvider } from '@/lib/engine/types'
-import { useSession } from '@/supabase/session/SessionProvider'
 import { useTranslations } from 'next-intl'
 import { useCallback, useMemo } from 'react'
 import { connectionGroups, type ConnectionGroup } from '@/lib/engine/model-groups'
@@ -16,9 +14,7 @@ export type { ConnectionGroup } from '@/lib/engine/model-groups'
 export function useAvailableModels(agentId: string) {
     const { context, loaded } = useAgentContext(agentId)
     const { connections, boxDefault, loading: connectionsLoading, failed: connectionsFailed, refresh: refreshConnections } = useWorkspaceConnections()
-    const { workspace } = useSession()
     const tConnections = useTranslations('connections')
-    const premiumAllowed = !workspace || isPremiumModelEntitled(workspace)
 
     const agentModel = context?.model
     const pin = { connectionId: agentModel?.connectionId ?? null, model: agentModel?.model ?? null }
@@ -27,7 +23,7 @@ export function useAvailableModels(agentId: string) {
 
     const loading = connectionsLoading || (!connectionsFailed && (!loaded || !agentModel?.loaded))
 
-    const availableGroups = useMemo(() => connectionGroups(connections, premiumAllowed, tConnections), [connections, premiumAllowed, tConnections])
+    const availableGroups = useMemo(() => connectionGroups(connections, tConnections), [connections, tConnections])
     const connectionOf = useCallback(
         (model: string | null | undefined, preferred?: string | null): ConnectionGroup | undefined => {
             if (!model) return undefined

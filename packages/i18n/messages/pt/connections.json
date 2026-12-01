@@ -74,31 +74,31 @@
         "guide": {
             "anthropic": {
                 "title": "Como obter sua chave da Anthropic",
-                "step1": "Abra o [Anthropic Console](https://console.anthropic.com/settings/keys) e entre.",
+                "step1": "Abra o [Anthropic Console]({url}) e entre.",
                 "step2": "Clique em **Create Key** e dê um nome, por exemplo \"Moldwright\".",
                 "step3": "Copie a chave (ela começa com `sk-ant-`) e cole acima. Ela só aparece uma vez."
             },
             "openai": {
                 "title": "Como obter sua chave da OpenAI",
-                "step1": "Abra [OpenAI API keys](https://platform.openai.com/api-keys) e entre.",
+                "step1": "Abra [OpenAI API keys]({url}) e entre.",
                 "step2": "Clique em **Create new secret key** e dê um nome, por exemplo \"Moldwright\".",
                 "step3": "Copie a chave (ela começa com `sk-`) e cole acima. Ela só aparece uma vez."
             },
             "google": {
                 "title": "Como obter sua chave do Google",
-                "step1": "Abra o [Google AI Studio](https://aistudio.google.com/apikey) e entre com sua conta Google.",
+                "step1": "Abra o [Google AI Studio]({url}) e entre com sua conta Google.",
                 "step2": "Clique em **Create API key** e escolha um projeto do Google Cloud.",
                 "step3": "Copie a chave e cole acima."
             },
             "openrouter": {
                 "title": "Como obter sua chave do OpenRouter",
-                "step1": "Abra [OpenRouter keys](https://openrouter.ai/keys) e entre.",
+                "step1": "Abra [OpenRouter keys]({url}) e entre.",
                 "step2": "Clique em **Create API Key** e adicione créditos se o seu saldo estiver zerado.",
                 "step3": "Copie a chave (ela começa com `sk-or-`) e cole acima. Ela só aparece uma vez."
             },
             "opencode": {
                 "title": "Como obter sua chave do OpenCode",
-                "step1": "Abra o [OpenCode](https://opencode.ai/auth) e entre.",
+                "step1": "Abra o [OpenCode]({url}) e entre.",
                 "step2": "Assine o **OpenCode Go** ou adicione créditos para usar os modelos Console.",
                 "step3": "Crie uma chave de API, copie (ela começa com `oc_sk_`) e cole acima."
             }
@@ -213,7 +213,10 @@
         "matches": "{count, plural, one {# resultado} other {# resultados}}",
         "noMatch": "Nenhum modelo corresponde a “{query}”.",
         "noneListed": "Esta fonte ainda não listou nenhum modelo. Eles aparecem aqui quando ela responder.",
-        "noneOffered": "Esta assinatura ainda não oferece nenhum modelo. Os modelos chegam com a próxima atualização desta máquina."
+        "noneOffered": "Esta assinatura ainda não oferece nenhum modelo. Os modelos chegam com a próxima atualização desta máquina.",
+        "defaultList": "Estes são os modelos habituais desta fonte.",
+        "defaultListPending": "Estes são os modelos habituais desta fonte; a lista dela os substitui se for carregada.",
+        "hiddenNeedsUpdate": "Um modelo que você desativar poderá ser reativado depois da próxima atualização desta máquina."
     },
     "opencode": {
         "goTitle": "Incluído no OpenCode Go",
@@ -260,6 +263,8 @@
             "keys": "Pague direto ao seu provedor, por token."
         },
         "default": {
+            "none": "Nenhum modelo padrão salvo",
+            "noneHint": "Escolha o modelo dos coworkers sem modelo próprio.",
             "via": "Via {source}. Os coworkers sem modelo próprio rodam nele.",
             "pausedPick": "Os créditos Moldwright estão pausados, então os coworkers sem modelo próprio também estão. Escolha outro modelo para mantê-los funcionando.",
             "pausedAdd": "Os créditos Moldwright estão pausados, então os coworkers sem modelo próprio também estão. Adicione um plano ou uma chave de API para mantê-los funcionando.",

@@ -29,7 +29,7 @@ export function DefaultModelPicker({ view, onPick, onBack }: { view: AiConnectio
                                         label={model.label}
                                         description={model.description}
                                         locked={model.locked}
-                                        selected={view.default.connectionId === connection.id && view.default.model === model.id}
+                                        selected={view.default?.connectionId === connection.id && view.default.model === model.id}
                                         leading={<ProviderLogo provider={connection.provider} size={18} />}
                                         onPress={() => onPick({ connectionId: connection.id, model: model.id })}
                                     />

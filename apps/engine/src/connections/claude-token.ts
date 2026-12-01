@@ -1,3 +1,4 @@
+import { CLAUDE_OAUTH_CLIENT_ID, CLAUDE_OAUTH_TOKEN_URL } from '@moldwright/contracts'
 import { connectionEnvPath } from '../config/paths.js'
 import { readEnvFile, writeEnvFile } from '../lib/env-file.js'
 import { logger } from '../lib/logger.js'
@@ -5,8 +6,6 @@ import { forgetCredentialRejected, isCredentialRejected, recordCredentialRejecte
 import { forInvokedCredential } from './current-connection.js'
 import type { LoadedConnection } from './types.js'
 
-const CLAUDE_OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
-const CLAUDE_OAUTH_TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
 const REFRESH_SKEW_MS = 5 * 60_000
 const IDLE_REFRESH_WINDOW_MS = 4 * 3_600_000
 const IDLE_RETRY_BACKOFF_MS = 10 * 60_000

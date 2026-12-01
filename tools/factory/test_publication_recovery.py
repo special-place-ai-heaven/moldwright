@@ -87,7 +87,7 @@ class Repository:
             self.activity.insert(0, created_activity(body['ref'], body['sha']))
             self.git('update-ref', body['ref'], body['sha'], '0' * 40)
         elif path == '/pulls':
-            side = {'repo':{'full_name':self.repo}}
+            side = {'repo':{'full_name':self.repo, 'id':77}}
             self.pulls.append(dict(id=15, number=7, user={'login':'moldwright-factory[bot]', 'id':21}, state='open', draft=False, body=body['body'], title=body['title'],
                                    head=dict(side, ref=body['head'], sha=self.git('rev-parse', body['head'])), base=dict(side, ref=body['base'], sha=self.git('rev-parse', body['base']))))
         elif path == '/statuses/' + self.heads['A']:
@@ -182,6 +182,10 @@ class Publication(Batch):
                             'api --paginate --jq .check_runs[] ' + repo + '/commits/' + head + '/check-runs?per_page=100': json.dumps(check),
                             'api ' + repo + ' --jq .default_branch': 'dev',
                             'run view 6 -R ' + self.repo.repo + ' --log --job 61': 'OK'})
+            base, tree = self.repo.base, [{'name': '.github', 'type': 'dir', 'sha': 'a' * 40}]
+            answers.update({'api ' + repo + '/git/ref/heads/dev': json.dumps({'object': {'type': 'commit', 'sha': base}}),
+                            'api ' + repo + '/compare/' + base + '...' + head: json.dumps({'merge_base_commit': {'sha': base}}),
+                            'api ' + repo + '/contents/?ref=' + base: json.dumps(tree), 'api ' + repo + '/contents/?ref=' + head: json.dumps(tree)})
             for ref in ('dev', self.repo.base):
                 answers['api -i -H Accept: application/vnd.github.raw+json ' + repo + '/contents/tools/factory/roster.json?ref=' + ref] = 'HTTP/2 404\n\n'
             gh.with_suffix('.json').write_text(json.dumps(answers))

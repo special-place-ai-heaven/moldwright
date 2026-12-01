@@ -1,12 +1,13 @@
 import { z } from 'zod'
 
-import { BUDGET_OPTIONS, EXPERT_AVAILABILITIES, EXPERT_STATUSES, EXPERT_TYPES, LANGUAGE_OPTIONS, SKILL_OPTIONS } from '@moldwright/ui/experts/options'
+import { EXPERT_PROFILE_OPTIONS } from '@moldwright/contracts'
+import { EXPERT_AVAILABILITIES, EXPERT_STATUSES, EXPERT_TYPES } from '@moldwright/ui/experts/options'
 
 import { isValidTimeZone } from './schedule/window'
 
-const budgetValues: readonly string[] = BUDGET_OPTIONS
-const skillValues: readonly string[] = SKILL_OPTIONS
-const languageValues: readonly string[] = LANGUAGE_OPTIONS
+const budgetValues: readonly string[] = EXPERT_PROFILE_OPTIONS.budgets
+const skillValues: readonly string[] = EXPERT_PROFILE_OPTIONS.skills
+const languageValues: readonly string[] = EXPERT_PROFILE_OPTIONS.languages
 
 export const adminExpertSchema = z.object({
     name: z.string().trim().min(1, 'Name is required'),

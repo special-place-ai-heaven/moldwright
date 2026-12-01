@@ -24,7 +24,7 @@ const GROUP_OR_OTHER_WRITE = 0o022
 
 const execFileAsync = promisify(execFile)
 
-const probeSecrets: Check = async () => runSecretProbe({ targets: await secretProbeTargets() })
+export const probeSecrets: Check = async () => runSecretProbe({ targets: await secretProbeTargets() })
 
 let status: SandboxStatus = { available: false, code: 'selftest_pending', reason: 'the sandbox selftest has not run', checkedAt: null }
 

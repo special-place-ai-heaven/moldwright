@@ -1,9 +1,9 @@
 import { moldwrightCreditTotalMicros, type MoldwrightCreditColumns } from '@moldwright/cloud/billing'
 import { modelLabel, modelPower, type CatalogModel } from '@/lib/engine/models'
-import type { BoxConnection, BoxDefault } from '@/lib/engine/types'
+import type { BoxConnection } from '@/lib/engine/types'
 import { shortUntil } from '@/lib/time'
 import { formatNumber, shortDate } from '@moldwright/i18n/format'
-import { PROVIDER_LABELS, RERUN_CONNECTION_ID, RERUN_MODEL, RERUN_MODELS, RERUN_TIERS, OPENCODE_SNAPSHOT, canonicalModelId, cliServesModel, isFreeOpencodeModel, isPremiumModel, opencodePlanOf, opencodeServesModel, toProviderModel, type OpencodePlan, type ProviderModel, type PlanLimitWindow, type Provider, type MoldwrightTier } from '@moldwright/contracts'
+import { PROVIDER_API_KEY_URLS, PROVIDER_LABELS, RERUN_CONNECTION_ID, RERUN_MODEL, RERUN_MODELS, RERUN_TIERS, RERUN_TIER_PICKER, OPENCODE_SNAPSHOT, canonicalModelId, cliServesModel, isFreeOpencodeModel, opencodePlanOf, opencodeServesModel, type OpencodePlan, type ProviderModel, type PlanLimitWindow, type Provider, type MoldwrightTier } from '@moldwright/contracts'
 
 export type SourceKind = 'included' | 'plan' | 'key'
 
@@ -56,7 +56,7 @@ export function providerPitch(provider: AddableProvider, t: SourceCopy): { title
 }
 
 export function providerGuide(provider: GuidedProvider, t: SourceCopy): { title: string; steps: string } {
-    const steps = ([1, 2, 3] as const).map(step => `${step}. ${t(`sources.guide.${provider}.step${step}`)}`)
+    const steps = ([1, 2, 3] as const).map(step => `${step}. ${t(`sources.guide.${provider}.step${step}`, { url: PROVIDER_API_KEY_URLS[provider] })}`)
     return { title: t(`sources.guide.${provider}.title`), steps: steps.join('\n') }
 }
 
@@ -69,16 +69,6 @@ export const KEY_PROVIDERS: KeyProvider[] = ['anthropic', 'openai', 'google', 'o
 
 export function keyProviders(customOffered: boolean): AddableProvider[] {
     return customOffered ? [...KEY_PROVIDERS, 'custom'] : KEY_PROVIDERS
-}
-
-export const PLAN_LABELS: Partial<Record<AddableProvider, string>> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }
-
-const PLAN_NAMES: Partial<Record<Provider, string>> = { claude: 'Claude', codex: 'ChatGPT', opencode: 'OpenCode' }
-
-export const RERUN_FALLBACK: BoxDefault = { connectionId: RERUN_CONNECTION_ID, model: RERUN_MODEL }
-
-export function effectiveDefault(boxDefault: BoxDefault | null): BoxDefault {
-    return boxDefault ?? RERUN_FALLBACK
 }
 
 export type MoldwrightCredit = { usedMicros: number; budgetMicros: number; resetAt: string | null; percent: number; paused?: boolean }
@@ -98,10 +88,8 @@ export function creditResetPhrase(credit: MoldwrightCredit, t: SourceCopy, local
     return credit.resetAt ? t('sources.creditBackOn', { date: shortDate(credit.resetAt, locale) }) : t('sources.creditBackNextMonth')
 }
 
-const HIDDEN_RERUN_MODELS = new Set<string>([RERUN_MODELS.fast, RERUN_MODELS.smart])
-
 export function isHiddenModel(connectionId: string, model: string): boolean {
-    return connectionId === RERUN_CONNECTION_ID && HIDDEN_RERUN_MODELS.has(model)
+    return connectionId === RERUN_CONNECTION_ID && RERUN_TIERS.some(tier => RERUN_MODELS[tier] === model && !RERUN_TIER_PICKER[tier].offered)
 }
 
 function catalogOf(source: BoxConnection): CatalogModel[] {
@@ -130,18 +118,11 @@ export function modelName(connectionId: string, model: string) {
     return connectionId === RERUN_CONNECTION_ID && canonicalModelId(model) !== RERUN_MODEL ? `Moldwright ${modelLabel(model)}` : modelLabel(model)
 }
 
-export function isModelLocked(connectionId: string, model: string, premiumAllowed: boolean): boolean {
-    if (premiumAllowed) return false
-    return (connectionId === RERUN_CONNECTION_ID && model === RERUN_MODELS.smart) || isPremiumModel(model)
-}
-
 export function cliUnavailableReason(connection: Pick<BoxConnection, 'provider' | 'cliModels'> & Partial<Pick<BoxConnection, 'providerModels'>>, model: string, t: SourceCopy): string | undefined {
     if (!opencodeServesModel(connection.provider, connection.providerModels, model)) return t('sources.unavailable.opencodeRetired')
     if (cliServesModel(connection.provider, connection.cliModels, model)) return undefined
     return connection.cliModels?.outdated ? t('sources.unavailable.codexOutdated') : t('sources.unavailable.notInChatgptPlan')
 }
-
-export const PREMIUM_MODEL_BILLING_TRIGGER = 'premium_model'
 
 const RERUN_TIER_DESCRIPTION: Partial<Record<MoldwrightTier, 'fast' | 'smart'>> = { fast: 'fast', smart: 'smart' }
 
@@ -149,8 +130,7 @@ export function opencodePlanDescription(connection: Pick<BoxConnection, 'provide
     if (connection.provider !== 'opencode') return undefined
     const plan = opencodePlanOf(model)
     if (!plan) return undefined
-    const catalog = connection.providerModels ?? OPENCODE_SNAPSHOT.map(toProviderModel)
-    const info = catalog.find(entry => entry.id === model)
+    const info = connection.providerModels?.find(entry => entry.id === model)
     return t(`sources.opencodePlan.${info && isFreeOpencodeModel(info.price) ? 'free' : plan}`)
 }
 
@@ -169,12 +149,12 @@ export type OpencodeModelRow = { id: string; label: string; plan: OpencodePlan; 
 const SNAPSHOT_IDS = new Set(OPENCODE_SNAPSHOT.map(model => model.id))
 
 export function opencodeModelRows(source: BoxConnection, t: SourceCopy): OpencodeModelRow[] {
-    const catalog = source.providerModels ?? OPENCODE_SNAPSHOT.map(toProviderModel)
+    const catalog = source.providerModels ?? []
     const listed = new Set(catalog.map(model => model.id))
-    const retired = source.models.filter(id => !listed.has(id) && opencodePlanOf(id))
+    const unlisted = [...new Set([...source.models, ...source.extraModels])].filter(id => !listed.has(id) && opencodePlanOf(id))
     const rows = [
         ...catalog.map(info => ({ id: info.id, label: info.label, plan: info.plan, info, isNew: !SNAPSHOT_IDS.has(info.id), free: isFreeOpencodeModel(info.price) })),
-        ...retired.map(id => ({ id, label: modelLabel(id), plan: opencodePlanOf(id)!, info: null, isNew: false, free: false })),
+        ...unlisted.map(id => ({ id, label: modelLabel(id), plan: opencodePlanOf(id)!, info: null, isNew: false, free: false })),
     ]
     return rows.map(row => ({ ...row, enabled: isModelEnabled(source, row.id), unavailable: cliUnavailableReason(source, row.id, t) }))
 }
@@ -274,7 +254,7 @@ export function sourceSummary(source: BoxConnection, credit: MoldwrightCredit, t
 }
 
 export function suggestName(provider: Provider, taken: string[]): string {
-    return uniqueName(PLAN_NAMES[provider] ?? PROVIDER_LABELS[provider], taken)
+    return uniqueName(PROVIDER_LABELS[provider], taken)
 }
 
 export function uniqueName(base: string, taken: string[]): string {

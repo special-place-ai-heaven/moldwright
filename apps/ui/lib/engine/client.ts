@@ -10,7 +10,6 @@ import {
     type CustomProbeInput,
     type CustomProbeResult,
     takeoverResultSchema,
-    type DesktopApp,
     type DesktopStatus,
     type TakeoverResult,
     ENGINE_CAPABILITY_FILES_STREAM,
@@ -31,7 +30,6 @@ import {
     agentDuplicateResultSchema,
     agentImportResultSchema,
     type AgentArchivePlan,
-    type BoxPlan,
     type AgentDuplicateResult,
     type AgentImportResult,
     type ForemanBrief,
@@ -214,10 +212,6 @@ export async function setBoxDefault(conn: EngineConnection, pick: BoxDefault | n
         return
     }
     await request(conn, '/connections/default', { method: 'PUT', body: JSON.stringify(pick) }, () => undefined)
-}
-
-export async function setBoxPlan(conn: EngineConnection, plan: BoxPlan): Promise<void> {
-    await request(conn, '/plan', { method: 'PUT', body: JSON.stringify(plan) }, () => undefined)
 }
 
 export async function createConnection(conn: EngineConnection, params: CreateBoxConnectionInput): Promise<BoxConnection> {
@@ -611,51 +605,51 @@ function parseEngineError(body: string): string | null {
 const CAPABILITIES_TTL_MS = 5 * 60 * 1000
 const capabilityCache = new Map<string, { caps: Set<string>; at: number }>()
 
-async function engineCapabilities(conn: EngineConnection): Promise<Set<string>> {
+async function engineCapabilities(conn: EngineConnection, { fresh = false }: { fresh?: boolean } = {}): Promise<Set<string> | null> {
     const cached = capabilityCache.get(conn.baseUrl)
-    if (cached && Date.now() - cached.at < CAPABILITIES_TTL_MS) return cached.caps
+    if (!fresh && cached && Date.now() - cached.at < CAPABILITIES_TTL_MS) return cached.caps
 
-    const caps = new Set(await getEngineHealth(conn).then(h => h.capabilities).catch(() => []))
-    capabilityCache.set(conn.baseUrl, { caps, at: Date.now() })
-    return caps
+    try {
+        const caps = new Set((await getEngineHealth(conn)).capabilities)
+        capabilityCache.set(conn.baseUrl, { caps, at: Date.now() })
+        return caps
+    } catch {
+        return null
+    }
 }
 
 export async function supportsStreamedUploads(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_FILES_STREAM)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_FILES_STREAM) ?? false
 }
 
 export async function supportsForemanFiles(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_FOREMAN_FILES)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_FOREMAN_FILES) ?? false
 }
 
 export async function supportsDesktop(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_DESKTOP)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_DESKTOP) ?? false
 }
 
-export async function supportsOpencode(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_OPENCODE)
+export async function supportsOpencode(conn: EngineConnection): Promise<boolean | null> {
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_OPENCODE) ?? null
 }
 
-export async function supportsCustomProvider(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_CUSTOM)
+export async function supportsCustomProvider(conn: EngineConnection): Promise<boolean | null> {
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_CUSTOM) ?? null
 }
 
-export async function supportsDefaultModels(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_DEFAULT_MODELS)
+export async function supportsDefaultModels(conn: EngineConnection, options: { fresh?: boolean } = {}): Promise<boolean | null> {
+    return (await engineCapabilities(conn, options))?.has(ENGINE_CAPABILITY_DEFAULT_MODELS) ?? null
 }
 
 export async function supportsScheduleRename(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_SCHEDULE_RENAME)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_SCHEDULE_RENAME) ?? false
 }
 
 const DESKTOP_TIMEOUT_MS = 45_000
 
 export async function startDesktop(conn: EngineConnection, agentId: string, timeZone?: string): Promise<DesktopStatus> {
     return request(conn, `/agents/${encodeURIComponent(agentId)}/desktop/session`, { method: 'POST', body: JSON.stringify(timeZone ? { timeZone } : {}), signal: AbortSignal.timeout(DESKTOP_TIMEOUT_MS) }, d => desktopStatusSchema.parse(d))
-}
-
-export async function openDesktopApp(conn: EngineConnection, agentId: string, app: DesktopApp): Promise<void> {
-    await request(conn, `/agents/${encodeURIComponent(agentId)}/desktop/apps`, { method: 'POST', body: JSON.stringify({ app }), signal: AbortSignal.timeout(DESKTOP_TIMEOUT_MS) }, () => undefined)
 }
 
 export async function startTakeover(conn: EngineConnection, agentId: string, url?: string): Promise<void> {

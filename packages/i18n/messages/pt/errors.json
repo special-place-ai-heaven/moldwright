@@ -246,7 +246,6 @@
     "coworkerNotReachable": "Coworker inacessível",
     "upgradeToEditContent": "Faça upgrade do seu plano para editar este conteúdo.",
     "updateProposalFailed": "Falha ao atualizar a proposta",
-    "modelNeedsPaidPlan": "{model} está disponível com um plano pago.",
     "noMachineYet": "Este workspace ainda não tem máquina",
     "workspaceRestoring": "Seu workspace está sendo restaurado. Ele volta em um ou dois minutos.",
     "addSharedCoworkerFailed": "Não foi possível adicionar este coworker ao seu quadro",
@@ -463,5 +462,19 @@
     "factoryProjectQuotaUnset": "Defina uma cota de projetos nas Configurações para adicionar projetos",
     "factoryProjectQuotaExceeded": "Este workspace atingiu o limite de {max} projetos: remova um ou aumente a cota nas Configurações",
     "factoryProjectNotReady": "{name} ainda não está pronto: aguarde até a factory terminar de copiá-lo",
-    "factoryProjectUploadRetry": "Envie a pasta novamente."
+    "factoryProjectUploadRetry": "Envie a pasta novamente.",
+    "twoStepConfirmFirst": "Primeiro confirme que é você com um dos seus métodos.",
+    "twoStepLoadFailed": "Não foi possível carregar suas configurações de segurança.",
+    "twoStepSetupFailed": "Não foi possível ativar a verificação em duas etapas. Tente de novo.",
+    "twoStepRemoveFailed": "Não foi possível remover este método.",
+    "twoStepCodesFailed": "Não foi possível gerar novos códigos de backup.",
+    "twoStepNotYours": "Este método não está na sua conta.",
+    "backupCodeWrong": "Este código não funciona. Confira ou tente outro.",
+    "backupCodeTooManyTries": "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
+    "passkeyNameRequired": "Dê um nome a esta chave de acesso.",
+    "passkeyNameTooLong": "O nome deve ter menos de {max} caracteres.",
+    "passkeySaveFailed": "Não foi possível salvar este nome.",
+    "passkeyRefused": "A chave de acesso não respondeu. Tente de novo ou use outro método.",
+    "passkeyLimit": "Você pode adicionar até {max} chaves de acesso. Remova uma primeiro.",
+    "signOutSessionFailed": "Não foi possível encerrar esta sessão."
 }

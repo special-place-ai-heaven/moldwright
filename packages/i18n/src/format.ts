@@ -43,6 +43,18 @@ export function shortRelativeTime(iso: string, locale: string = DEFAULT_LOCALE, 
     return dayMonth(date, locale, now)
 }
 
+export function timeAgo(iso: string, locale: string = DEFAULT_LOCALE, now: Date = new Date()): string {
+    const date = new Date(iso)
+    const diff = now.getTime() - date.getTime()
+    const relative = new Intl.RelativeTimeFormat(tag(locale, 'en-US'), { numeric: 'auto' })
+
+    if (diff < MINUTE) return relative.format(0, 'second')
+    if (diff < HOUR) return relative.format(-Math.floor(diff / MINUTE), 'minute')
+    if (diff < DAY) return relative.format(-Math.floor(diff / HOUR), 'hour')
+    if (diff < WEEK) return relative.format(-Math.floor(diff / DAY), 'day')
+    return shortDate(date, locale)
+}
+
 export function shortUntil(iso: string, locale: string = DEFAULT_LOCALE, now: Date = new Date()): string {
     const date = new Date(iso)
     const diff = date.getTime() - now.getTime()

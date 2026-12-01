@@ -11,6 +11,7 @@ import { verifyCaptcha } from '@/lib/auth/captcha'
 import { captchaProofSchema, type CaptchaProof } from '@/lib/auth/captcha-proof'
 import { drawPriceArm } from '@moldwright/cloud/billing'
 import { normalizeEmail } from '@/lib/email'
+import { readSettledUser } from '@/lib/auth/two-step/gate'
 import { createClient } from '@/supabase/server'
 import { EXPERIMENT_COOKIE } from '@moldwright/analytics/experiments'
 import { CONSENT_COOKIE } from '@moldwright/contracts'
@@ -66,10 +67,10 @@ export type SignupCompletion = { ok: true; signedUp: boolean } | { ok: false }
 
 export async function completeSignupAction(): Promise<SignupCompletion> {
     const supabase = await createClient()
-    const { data } = await supabase.auth.getUser()
-    if (!data.user || data.user.is_anonymous) return { ok: false }
+    const user = await readSettledUser(supabase)
+    if (!user || user.is_anonymous) return { ok: false }
     const cookieStore = await cookies()
-    const provisioned = await provisionUser(supabase, data.user, {
+    const provisioned = await provisionUser(supabase, user, {
         phoneStep: !cookieStore.has(PENDING_INVITE_COOKIE),
         priceArm: drawPriceArm({
             experimentCookie: cookieStore.get(EXPERIMENT_COOKIE)?.value,

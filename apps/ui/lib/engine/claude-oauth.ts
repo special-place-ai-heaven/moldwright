@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { CLAUDE_OAUTH_AUTHORIZE_URL, CLAUDE_OAUTH_CLIENT_ID, CLAUDE_OAUTH_REDIRECT_URI, CLAUDE_OAUTH_SCOPE, CLAUDE_OAUTH_TOKEN_URL } from '@moldwright/contracts'
 
 export const CLAUDE_OAUTH = {
-    clientId: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
-    authorizeUrl: 'https://claude.ai/oauth/authorize',
-    tokenUrl: 'https://platform.claude.com/v1/oauth/token',
-    redirectUri: 'https://platform.claude.com/oauth/code/callback',
-    scope: 'org:create_api_key user:profile user:inference',
+    clientId: CLAUDE_OAUTH_CLIENT_ID,
+    authorizeUrl: CLAUDE_OAUTH_AUTHORIZE_URL,
+    tokenUrl: CLAUDE_OAUTH_TOKEN_URL,
+    redirectUri: CLAUDE_OAUTH_REDIRECT_URI,
+    scope: CLAUDE_OAUTH_SCOPE,
 } as const
 
 function base64url(buf: Buffer): string {

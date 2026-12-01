@@ -144,7 +144,8 @@
         "storeCredentialsFailed": "Impossible d'enregistrer les identifiants",
         "saveFailed": "Échec de l'enregistrement",
         "deleteFailed": "Échec de la suppression",
-        "secretWarning": "Un secret a été détecté ici. Il part sur l'engine et devient un {token} à l'enregistrement.",
+        "argsSecretWarning": "Un secret ou une URL avec identifiants a été détecté ici. Retirez-le de la commande et des arguments avant d'enregistrer.",
+        "urlSecretWarning": "Un secret a été détecté dans cette url. Retirez le secret ou l'URL avec identifiants de l'url. Un serveur HTTP ou SSE peut envoyer le secret dans un en-tête à la place.",
         "titleReadOnly": "Serveur MCP",
         "titleEdit": "Modifier le serveur MCP",
         "titleNew": "Nouveau serveur MCP",
@@ -156,9 +157,9 @@
         "command": "Commande",
         "arguments": "Arguments",
         "argumentsHelper": "Un argument par ligne.",
-        "argumentsHelperEditable": "Un argument par ligne. Cliquez sur un {token} en surbrillance pour changer sa valeur.",
+        "argumentsHelperEditable": "Un argument par ligne. Retirez tout secret ou toute URL avec identifiants de la commande et des arguments.",
         "url": "URL",
-        "urlHelper": "Cliquez sur un {token} en surbrillance pour changer sa valeur.",
+        "urlHelper": "Retirez tout secret ou toute URL avec identifiants de l'url. Un serveur HTTP ou SSE peut envoyer un secret dans un en-tête.",
         "environment": "Environnement",
         "environmentHelper": "Une ligne CLÉ=valeur par variable. Les valeurs sont stockées sur l'engine.",
         "environmentHelperEditable": "Une ligne CLÉ=valeur par variable. Les valeurs sont stockées sur l'engine ; cliquez sur un {token} en surbrillance pour changer sa valeur.",
@@ -470,9 +471,6 @@
         },
         "connected": "Connecté",
         "manage": "Gérer les connexions"
-    },
-    "modelTierRow": {
-        "pro": "Pro"
     },
     "runModelField": {
         "label": "Modèle",

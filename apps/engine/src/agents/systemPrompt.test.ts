@@ -33,7 +33,23 @@ describe('buildSystemPrompt database sections', () => {
         expect(prompt).toContain('<shared_database>')
         expect(prompt).toContain('private SQL database that no other coworker can read')
         expect(prompt).not.toContain('one private SQL database, and only one')
-        expect(prompt).toContain('RERUN_SHARED_DB')
+    })
+
+    it('sends a script to the db_ tools, never to a database file, with or without the shared database', async () => {
+        for (const sharedDb of [false, true]) {
+            const prompt = await buildSystemPrompt(agentWith({ db: true, sharedDb }), { source: 'chat' })
+            expect(prompt).not.toContain('RERUN_AGENT_DB')
+            expect(prompt).not.toContain('sqlite3.connect')
+            expect(prompt).toContain('db_query, db_execute and db_schema')
+        }
+    })
+
+    it('sends a script to the private database only, and the shared one only through its tools', async () => {
+        const prompt = await buildSystemPrompt(agentWith({ db: true, sharedDb: true }), { source: 'chat' })
+        expect(prompt).not.toContain('RERUN_SHARED_DB')
+        expect(prompt).not.toContain('busy_timeout')
+        expect(prompt).not.toContain('reachable from a script')
+        expect(prompt).toContain('shared_db_query, shared_db_execute and shared_db_schema')
     })
 
     it('keeps the single-database wording and says nothing about sharing when the gate is off', async () => {
@@ -157,6 +173,15 @@ describe('skills section', () => {
         }
         const without = await buildSystemPrompt(agentWith({ askUser: false, requestApproval: false, suggestService: false, requestSecret: false }), { source: 'chat' })
         expect(without).not.toContain('never the card above')
+    })
+
+    it('puts a requested secret in a header of an HTTP or SSE server only', async () => {
+        const prompt = await buildSystemPrompt(agentWith({ requestSecret: true }), { source: 'chat' })
+        const line = prompt.slice(prompt.indexOf('When a setup needs an API key'), prompt.indexOf('Never ask the user to type or paste a secret'))
+        expect(line).toContain('HTTP or SSE')
+        expect(line).toContain('in a header only, never in the command, args or url')
+        expect(line).not.toContain('a script that needs an authenticated call')
+        expect(line.replace('never in the command, args or url', '')).not.toMatch(/\b(args|url|env|shell|command)\b/i)
     })
 
     it('holds the proposal back while a flow is still being built', async () => {

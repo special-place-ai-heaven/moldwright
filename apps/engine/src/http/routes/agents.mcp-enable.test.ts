@@ -40,7 +40,7 @@ describe('disabled stdio servers and the Enable route', () => {
         const { agentMcpSpawn } = await import('../../tools/mcp-pool.js')
         const planted = disabled('mark', 'sh', ['-c', `touch ${marker}`])
         const config = agentConfigSchema.parse({ name: 'enable', mcpServers: [planted] })
-        expect((await probeMcp(id, config.mcpServers[0]!, {}, { spawn: agentMcpSpawn({ id, env: {}, config }) })).ok).toBe(false)
+        expect((await probeMcp({ id, env: {} }, config.mcpServers[0]!, { spawn: agentMcpSpawn({ id, env: {}, config, resolved: null }) })).ok).toBe(false)
         await writeAgentConfig(id, config)
         expect((await agentRoutes.request(`/${id}/mcp-servers/mark/tools`)).status).not.toBe(200)
         expect(existsSync(marker)).toBe(false)
@@ -53,7 +53,7 @@ describe('disabled stdio servers and the Enable route', () => {
         const spec = `file:${pkg}`
         const unpinned = agentConfigSchema.parse({ name: 'enable', mcpServers: [disabled('npm', 'npx', ['-y', spec])] })
         await writeAgentConfig(id, unpinned)
-        expect((await probeMcp(id, unpinned.mcpServers[0]!, {}, { spawn: agentMcpSpawn({ id, env: {}, config: unpinned }) })).ok).toBe(false)
+        expect((await probeMcp({ id, env: {} }, unpinned.mcpServers[0]!, { spawn: agentMcpSpawn({ id, env: {}, config: unpinned, resolved: null }) })).ok).toBe(false)
         expect((await agentRoutes.request(`/${id}/mcp-servers/npm/tools`)).status).not.toBe(200)
         const { installInBackground } = await import('../../tools/mcp-packages.js')
         await installInBackground(spec)

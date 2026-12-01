@@ -86,6 +86,28 @@ describe('ModelBuckets search', () => {
         expect(container!.querySelector('[data-model-id="openai/gpt-6.2-alpha"] [title]')!.getAttribute('title')).toBe('OpenAI: GPT-6.2 Alpha\nopenai/gpt-6.2-alpha')
     })
 
+    it('names the default list only when the engine says so, and says nothing when an older engine leaves it unsaid', () => {
+        const SHORT = FILLER.slice(0, 3)
+        const onDefaults = { ...openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']), discoveredModelsSource: 'engine_defaults' }
+        render(connectionSummarySchema.parse({ ...onDefaults, listsOwnModels: true }))
+        expect(container!.textContent).toContain('its own list replaces them if it loads')
+        for (const noPromise of [onDefaults, { ...onDefaults, provider: 'claude', listsOwnModels: false }]) {
+            render(connectionSummarySchema.parse(noPromise))
+            expect(container!.textContent).toContain('usual models for this source.')
+            expect(container!.textContent).not.toContain('until its own list arrives')
+            expect(container!.textContent).not.toContain('its own list replaces them if it loads')
+        }
+        render(openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']))
+        expect(container!.textContent).not.toContain('usual models for this source')
+        expect(container!.textContent).not.toContain('next update')
+    })
+
+    it('still says a model turned off comes back after an update when an older engine lists only the one left on', () => {
+        render(connectionSummarySchema.parse({ id: 'cnx-claude-key', name: 'Anthropic', provider: 'anthropic', models: ['vendor/model-0'], createdAt: '', connected: true }))
+        expect(chipLabels()).toEqual(['vendor/model-0'])
+        expect(container!.textContent).toContain('next update')
+    })
+
     it('has no search field for a short list', () => {
         render(openrouter(FILLER.slice(0, 5), ['vendor/model-0', 'vendor/model-1']))
         expect(searchField()).toBeNull()

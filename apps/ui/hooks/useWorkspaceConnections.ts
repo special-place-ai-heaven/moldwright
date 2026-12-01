@@ -46,8 +46,8 @@ export function refreshWorkspaceConnections(): Promise<void> {
     if (refreshing) return refreshing
     refreshing = (async () => {
         if (inflight) await inflight
-        const list = await refreshAiConnectionsAction()
-        if (list) setState({ connections: list.connections, boxDefault: list.default, opencodeOffered: list.opencodeOffered, customOffered: list.customOffered, loaded: true, failed: false })
+        const list = await refreshAiConnectionsAction().catch(() => null)
+        setState(list ? { connections: list.connections, boxDefault: list.default, opencodeOffered: list.opencodeOffered, customOffered: list.customOffered, loaded: true, failed: false } : { failed: true })
     })().finally(() => {
         refreshing = null
     })

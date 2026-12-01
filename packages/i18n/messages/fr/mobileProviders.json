@@ -28,6 +28,8 @@
         "apiKeys": "Vos clés API",
         "apiKeysPitch": "Payez directement votre fournisseur, au token.",
         "addApiKey": "Ajouter une clé API",
+        "noDefault": "Aucun modèle par défaut enregistré",
+        "noDefaultHint": "Choisissez le modèle des coworkers sans modèle propre.",
         "via": "Via {name}",
         "creditsUsedUpPickModel": "Les crédits Moldwright sont épuisés jusqu'à leur retour {backOn}, donc les coworkers sans modèle à eux sont en pause. Choisissez un autre modèle pour qu'ils continuent.",
         "creditsUsedUpAddSource": "Les crédits Moldwright sont épuisés jusqu'à leur retour {backOn}, donc les coworkers sans modèle à eux sont en pause. Ajoutez un forfait ou une clé API pour qu'ils continuent.",

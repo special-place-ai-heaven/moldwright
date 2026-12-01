@@ -1,14 +1,15 @@
 import { z } from 'zod'
 import type { GettingStartedItem } from '@/lib/onboarding/getting-started'
 import {
+    notificationKindSchema,
+    type NotificationKind,
     toolsSchema,
     toolDescriptorSchema,
     toolFamilySchema,
     toolsListSchema,
     selfImprovementSchema,
     mcpServerSchema,
-    mcpServerStatusListSchema,
-    type McpServerStatus,
+    mcpServerStatusSchema,
     mcpSessionStateListSchema,
     mcpReconnectResultSchema,
     mcpServerToolListSchema,
@@ -100,7 +101,8 @@ export const engineToolFamilySchema = toolFamilySchema
 export const engineToolsListSchema = toolsListSchema
 export const engineSelfImprovementSchema = selfImprovementSchema
 export const engineMcpServerSchema = mcpServerSchema
-export const engineMcpServerStatusListSchema = mcpServerStatusListSchema
+const engineMcpServerStatusSchema = mcpServerStatusSchema.extend({ code: z.string().optional() })
+export const engineMcpServerStatusListSchema = z.object({ servers: z.array(engineMcpServerStatusSchema) })
 export const engineMcpSessionStateListSchema = mcpSessionStateListSchema
 export const engineMcpReconnectResultSchema = mcpReconnectResultSchema
 export const engineMcpServerToolListSchema = mcpServerToolListSchema
@@ -148,7 +150,7 @@ export type EngineToolDescriptor = ToolDescriptor
 export type EngineToolFamily = ToolFamily
 export type EngineSelfImprovement = SelfImprovement
 export type EngineMcpServer = McpServer
-export type EngineMcpServerStatus = McpServerStatus
+export type EngineMcpServerStatus = z.infer<typeof engineMcpServerStatusSchema>
 export type EngineMcpSessionState = McpSessionState
 export type EngineMcpReconnectResult = McpReconnectResult
 export type EngineMcpServerToolList = McpServerToolList
@@ -267,8 +269,7 @@ export type ToolsetInfo = {
 
 export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 
-export const notificationKindSchema = z.preprocess(value => (value === 'alert' ? 'info' : value), z.enum(['info', 'question', 'approval', 'connector', 'done', 'error']))
-export type NotificationKind = z.infer<typeof notificationKindSchema>
+export { notificationKindSchema, type NotificationKind }
 
 export const RETIRED_NOTIFICATION_KIND = 'progress'
 const wireNotificationKindSchema = z.union([notificationKindSchema, z.literal(RETIRED_NOTIFICATION_KIND)])

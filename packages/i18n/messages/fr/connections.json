@@ -74,31 +74,31 @@
         "guide": {
             "anthropic": {
                 "title": "Obtenir votre clé Anthropic",
-                "step1": "Ouvrez la [console Anthropic](https://console.anthropic.com/settings/keys) et connectez-vous.",
+                "step1": "Ouvrez la [console Anthropic]({url}) et connectez-vous.",
                 "step2": "Cliquez sur **Create Key** et nommez-la, par exemple « Moldwright ».",
                 "step3": "Copiez la clé (elle commence par `sk-ant-`) et collez-la ci-dessus. Elle n'est affichée qu'une fois."
             },
             "openai": {
                 "title": "Obtenir votre clé OpenAI",
-                "step1": "Ouvrez [OpenAI API keys](https://platform.openai.com/api-keys) et connectez-vous.",
+                "step1": "Ouvrez [OpenAI API keys]({url}) et connectez-vous.",
                 "step2": "Cliquez sur **Create new secret key** et nommez-la, par exemple « Moldwright ».",
                 "step3": "Copiez la clé (elle commence par `sk-`) et collez-la ci-dessus. Elle n'est affichée qu'une fois."
             },
             "google": {
                 "title": "Obtenir votre clé Google",
-                "step1": "Ouvrez [Google AI Studio](https://aistudio.google.com/apikey) et connectez-vous avec votre compte Google.",
+                "step1": "Ouvrez [Google AI Studio]({url}) et connectez-vous avec votre compte Google.",
                 "step2": "Cliquez sur **Create API key** et choisissez un projet Google Cloud.",
                 "step3": "Copiez la clé et collez-la ci-dessus."
             },
             "openrouter": {
                 "title": "Obtenir votre clé OpenRouter",
-                "step1": "Ouvrez la page des [clés OpenRouter](https://openrouter.ai/keys) et connectez-vous.",
+                "step1": "Ouvrez la page des [clés OpenRouter]({url}) et connectez-vous.",
                 "step2": "Cliquez sur **Create API Key**, puis ajoutez des crédits si votre solde est vide.",
                 "step3": "Copiez la clé (elle commence par `sk-or-`) et collez-la ci-dessus. Elle n'est affichée qu'une fois."
             },
             "opencode": {
                 "title": "Obtenir votre clé OpenCode",
-                "step1": "Ouvrez [OpenCode](https://opencode.ai/auth) et connectez-vous.",
+                "step1": "Ouvrez [OpenCode]({url}) et connectez-vous.",
                 "step2": "Abonnez-vous à **OpenCode Go**, ou ajoutez des crédits pour utiliser les modèles Console.",
                 "step3": "Créez une clé API, copiez-la (elle commence par `oc_sk_`) et collez-la ci-dessus."
             }
@@ -213,7 +213,10 @@
         "matches": "{count, plural, one {# résultat} other {# résultats}}",
         "noMatch": "Aucun modèle ne correspond à « {query} ».",
         "noneListed": "Cette source n’a encore listé aucun modèle. Ils apparaîtront ici dès qu’elle répondra.",
-        "noneOffered": "Cet abonnement ne propose encore aucun modèle. Ses modèles arrivent avec la prochaine mise à jour de cette machine."
+        "noneOffered": "Cet abonnement ne propose encore aucun modèle. Ses modèles arrivent avec la prochaine mise à jour de cette machine.",
+        "defaultList": "Voici les modèles qu’on utilise d’habitude avec cette source.",
+        "defaultListPending": "Voici les modèles qu’on utilise d’habitude avec cette source ; sa propre liste les remplace si elle se charge.",
+        "hiddenNeedsUpdate": "Un modèle que vous désactivez pourra être réactivé après la prochaine mise à jour de cette machine."
     },
     "opencode": {
         "goTitle": "Inclus dans OpenCode Go",
@@ -260,6 +263,8 @@
             "keys": "Payez directement votre fournisseur, au jeton."
         },
         "default": {
+            "none": "Aucun modèle par défaut enregistré",
+            "noneHint": "Choisissez le modèle des coworkers sans modèle propre.",
             "via": "Via {source}. Les coworkers sans modèle propre l’utilisent.",
             "pausedPick": "Les crédits Moldwright sont en pause, donc les coworkers sans modèle propre le sont aussi. Choisissez un autre modèle pour les relancer.",
             "pausedAdd": "Les crédits Moldwright sont en pause, donc les coworkers sans modèle propre le sont aussi. Ajoutez un forfait ou une clé API pour les relancer.",

@@ -46,6 +46,7 @@ services:
       FACTORY_GH: /usr/bin/gh
       FACTORY_WORK: /tmp/gate-work
       FACTORY_REVIEWER_IDS:
+      GATE_SHA: ${GATE_SHA:-}
       GH_TOKEN: ${FACTORY_GATE_READ_TOKEN:-}
       HOME: /tmp
     volumes:

@@ -1,6 +1,7 @@
 import { generateObject } from 'ai'
 import { z } from 'zod'
-import { BUDGET_OPTIONS, EXPERT_TYPES, LANGUAGE_OPTIONS, SKILL_OPTIONS } from '@moldwright/ui/experts/options'
+import { EXPERT_PROFILE_OPTIONS } from '@moldwright/contracts'
+import { EXPERT_TYPES } from '@moldwright/ui/experts/options'
 import { openrouter } from '@/lib/ai/openrouter'
 import type { ExpertSource } from './source'
 
@@ -13,9 +14,9 @@ const enrichedExpertSchema = z.object({
     location: z.string().describe('City, Country. Empty string if unknown'),
     timezone: z.string().describe('IANA timezone of that location, e.g. Europe/Rome. Empty string if the location is unknown or too vague'),
     bio: z.string().max(4000).describe('A polished markdown bio (2-4 short paragraphs) written from the summary and experiences, first person as if the expert wrote it themselves, no headings'),
-    budget: z.enum(BUDGET_OPTIONS).nullable().describe('Only if a project budget range can be reasonably inferred, otherwise null'),
-    skills: z.array(z.enum(SKILL_OPTIONS)).describe('Only skills that clearly match the allowed list; empty if none apply'),
-    languages: z.array(z.enum(LANGUAGE_OPTIONS)).describe('Languages the person speaks, mapped to the allowed list; empty if unknown'),
+    budget: z.enum(EXPERT_PROFILE_OPTIONS.budgets).nullable().describe('Only if a project budget range can be reasonably inferred, otherwise null'),
+    skills: z.array(z.enum(EXPERT_PROFILE_OPTIONS.skills)).describe('Only skills that clearly match the allowed list; empty if none apply'),
+    languages: z.array(z.enum(EXPERT_PROFILE_OPTIONS.languages)).describe('Languages the person speaks, mapped to the allowed list; empty if unknown'),
     x_url: z.string().describe('Full https URL to X/Twitter, empty string if none'),
     linkedin_url: z.string().describe('Full https URL to a LinkedIn profile, empty string if none'),
     github_url: z.string().describe('Full https URL to GitHub, empty string if none'),

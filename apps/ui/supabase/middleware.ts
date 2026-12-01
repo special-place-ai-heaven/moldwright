@@ -2,11 +2,15 @@ import type { Database } from '@/app/api/database.types'
 import { provisionUser } from '@/app/api/_services/user-provisioning.service'
 import { PENDING_INVITE_COOKIE } from '@/lib/auth/pending-invite'
 import { drawPriceArm } from '@moldwright/cloud/billing'
+import { internalPath } from '@/lib/auth/internal-path'
+import { callerUserAgent } from '@/lib/auth/two-step/devices'
+import { asksSecondStep, awaitsSecondStep, hasTwoStep, sessionLevel, tokenHasTwoStep, TWO_STEP_PATH } from '@/lib/auth/two-step/gate'
+import { createServiceRoleClient } from '@/supabase/serviceRole'
 import { routes } from '@/lib/routes'
 import { EXPERIMENT_COOKIE } from '@moldwright/analytics/experiments'
 import { CONSENT_COOKIE, DESKTOP_AUTH_PATH, SESSION_HINT_COOKIE, SESSION_HINT_MAX_AGE, SESSION_HINT_VALUE, parseDesktopShellUserAgent, parseSessionHintCookie } from '@moldwright/contracts'
 import { createServerClient } from '@supabase/ssr'
-import type { User } from '@supabase/supabase-js'
+import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { LOCALE_COOKIE, resolveLocale } from '@moldwright/i18n'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -18,12 +22,42 @@ function shouldStartAnonymousSession(request: NextRequest): boolean {
     return true
 }
 
-function redirectKeepingSession(request: NextRequest, pathname: string, sessionResponse: NextResponse): NextResponse {
+function redirectKeepingSession(request: NextRequest, pathname: string, sessionResponse: NextResponse, search: string = request.nextUrl.search): NextResponse {
     const url = request.nextUrl.clone()
     url.pathname = pathname
+    url.search = search
     const response = NextResponse.redirect(url)
     sessionResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie))
     return response
+}
+
+async function tokenOutlivedTwoStep(supabase: SupabaseClient<Database>): Promise<boolean> {
+    try {
+        return tokenHasTwoStep((await supabase.auth.getSession()).data.session?.access_token)
+    } catch {
+        return false
+    }
+}
+
+async function flagCutShortSetup(supabase: SupabaseClient<Database>, userId: string): Promise<void> {
+    try {
+        const { error } = await createServiceRoleClient().auth.admin.updateUserById(userId, { app_metadata: { two_step: true } })
+        if (error) throw error
+        await supabase.auth.refreshSession()
+    } catch (err) {
+        console.error('[two-step] flag of a cut-short setup not written', err instanceof Error ? err.message : err)
+    }
+}
+
+function secondStepSearch(request: NextRequest): string {
+    const { pathname, search, searchParams } = request.nextUrl
+    const fromSignIn = pathname.startsWith(routes.auth) && pathname !== DESKTOP_AUTH_PATH
+    const back = fromSignIn ? internalPath(searchParams.get('next'), routes.home) : `${pathname}${search}`
+    return back === routes.home ? '' : `?next=${encodeURIComponent(back)}`
+}
+
+function isPage(request: NextRequest): boolean {
+    return request.method === 'GET' && !request.nextUrl.pathname.startsWith('/api/')
 }
 
 function isSecure(request: NextRequest): boolean {
@@ -75,6 +109,7 @@ export async function updateSession(request: NextRequest) {
     })
 
     const supabase = createServerClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+        global: { headers: callerUserAgent(request.headers) },
         cookies: {
             getAll() {
                 return request.cookies.getAll()
@@ -91,12 +126,18 @@ export async function updateSession(request: NextRequest) {
 
     let user: User | null = null
     let identity: Identity | null = null
+    let pendingSecondStep = false
     if (isPageLoad(request)) {
         user = (await supabase.auth.getUser()).data.user
     } else {
         const { data } = await supabase.auth.getClaims()
         if (data?.claims.sub) identity = { id: data.claims.sub, isAnonymous: data.claims.is_anonymous === true }
+        pendingSecondStep = !!identity && awaitsSecondStep(data?.claims.app_metadata, data?.claims.aal)
     }
+    if (user && asksSecondStep(user)) {
+        if (!hasTwoStep(user.app_metadata)) await flagCutShortSetup(supabase, user.id)
+        pendingSecondStep = (await sessionLevel(supabase)) !== 'aal2'
+    } else if (user && (await tokenOutlivedTwoStep(supabase))) await supabase.auth.refreshSession()
 
     if (!user && !identity && shouldStartAnonymousSession(request)) {
         const { data, error } = await supabase.auth.signInAnonymously()
@@ -107,7 +148,7 @@ export async function updateSession(request: NextRequest) {
     identity ??= user ? { id: user.id, isAnonymous: !!user.is_anonymous } : null
 
     let provisioned: { signedUp: boolean } | null = null
-    if (identity && provisioningNeeded(request.cookies.get(PROVISIONED_COOKIE)?.value, identity)) {
+    if (identity && !pendingSecondStep && provisioningNeeded(request.cookies.get(PROVISIONED_COOKIE)?.value, identity)) {
         user ??= (await supabase.auth.getUser()).data.user
         if (user) {
             provisioned = await provisionUser(supabase, user, {
@@ -125,7 +166,11 @@ export async function updateSession(request: NextRequest) {
     applySessionHint(request, supabaseResponse, !!identity && !identity.isAnonymous)
     if (identity && provisioned) applyProvisionedCookie(request, supabaseResponse, identity, provisioned.signedUp)
 
-    if (identity) {
+    if (identity && pendingSecondStep) {
+        if (isPage(request) && request.nextUrl.pathname !== TWO_STEP_PATH && request.nextUrl.pathname !== routes.authCallback) {
+            return redirectKeepingSession(request, TWO_STEP_PATH, supabaseResponse, secondStepSearch(request))
+        }
+    } else if (identity) {
         if (!identity.isAnonymous && request.nextUrl.pathname.startsWith(routes.auth) && request.nextUrl.pathname !== routes.authCallback && request.nextUrl.pathname !== DESKTOP_AUTH_PATH) {
             return redirectKeepingSession(request, routes.home, supabaseResponse)
         }

@@ -6,7 +6,6 @@ scripts:
     base_port=$(bash scripts/paseo/workspace-port.sh)
     mkdir -p .claude
     [ -e .claude/settings.local.json ] || printf '{\n  "env": { "CONDUCTOR_PORT": "%s" }\n}\n' "$base_port" > .claude/settings.local.json
-    [ -e cloud/.git ] || git clone -q --branch dev "$(git remote get-url origin | sed -E 's#/rerun(\.git)?$#/rerun-cloud.git#')" cloud || echo '[setup] cloud/ not cloned: open source build only'
     shopt -s nullglob
     for source in "$ORCA_ROOT_PATH"/apps/*/.env "$ORCA_ROOT_PATH"/apps/*/.env.local "$ORCA_ROOT_PATH"/apps/*/.env.profile.* "$ORCA_ROOT_PATH"/cloud/apps/*/.env "$ORCA_ROOT_PATH"/cloud/apps/*/.env.local "$ORCA_ROOT_PATH"/cloud/apps/*/.env.profile.*; do
       target="${source#"$ORCA_ROOT_PATH"/}"

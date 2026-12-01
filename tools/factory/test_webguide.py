@@ -1,6 +1,7 @@
 import contextlib
 import fcntl
 import http.client
+import gzip
 import io
 import json
 import os
@@ -55,7 +56,7 @@ def make_tarball():
         BASE + "guides/../../../../escape.md": b"escape\n",
     }
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as z, tarfile.open(fileobj=z, mode="w") as t:
         for name, body in files.items():
             info = tarfile.TarInfo(name)
             info.size = len(body)

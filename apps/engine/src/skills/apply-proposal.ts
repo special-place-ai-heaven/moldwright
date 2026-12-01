@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { connectorSkillReadOnlyError, type Provider } from '@moldwright/contracts'
 import { modelFor } from '../agents/providers.js'
 import { isUsable, resolveRunModel } from '../agents/availability.js'
-import { allowedModel } from '../connections/plan.js'
 import { connectionsOfProvider } from '../connections/resolve.js'
 import { ensureCliAuth } from '../connections/cli-auth.js'
 import { syncCodexAuth } from '../connections/codex-auth.js'
@@ -57,10 +56,9 @@ async function draft(agent: LoadedAgent, row: SkillProposalRow, abortSignal: Abo
 }
 
 async function proposalConnectionId(agent: LoadedAgent, provider: Provider, model: string): Promise<string | undefined> {
-    const asked = allowedModel(provider, model)
     const current = agent.resolved.connection
-    if (current?.config.provider === provider && isUsable(current, asked)) return current.id
-    return (await connectionsOfProvider(provider)).find(connection => isUsable(connection, asked))?.id
+    if (current?.config.provider === provider && isUsable(current, model)) return current.id
+    return (await connectionsOfProvider(provider)).find(connection => isUsable(connection, model))?.id
 }
 
 async function agentForProposal(agent: LoadedAgent, row: SkillProposalRow): Promise<LoadedAgent> {

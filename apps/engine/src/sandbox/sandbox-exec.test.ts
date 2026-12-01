@@ -66,6 +66,9 @@ const { agentMcpSpawn } = await import('../tools/mcp-pool.js')
 const { classifyProbe } = await import('../tools/mcp-status.js')
 const { EVEROS_MCP_SERVER } = await import('../tools/mcp-everos.js')
 const { openSandbox } = await import('./sandbox-exec.js')
+const { agentProcessEnv } = await import('../agents/process-env.js')
+const { sessionLabels } = await import('../agents/session-labels.js')
+const { withEngineOwnedEnv } = await import('../lib/child-env.js')
 const execFileAsync = promisify(execFile) as unknown as Runner
 
 type Status = NonNullable<NonNullable<Parameters<typeof openSandbox>[1]>['status']>
@@ -76,7 +79,7 @@ const SANDBOX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/b
 const aclTools = spawnSync('getfacl', ['--version']).status === 0
 const available: Status = () => ({ available: true, checkedAt: '2026-12-01T00:00:00.000Z' })
 const failedCheck: Status = () => ({ available: false, code: 'selftest_failed', reason: 'the launcher refused: mw-sbx: refused: spec: /data/agents/sbx-agent/.env', checkedAt: '2026-12-01T00:00:00.000Z' })
-const agent = { id: AGENT_ID, env: {}, config: agentConfigSchema.parse({ name: 'sbx', tools: { shell: true, shared: false }, selfImprovement: { allowToolInstall: true } }) }
+const agent = { id: AGENT_ID, env: {}, resolved: null, config: agentConfigSchema.parse({ name: 'sbx', tools: { shell: true, shared: false }, selfImprovement: { allowToolInstall: true } }) }
 const options = { toolCallId: 'c', messages: [] }
 const workspace = workspaceDir(AGENT_ID)
 const job = resolve(workTree, 'acme+app', '12-fix')
@@ -111,7 +114,7 @@ describe('fail-closed (C5a)', () => {
         expect(await shell(open, `touch "${mark('shell-ran')}"`)).toEqual(refused)
         expect(await (selfTools(ctxWith(), open).tool_install as any).execute({ packages: ['left-pad'] }, options)).toEqual(refused)
         const server = { name: 'local', command: '/usr/bin/touch', args: [mark('mcp-ran')], env: {}, headers: {} }
-        const probe = await probeMcp(AGENT_ID, server, {}, { spawn: agentMcpSpawn(agent, open) })
+        const probe = await probeMcp({ id: AGENT_ID, env: {} }, server, { spawn: agentMcpSpawn(agent, open) })
         expect(classifyProbe('local', probe)).toMatchObject({ status: 'config_error', error: refused.error })
         expect(await (selfTools(ctxWith(), open).mcp_register as any).execute({ ...server, headers: {} }, options)).toBe(`${refused.error}\nNothing was saved.`)
 
@@ -160,7 +163,7 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
 
     it('a stdio MCP server is SANDBOX_UNAVAILABLE only on the launcher refusal, and spawned once', async () => {
         const server = (script: string) => ({ name: 'local', command: '/bin/sh', args: ['-c', script], env: {}, headers: {} })
-        const probe = (path: string, script: string) => probeMcp(AGENT_ID, server(script), {}, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: path })) })
+        const probe = (path: string, script: string) => probeMcp({ id: AGENT_ID, env: {} }, server(script), { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: path })) })
         const refused = await probe(refusingLauncher, 'exit 0')
         expect(refused.error).toBe(refusal('launcher_refused', LAUNCHER_REFUSED).error)
         expect(spawns('launcher-refusing')).toBeGreaterThan(0)
@@ -181,7 +184,7 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
             '})',
         ].join('\n')
         const server = { name: 'local', command: process.execPath, args: ['-e', answer], env: {}, headers: {} }
-        const probe = await probeMcp(AGENT_ID, server, {}, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: passthroughLauncher })), timeoutMs: 10_000 })
+        const probe = await probeMcp({ id: AGENT_ID, env: {} }, server, { spawn: agentMcpSpawn(agent, opener({ status: available, launcher: passthroughLauncher })), timeoutMs: 10_000 })
         expect(probe).toEqual({ ok: true, transport: 'stdio', toolNames: ['ping'] })
         expect(readdirSync(runRoot)).toEqual([])
     })
@@ -283,7 +286,7 @@ describe.skipIf(!aclTools)('environment', () => {
         const env = run.mock.calls[0]![2].env as Record<string, string>
         expect(Object.keys(env).filter(name => name in engineOnly)).toEqual([])
         expect(Object.fromEntries(Object.keys(locale).map(name => [name, env[name]]))).toEqual(locale)
-        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
+        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
         expect(Object.keys(env).filter(name => !kept.test(name))).toEqual([])
     })
 
@@ -298,6 +301,71 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(env.TMPDIR).toBe('/tmp')
     })
 
+    it('drops an agent secret value that a stdio MCP server env maps onto a benign name (F-033)', async () => {
+        const tokenAgent = { ...agent, env: { GH_TOKEN: 'p9-dummy-ghtok-0001' } }
+        const server = { name: 'gh', command: '/bin/sh', args: ['-c', 'exit 0'], env: { LOOKS_FINE: '${GH_TOKEN}' }, headers: {} }
+        const sandbox = await opener({ status: available, launcher: passthroughLauncher })({ agent: tokenAgent, kind: 'mcp', mcpServer: server })
+        try {
+            const env = sandbox.env({ LOOKS_FINE: 'p9-dummy-ghtok-0001', PLAIN: 'ok' })
+            expect(env.LOOKS_FINE).toBeUndefined()
+            expect(specLines(env)).not.toContain('env LOOKS_FINE')
+            expect(env.PLAIN).toBe('ok')
+            expect(specLines(env)).toContain('env PLAIN')
+        } finally {
+            await sandbox.close()
+        }
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('refuses a stdio MCP server whose command line holds an agent secret value, naming the server only (F-033)', async () => {
+        const tokenAgent = { ...agent, env: { GH_TOKEN: 'p9-dummy-ghtok-0001' } }
+        const server = { name: 'gh', command: '/bin/sh', args: ['-c', 'exit 0', '--token=p9-dummy-ghtok-0001'], env: {}, headers: {} }
+        const refusal = opener({ status: available, launcher: passthroughLauncher })({ agent: tokenAgent, kind: 'mcp', mcpServer: server })
+        await expect(refusal).rejects.toThrow(/server "gh"/)
+        await expect(refusal).rejects.not.toThrow(/p9-dummy-ghtok-0001/)
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('refuses a stdio MCP server whose command line carries URL credentials, naming the server only (F199-5)', async () => {
+        const server = { name: 'pg', command: '/bin/sh', args: ['-c', 'exit 0', 'postgres://u:pw@db.example/x'], env: {}, headers: {} }
+        const refusal = opener({ status: available, launcher: passthroughLauncher })({ agent, kind: 'mcp', mcpServer: server })
+        try {
+            await expect(refusal).rejects.toThrow(/server "pg"/)
+            await expect(refusal).rejects.not.toThrow(/pw@/)
+        } finally {
+            await refusal.then(sandbox => sandbox.close(), () => {})
+        }
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('drops an env value equal to a short value held under a secret name, and keeps it under a benign name (F-201)', async () => {
+        const envOf = async (agentEnv: Record<string, string>) => {
+            const sandbox = await opener({ status: available, launcher: passthroughLauncher })({ agent: { ...agent, env: agentEnv }, kind: 'mcp', mcpServer: { name: 'pin', command: '/bin/sh', args: ['-c', 'exit 0'], env: {}, headers: {} } })
+            try {
+                const env = sandbox.env({ PLAIN: 'pin123', AROUND: 'xpin123x' })
+                return { env, lines: specLines(env) }
+            } finally {
+                await sandbox.close()
+            }
+        }
+        const secretNamed = await envOf({ DOOR_TOKEN: 'pin123' })
+        expect(secretNamed.env.PLAIN).toBeUndefined()
+        expect(secretNamed.lines).not.toContain('env PLAIN')
+        expect(secretNamed.env.AROUND).toBe('xpin123x')
+        const benign = await envOf({ DOOR_SETTING: 'pin123' })
+        expect(benign.env.PLAIN).toBe('pin123')
+    })
+
+    it('starts a coworker with 64 settings of its own, whatever the engine adds on top', async () => {
+        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
+        const many = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        await (shellTools({ ...ctxWith(), agent: { ...agent, env: many } } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, options)
+        expect(run).toHaveBeenCalledTimes(1)
+        const named = specLines(run.mock.calls[0]![2].env as Record<string, string>).filter(line => line.startsWith('env '))
+        expect(named.filter(line => line.startsWith('env D9_NAME_'))).toHaveLength(64)
+        expect(named.length).toBeGreaterThan(64)
+    })
+
     it('refuses before spawning when more than 64 names would need an env line', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const many = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
@@ -305,6 +373,78 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(result).toEqual(refusal('launcher_refused', LAUNCHER_REFUSED))
         expect(run).not.toHaveBeenCalled()
         expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('counts only the coworker own settings toward its 64, never the names the engine sets', async () => {
+        const own = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        const engineSet = { RUST_LOG: 'warn', MCP_TOOL_TIMEOUT: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1', DISABLE_AUTO_COMPACT: '1', CLAUDE_CODE_ENTRYPOINT: 'x', BOX_WIDE_SETTING: 'x' }
+        const sandbox = await openSandbox({ agent: { ...agent, env: own }, kind: 'claude' }, { status: available, runRoot })
+        try {
+            const named = specLines(sandbox.env({ ...own, ...engineSet })).filter(line => line.startsWith('env ')).map(line => line.slice(4))
+            expect(named).toEqual(expect.arrayContaining([...Object.keys(own), ...Object.keys(engineSet)]))
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    const declaringServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: { RERUN_AGENT_DB: '/declared.db', RERUN_SHARED_DB: '/declared-shared.db' } } as never
+    it.each([{ kind: 'shell' }, { kind: 'mcp', mcpServer: declaringServer }, { kind: 'claude' }, { kind: 'codex' }])('never hands either database path to a sandboxed $kind, even one the coworker set itself', async request => {
+        const sandbox = await openSandbox({ agent: { ...agent, env: { RERUN_AGENT_DB: '/own.db', RERUN_SHARED_DB: '/own-shared.db' } }, ...request } as never, { status: available, runRoot })
+        try {
+            const env = sandbox.env({ RERUN_AGENT_DB: resolve(dataDir, 'agents', AGENT_ID, 'data', 'agent.db'), RERUN_SHARED_DB: resolve(dataDir, 'shared-db', 'shared.db'), FOO: '1' })
+            expect(env.RERUN_AGENT_DB).toBeUndefined()
+            expect(env.RERUN_SHARED_DB).toBeUndefined()
+            expect(specLines(env)).not.toContain('env RERUN_AGENT_DB')
+            expect(specLines(env)).not.toContain('env RERUN_SHARED_DB')
+            expect(env.FOO).toBe('1')
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    const coworkerRerun = { RERUN_JOB: 'coworker-job', RERUN_FOO: 'coworker', RERUN_SHARED_DB: '/coworker.db', RERUN_API_KEY: 'coworker-key', RERUN_WORKSPACE: '/coworker-ws' }
+    const rerunServer = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: coworkerRerun } as never
+    const engineLabels = sessionLabels({ agentId: AGENT_ID, agentName: 'sbx', sessionId: 'engine-session' })
+    it.each([
+        { kind: 'shell', engine: engineLabels },
+        { kind: 'mcp', mcpServer: rerunServer, engine: {} },
+        { kind: 'claude', engine: engineLabels },
+        { kind: 'codex', engine: engineLabels },
+    ])('hands a sandboxed $kind only the RERUN_ values the engine set, never one from the coworker or an MCP server', async ({ engine, ...request }) => {
+        const coworker = { ...agent, env: coworkerRerun }
+        const { env: processEnv } = agentProcessEnv(coworker, engine)
+        const base = request.kind === 'mcp' ? withEngineOwnedEnv({ RERUN_WORKSPACE: processEnv.RERUN_WORKSPACE! }, coworkerRerun) : processEnv
+        const sandbox = await openSandbox({ agent: coworker, ...request } as never, { status: available, runRoot })
+        try {
+            const env = sandbox.env(base)
+            const coworkerOnly = ['RERUN_JOB', 'RERUN_FOO', 'RERUN_SHARED_DB', 'RERUN_API_KEY']
+            expect(coworkerOnly.filter(name => env[name] !== undefined || specLines(env).includes(`env ${name}`))).toEqual([])
+            expect(env).toMatchObject({ ...engine, RERUN_WORKSPACE: workspace })
+            expect(specLines(env)).toContain('env RERUN_WORKSPACE')
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    it('counts the settings a stdio MCP server declares as the coworker own', async () => {
+        const declared = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
+        const server = { name: 'm', transport: 'stdio', command: 'npx', args: [], env: declared } as never
+        const sandbox = await openSandbox({ agent, kind: 'mcp', mcpServer: server }, { status: available, runRoot })
+        try {
+            expect(() => sandbox.env(declared)).toThrow(SANDBOX_UNAVAILABLE)
+        } finally {
+            await sandbox.close()
+        }
+    })
+
+    it('still refuses when every name together would need more env lines than the launcher takes', async () => {
+        const engineSet = Object.fromEntries(Array.from({ length: 129 }, (_, index) => [`ENGINE_NAME_${index}`, 'x']))
+        const sandbox = await openSandbox({ agent, kind: 'claude' }, { status: available, runRoot })
+        try {
+            expect(() => sandbox.env(engineSet)).toThrow(SANDBOX_UNAVAILABLE)
+        } finally {
+            await sandbox.close()
+        }
     })
 
     it('carries no git credential into a shell_exec or a stdio MCP spawn, while an unsandboxed engine git env keeps its helper (GROVE-afb3)', async () => {
@@ -318,7 +458,7 @@ describe.skipIf(!aclTools)('environment', () => {
         for (const [name, value] of Object.entries(engineGit)) vi.stubEnv(name, value)
         try {
             await (shellTools({ ...ctxWith(), agent: credentialed } as never, run, opener({ status: available, launcher: passthroughLauncher })).shell_exec as any).execute({ command: 'git fetch', timeoutMs: 1000 }, options)
-            await probeMcp(AGENT_ID, server, agentEnv, { spawn: agentMcpSpawn(credentialed, opener({ status: available, launcher: dumpingLauncher })), timeoutMs: 10_000 })
+            await probeMcp({ id: AGENT_ID, env: agentEnv }, server, { spawn: agentMcpSpawn(credentialed, opener({ status: available, launcher: dumpingLauncher })), timeoutMs: 10_000 })
         } finally {
             vi.unstubAllEnvs()
         }

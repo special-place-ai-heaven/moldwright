@@ -74,31 +74,31 @@
         "guide": {
             "anthropic": {
                 "title": "How to get your Anthropic key",
-                "step1": "Open the [Anthropic Console](https://console.anthropic.com/settings/keys) and sign in.",
+                "step1": "Open the [Anthropic Console]({url}) and sign in.",
                 "step2": "Click **Create Key** and name it, for example \"Moldwright\".",
                 "step3": "Copy the key (it starts with `sk-ant-`) and paste it above. It is shown only once."
             },
             "openai": {
                 "title": "How to get your OpenAI key",
-                "step1": "Open [OpenAI API keys](https://platform.openai.com/api-keys) and sign in.",
+                "step1": "Open [OpenAI API keys]({url}) and sign in.",
                 "step2": "Click **Create new secret key** and name it, for example \"Moldwright\".",
                 "step3": "Copy the key (it starts with `sk-`) and paste it above. It is shown only once."
             },
             "google": {
                 "title": "How to get your Google key",
-                "step1": "Open [Google AI Studio](https://aistudio.google.com/apikey) and sign in with your Google account.",
+                "step1": "Open [Google AI Studio]({url}) and sign in with your Google account.",
                 "step2": "Click **Create API key** and pick a Google Cloud project.",
                 "step3": "Copy the key and paste it above."
             },
             "openrouter": {
                 "title": "How to get your OpenRouter key",
-                "step1": "Open [OpenRouter keys](https://openrouter.ai/keys) and sign in.",
+                "step1": "Open [OpenRouter keys]({url}) and sign in.",
                 "step2": "Click **Create API Key**, and add credits if your balance is empty.",
                 "step3": "Copy the key (it starts with `sk-or-`) and paste it above. It is shown only once."
             },
             "opencode": {
                 "title": "How to get your OpenCode key",
-                "step1": "Open [OpenCode](https://opencode.ai/auth) and sign in.",
+                "step1": "Open [OpenCode]({url}) and sign in.",
                 "step2": "Subscribe to **OpenCode Go**, or add credits to use the Console models.",
                 "step3": "Create an API key, copy it (it starts with `oc_sk_`) and paste it above."
             }
@@ -285,7 +285,10 @@
         "matches": "{count, plural, one {# match} other {# matches}}",
         "noMatch": "No model matches “{query}”.",
         "noneListed": "This source has not listed any models yet. They show here once it answers.",
-        "noneOffered": "This subscription offers no model yet. Its models arrive with the next update of this machine."
+        "noneOffered": "This subscription offers no model yet. Its models arrive with the next update of this machine.",
+        "defaultList": "These are the usual models for this source.",
+        "defaultListPending": "These are the usual models for this source; its own list replaces them if it loads.",
+        "hiddenNeedsUpdate": "A model you turn off can be turned back on after the next update of this machine."
     },
     "opencode": {
         "goTitle": "Included in OpenCode Go",
@@ -332,6 +335,8 @@
             "keys": "Pay your provider directly, per token."
         },
         "default": {
+            "none": "No default model saved",
+            "noneHint": "Pick the model for coworkers with no model of their own.",
             "via": "Via {source}. Coworkers with no model of their own run on it.",
             "pausedPick": "Moldwright credits are paused, so coworkers with no model of their own are paused too. Pick another model to keep them going.",
             "pausedAdd": "Moldwright credits are paused, so coworkers with no model of their own are paused too. Add a plan or an API key to keep them going.",

@@ -134,6 +134,7 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
     const shownAvailable = available.filter(m => matchesWords(m, words))
     const shownHidden = hidden.filter(m => matchesWords(m, words))
     const noMatch = t('noMatch', { query: query.trim() })
+    const listsOnlyEnabled = connection.discoveredModels === null && connection.providerModels === null && connection.provider !== 'custom' && connection.provider !== 'opencode'
 
     if (offered.length === 0 && connection.id !== RERUN_CONNECTION_ID && connection.provider !== 'custom') {
         return (
@@ -143,7 +144,7 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
         )
     }
 
-    if (connection.id === RERUN_CONNECTION_ID || offered.length <= 1) {
+    if (connection.id === RERUN_CONNECTION_ID || (offered.length <= 1 && !listsOnlyEnabled)) {
         if (available.length === 0 || (available.length === 1 && connection.provider !== 'custom')) return null
         return (
             <DetailBlock title={t('title')}>
@@ -224,13 +225,14 @@ export function ModelBuckets({ connection, defaultModel, onModelsChange }: Model
                     bucket="hidden"
                     title={t('hidden')}
                     aside={words.length > 0 && <span className="text-[11px] text-muted-foreground">{t('matches', { count: shownHidden.length })}</span>}
-                    empty={words.length ? noMatch : t('hiddenEmpty')}
+                    empty={words.length ? noMatch : t(listsOnlyEnabled ? 'hiddenNeedsUpdate' : 'hiddenEmpty')}
                     count={shownHidden.length}
                 >
                     {shownHidden.map(model => (
                         <ModelChip key={model.id} model={model} bucket="hidden" isDefault={false} unavailable={cliUnavailableReason(connection, model.id, tConnections)} onMove={() => move(model.id, 'available')} />
                     ))}
                 </ModelZone>
+                {connection.discoveredModelsSource === 'engine_defaults' && <p className="text-[11px] text-muted-foreground">{t(connection.listsOwnModels ? 'defaultListPending' : 'defaultList')}</p>}
             </div>
             {typeof document !== 'undefined' && createPortal(<DragOverlay dropAnimation={null}>{dragging && <ChipFace model={dragging} muted={!isModelEnabled(connection, dragging.id)} lifted />}</DragOverlay>, document.body)}
         </DndContext>

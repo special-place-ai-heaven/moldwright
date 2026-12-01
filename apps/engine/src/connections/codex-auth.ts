@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile, chmod, rename } from 'node:fs/promises'
-import { CONNECTION_TOKEN_KEY } from '@moldwright/contracts'
+import { CODEX_OAUTH_CLIENT_ID, CODEX_OAUTH_TOKEN_URL, CONNECTION_TOKEN_KEY } from '@moldwright/contracts'
 import { codexAuthPath, codexHomeDir, connectionEnvPath } from '../config/paths.js'
 import { readEnvFile, writeEnvFile } from '../lib/env-file.js'
 import { logger } from '../lib/logger.js'
@@ -7,8 +7,6 @@ import { forgetCredentialRejected, recordCredentialRejected } from './credential
 import { forInvokedCredential, withCurrentConnection } from './current-connection.js'
 import type { LoadedConnection } from './types.js'
 
-const CODEX_OAUTH_CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann'
-const CODEX_OAUTH_TOKEN_URL = 'https://auth.openai.com/oauth/token'
 const REFRESH_SKEW_MS = 5 * 60_000
 
 const TOKEN_KEY = CONNECTION_TOKEN_KEY.codex

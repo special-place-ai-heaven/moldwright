@@ -1,5 +1,4 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
@@ -30,7 +29,7 @@ export class SandboxedStdioTransport implements Transport {
             const { command, args, env, cwd } = this.options
             const child = spawn(command, args, { env, cwd, stdio: 'pipe' })
             this.child = child
-            child.once('error', error => {
+            child.on('error', error => {
                 reject(error)
                 this.onerror?.(error)
             })
@@ -91,7 +90,7 @@ export class SandboxedStdioTransport implements Transport {
     }
 
     private async stop(child: ChildProcessWithoutNullStreams): Promise<void> {
-        const closed = once(child, 'close').then(() => true)
+        const closed = new Promise<boolean>(resolve => child.once('close', () => resolve(true)))
         const settled = () => Promise.race([closed, delay(CLOSE_GRACE_MS, false, { ref: false })])
         child.stdin.end()
         for (const signal of ['SIGTERM', 'SIGKILL'] as const) {

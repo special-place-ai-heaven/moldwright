@@ -28,6 +28,8 @@
         "apiKeys": "Suas chaves de API",
         "apiKeysPitch": "Pague direto ao seu provedor, por token.",
         "addApiKey": "Adicionar chave de API",
+        "noDefault": "Nenhum modelo padrão salvo",
+        "noDefaultHint": "Escolha o modelo dos coworkers sem modelo próprio.",
         "via": "Via {name}",
         "creditsUsedUpPickModel": "Os créditos Moldwright acabaram até voltarem {backOn}, então os coworkers sem modelo próprio estão pausados. Escolha outro modelo para mantê-los funcionando.",
         "creditsUsedUpAddSource": "Os créditos Moldwright acabaram até voltarem {backOn}, então os coworkers sem modelo próprio estão pausados. Adicione um plano ou uma chave de API para mantê-los funcionando.",
