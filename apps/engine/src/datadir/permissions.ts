@@ -146,9 +146,9 @@ async function stripAccessLists(entries: DenyEntry[], run: PermissionRun): Promi
     await setAcl(['-b'], paths, dataDir(), run)
 }
 
-type AccessAction = 'grant' | 'strip'
+type AccessAction = 'grant' | 'strip' | 'lock'
 
-type AccessBatch = { args: string[]; handles: FileHandle[] }
+type AccessBatch = { args: string[]; handles: FileHandle[]; dropWrite: boolean }
 
 type AccessWalk = { uid: number; scope: string; actionOf: (rel: string) => AccessAction; batches: Map<string, AccessBatch>; queued: number; hardlinks: number; run: PermissionRun }
 
@@ -168,10 +168,20 @@ function setAclOnPinned(args: string[], fds: number[]): Promise<void> {
     })
 }
 
+async function dropGroupWrite(walk: AccessWalk, handle: FileHandle): Promise<void> {
+    try {
+        const { mode } = await handle.stat()
+        if (mode & GROUP_OR_OTHER_WRITE) await chmod(pinnedPath(handle), mode & MODE_BITS & ~GROUP_OR_OTHER_WRITE)
+    } catch (err) {
+        runWarning(walk.run, { path: walk.scope, err: (err as Error).message }, 'mode left as is')
+    }
+}
+
 async function applyQueued(walk: AccessWalk): Promise<void> {
-    for (const { args, handles } of walk.batches.values()) {
+    for (const { args, handles, dropWrite } of walk.batches.values()) {
         try {
             await setAclOnPinned(args, handles.map(handle => handle.fd))
+            if (dropWrite) for (const handle of handles) await dropGroupWrite(walk, handle)
         } catch (err) {
             runWarning(walk.run, { path: walk.scope, err: (err as Error).message }, 'access list left as is')
         } finally {
@@ -182,17 +192,18 @@ async function applyQueued(walk: AccessWalk): Promise<void> {
     walk.queued = 0
 }
 
-async function queueAccess(walk: AccessWalk, args: string[], handle: FileHandle): Promise<void> {
-    const key = args.join(' ')
+async function queueAccess(walk: AccessWalk, args: string[], handle: FileHandle, dropWrite = false): Promise<void> {
+    const key = `${dropWrite} ${args.join(' ')}`
     const batch = walk.batches.get(key)
     if (batch) batch.handles.push(handle)
-    else walk.batches.set(key, { args, handles: [handle] })
+    else walk.batches.set(key, { args, handles: [handle], dropWrite })
     walk.queued++
     if (walk.queued >= SETFACL_BATCH) await applyQueued(walk)
 }
 
 async function queueEntry(walk: AccessWalk, handle: FileHandle, info: Stats, rel: string): Promise<void> {
-    if (walk.actionOf(rel) === 'strip') return queueAccess(walk, STRIP_COWORKER_ARGS, handle)
+    const action = walk.actionOf(rel)
+    if (action !== 'grant') return queueAccess(walk, STRIP_COWORKER_ARGS, handle, action === 'lock')
     if (info.isDirectory() || info.nlink === 1) return queueAccess(walk, grantArgs(walk.uid, info.isDirectory()), handle)
     walk.hardlinks++
     await handle.close()
@@ -370,7 +381,7 @@ type JobTreeResult = { ok: true } | { ok: false; reason: string }
 
 const jobRefused = (reason: string): JobTreeResult => ({ ok: false, reason })
 
-const jobAction = (rel: string): AccessAction => (LOCKED_GIT_PATHS.some(path => rel === path || rel.startsWith(`${path}/`)) ? 'strip' : 'grant')
+const jobAction = (rel: string): AccessAction => (LOCKED_GIT_PATHS.some(path => rel === path || rel.startsWith(`${path}/`)) ? 'lock' : 'grant')
 
 async function openBelow(parent: FileHandle, name: string, flags: number, opened: FileHandle[]): Promise<FileHandle | null> {
     const handle = await open(pinnedPath(parent, name), flags).catch(() => null)

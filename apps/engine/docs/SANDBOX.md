@@ -86,7 +86,8 @@ selftest step (below) proves the EBUSY and EROFS results on the real kernel.
   holding the data dir; a gitlink `.git` (`legacy worktree`); a missing `.git` (`not a git checkout`); and
   a `.git`, `.git/config` or C12 folder that is a symlink or not engine-owned. It creates
   `.git/hooks`, `.git/info` and `.git/objects/info` when missing. `.git/config`, those three folders and
-  everything below them lose their coworker entries instead of being granted. Nothing above `<job>` changes.
+  everything below them lose their coworker entries instead of being granted, then group and other write
+  (after the access lists, since setfacl recomputes the mask). Nothing above `<job>` changes.
 - Every per-spawn access change (`prepareJobTree`, `prepareSandboxRoot`) walks pinned descriptors: the root
   is opened `O_DIRECTORY|O_NOFOLLOW`, each entry `O_PATH|O_NOFOLLOW` through `/proc/self/fd/<dir>/<name>`,
   and setfacl gets the descriptors (200 per call) as `/proc/self/fd/3...`, so a folder swapped for a
