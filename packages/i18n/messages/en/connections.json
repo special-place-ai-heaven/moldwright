@@ -335,6 +335,8 @@
             "keys": "Pay your provider directly, per token."
         },
         "default": {
+            "none": "No default model saved",
+            "noneHint": "Pick the model for coworkers with no model of their own.",
             "via": "Via {source}. Coworkers with no model of their own run on it.",
             "pausedPick": "Moldwright credits are paused, so coworkers with no model of their own are paused too. Pick another model to keep them going.",
             "pausedAdd": "Moldwright credits are paused, so coworkers with no model of their own are paused too. Add a plan or an API key to keep them going.",

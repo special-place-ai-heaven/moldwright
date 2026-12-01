@@ -9,7 +9,6 @@ import {
     providerGuide,
     providerPitch,
     creditResetPhrase,
-    effectiveDefault,
     isCreditExhausted,
     isCreditUsedUp,
     isModelEnabled,
@@ -236,7 +235,7 @@ function connectionView(source: BoxConnection, list: BoxConnectionsList, credit:
         status,
         credentialOnFile: source.connected,
         summary: sourceSummary(source, credit, t, locale),
-        isDefault: effectiveDefault(list.default).connectionId === source.id,
+        isDefault: list.default?.connectionId === source.id,
         models: offeredModels(source).map(model => ({
             id: model.id,
             label: model.label,
@@ -254,13 +253,12 @@ export async function readAiConnectionsView(ctx: WorkspaceContext): Promise<AiCo
     const engine = await findWorkspaceEngine(ctx.workspace.id)
     const list = engine ? await renameAliasedModels(engine.conn, await engineListConnections(engine.conn)) : { connections: [], default: null }
     const credit = moldwrightCreditOf(ctx.workspace)
-    const pick = effectiveDefault(list.default)
     const taken = list.connections.map(connection => connection.name)
     const locale = await recipientLocale(ctx.supabase, ctx.userId, ctx.workspace.id)
     const t = await translatorFor(locale, 'connections')
     return {
         connections: pinFirst(list.connections, connection => connection.id === RERUN_CONNECTION_ID).map(source => connectionView(source, list, credit, t, locale)),
-        default: { ...pick, label: modelName(pick.connectionId, pick.model) },
+        default: list.default ? { ...list.default, label: modelName(list.default.connectionId, list.default.model) } : null,
         credit: { percent: credit.percent, usedUp: isCreditUsedUp(credit), backOn: creditResetPhrase(credit, t, locale) },
         addable: [...planProviders(await isOpencodeOffered(engine?.conn)), ...keyProviders(await isCustomOffered(engine?.conn))].map(provider => ({
             provider,

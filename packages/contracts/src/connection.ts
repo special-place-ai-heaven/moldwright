@@ -288,7 +288,7 @@ export type AiConnectionView = z.infer<typeof aiConnectionViewSchema>
 
 export const aiConnectionsViewSchema = z.object({
     connections: z.array(aiConnectionViewSchema),
-    default: z.object({ connectionId: z.string(), model: z.string(), label: z.string() }),
+    default: z.object({ connectionId: z.string(), model: z.string(), label: z.string() }).nullable(),
     credit: z.object({ percent: z.number(), usedUp: z.boolean(), backOn: z.string() }),
     addable: z.array(
         z.object({

@@ -131,13 +131,13 @@ beforeEach(() => {
 })
 
 describe('GET /api/v1/ai-connections', () => {
-    it('shapes the web dialog for the app: Moldwright first, the default on Moldwright when none is set, premium models open on a trial', async () => {
+    it('shapes the web dialog for the app: Moldwright first, no default when none is stored, premium models open on a trial', async () => {
         workspace.subscription_status = 'trialing'
         const view = await (await send(list.GET, 'GET')).json()
         workspace.subscription_status = 'active'
         expect(view.connections.map((entry: { id: string }) => entry.id)).toEqual(['rerun', 'cnx-claude'])
-        expect(view.default).toEqual({ connectionId: 'rerun', model: 'rerun-max', label: expect.any(String) })
-        expect(view.connections[0]).toMatchObject({ kind: 'included', status: 'connected', isDefault: true, summary: "20% of this month's credits used" })
+        expect(view.default).toBeNull()
+        expect(view.connections[0]).toMatchObject({ kind: 'included', status: 'connected', isDefault: false, summary: "20% of this month's credits used" })
         const opus = view.connections[1].models.find((model: { id: string }) => model.id === 'claude-opus-5-5')
         expect(opus).toMatchObject({ enabled: true, locked: false })
         expect(view.addable.map((entry: { provider: string }) => entry.provider)).toEqual(['claude', 'codex', 'anthropic', 'openai', 'google', 'openrouter'])
