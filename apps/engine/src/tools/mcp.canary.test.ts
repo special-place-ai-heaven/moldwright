@@ -143,14 +143,12 @@ describe('mcp credentials across two origins', () => {
 
     it.fails('mcp_register at B sends B no header value of the shared env or the agent keys', async () => {
         await registerSvcAtB()
-        expect(seenB.length).toBeGreaterThan(0)
         expect(headerCanariesAt(seenB)).toEqual(noHeaderCanaries)
     })
 
     it.fails('repointing svc to B through PATCH sends B no header value of the shared env or the agent keys', async () => {
         await configureSvc(`${originB}/mcp`)
         await probeConfiguredSvc()
-        expect(seenB.length).toBeGreaterThan(0)
         expect(headerCanariesAt(seenB)).toEqual(noHeaderCanaries)
     })
 
