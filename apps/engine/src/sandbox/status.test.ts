@@ -295,6 +295,17 @@ describe('computeSandboxStatus', () => {
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
+        it('passes with the default child env builder: no planted secret name or value reaches the probe env (P9)', async () => {
+            expect(await runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath })).toEqual({ passed: true, output: [] })
+        })
+
+        it('reports secrets_visible when the child env builder lets the planted MY_SETTING value through under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'p9-dummy-setting-0001' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
         it('is available when every probe case fails as it should', async () => {
             await writeRecord(validRecord())
             const targets = [`read:${missing}`, `list:${resolve(missing, 'dir')}`, 'connect:127.0.0.1:1', 'env']

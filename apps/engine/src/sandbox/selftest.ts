@@ -1,5 +1,5 @@
 import { spawn, type StdioOptions } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { chmod, chown, mkdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
@@ -7,7 +7,7 @@ import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, engineUid } from '../datadir/coworker-user.js'
 import { childProcessEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
-import { envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
+import { envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
 import { envSpecLines, isSecretEnvName, sandboxChildEnv } from './sandbox-env.js'
 
 type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed' | 'secrets_visible'
@@ -53,7 +53,16 @@ const LAUNCHER_REFUSED_EXIT_CODE = 125
 const REFUSAL_PREFIX = 'mw-sbx: refused: '
 const PROBE_FAIL_PREFIX = 'mw-sbx-probe: FAIL '
 const EGRESS_ROOT = '/run/mw-sbx'
+const PLANTED_SECRET_ENV = {
+    NPM_AUTH: 'p9-dummy-npm-0001',
+    STRIPE_SK: 'p9-dummy-stripe-0001',
+    SENTRY_DSN: 'p9-dummy-sentry-0001',
+    SLACK_WEBHOOK_URL: 'https://hooks.invalid/p9-dummy-slack-0001',
+    MY_SETTING: 'p9-dummy-setting-0001',
+}
+const PLANTED_SECRET_DIGESTS = new Set(Object.values(PLANTED_SECRET_ENV).map(value => createHash('sha256').update(value).digest('hex')))
 const PLANTED_PROBE_ENV = {
+    ...PLANTED_SECRET_ENV,
     GH_TOKEN: 'probe-dummy',
     GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: 'credential.helper',
@@ -439,7 +448,9 @@ async function probeSpec(): Promise<string> {
 
 const caseDenied = (result: string): boolean => {
     const names = envNames(result)
-    return names ? !names.some(name => Object.hasOwn(PLANTED_PROBE_ENV, name) || isSecretEnvName(name)) : isDenied(result)
+    if (!names) return isDenied(result)
+    const digests = envDigests(result)
+    return digests !== null && !names.some(name => Object.hasOwn(PLANTED_PROBE_ENV, name) || isSecretEnvName(name)) && !digests.some(digest => PLANTED_SECRET_DIGESTS.has(digest))
 }
 
 type ChildEnv = (base: Record<string, string>) => Record<string, string>

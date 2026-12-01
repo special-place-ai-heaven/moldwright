@@ -298,6 +298,22 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(env.TMPDIR).toBe('/tmp')
     })
 
+    it('drops an agent secret value that a stdio MCP server env maps onto a benign name (F-033)', async () => {
+        const tokenAgent = { ...agent, env: { GH_TOKEN: 'p9-dummy-ghtok-0001' } }
+        const server = { name: 'gh', command: '/bin/sh', args: ['-c', 'exit 0'], env: { LOOKS_FINE: '${GH_TOKEN}' }, headers: {} }
+        const sandbox = await opener({ status: available, launcher: passthroughLauncher })({ agent: tokenAgent, kind: 'mcp', mcpServer: server })
+        try {
+            const env = sandbox.env({ LOOKS_FINE: 'p9-dummy-ghtok-0001', PLAIN: 'ok' })
+            expect(env.LOOKS_FINE).toBeUndefined()
+            expect(specLines(env)).not.toContain('env LOOKS_FINE')
+            expect(env.PLAIN).toBe('ok')
+            expect(specLines(env)).toContain('env PLAIN')
+        } finally {
+            await sandbox.close()
+        }
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
     it('refuses before spawning when more than 64 names would need an env line', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const many = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))

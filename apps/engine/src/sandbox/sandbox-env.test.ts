@@ -34,3 +34,43 @@ describe('sandboxChildEnv secret deny classes', () => {
         expect(envSpecLines({ DATABASE_URL: 'postgres://u:p@db.example/x', STATUS_URL: 'https://api.example/v1' })).toEqual(['env STATUS_URL'])
     })
 })
+
+describe('sandboxChildEnv agent secret values, aligned name classes and URL values', () => {
+    const secretValues = ['p9-dummy-ghtok-0001', 'p9-dummy-stripe-0001']
+    const base = {
+        MY_SETTING: 'p9-dummy-ghtok-0001',
+        STRIPE_SK: 'p9-dummy-stripe-0001',
+        NPM_AUTH: 'plain-value',
+        X_TOKENS: 'plain-value',
+        MY_COOKIE: 'plain-value',
+        AUTH_HEADER: 'plain-value',
+        SENTRY_DSN: 'plain-value',
+        DATABASE_URL: 'postgres://db.example/x',
+        STATUS_URL: 'https://api.example/v1?password=plain',
+        LINK: 'https://api.example/v1?token=plain',
+        DOCS_LINK: 'https://api.example/v1?api_key=plain',
+        GITHUB_PAT: 'plain-value',
+        PAT: 'plain-value',
+        FOO_COMPAT: 'plain-value',
+        COMPAT: 'plain-value',
+        HOME_URL: 'https://api.example/v1?page=2',
+    }
+    const denied = ['MY_SETTING', 'STRIPE_SK', 'NPM_AUTH', 'X_TOKENS', 'MY_COOKIE', 'AUTH_HEADER', 'SENTRY_DSN', 'DATABASE_URL', 'STATUS_URL', 'LINK', 'DOCS_LINK', 'GITHUB_PAT', 'PAT']
+
+    it('drops agent secret values under any name, the aligned secret names and URLs with a secret query from the env and the spec lines', () => {
+        const env = sandboxChildEnv('shell', base, secretValues)
+        const specLines = envSpecLines(env, secretValues)
+        expect(denied.filter(name => name in env)).toEqual([])
+        expect(denied.filter(name => specLines.includes(`env ${name}`))).toEqual([])
+    })
+
+    it('keeps COMPAT, FOO_COMPAT and a URL without userinfo or a secret query', () => {
+        const env = sandboxChildEnv('shell', base, secretValues)
+        expect(env).toMatchObject({ FOO_COMPAT: 'plain-value', COMPAT: 'plain-value', HOME_URL: 'https://api.example/v1?page=2' })
+        expect(envSpecLines(env, secretValues)).toEqual(expect.arrayContaining(['env FOO_COMPAT', 'env COMPAT', 'env HOME_URL']))
+    })
+
+    it('emits no spec line for an agent secret value handed straight to envSpecLines', () => {
+        expect(envSpecLines({ MY_SETTING: 'p9-dummy-ghtok-0001', PLAIN: 'ok' }, secretValues)).toEqual(['env PLAIN'])
+    })
+})

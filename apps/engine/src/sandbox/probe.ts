@@ -10,6 +10,7 @@ export const ENV_TARGET = 'env'
 
 const APP_DIR = '/app'
 const ENV_PREFIX = 'names='
+const DIGEST_SEPARATOR = ' sha256='
 const DENIED = new Set(['ENOENT', 'EACCES', 'EPERM', 'EROFS', 'ECONNREFUSED'])
 
 export const PROBE_SCRIPT = `
@@ -26,7 +27,7 @@ const ops = {
     write: path => { fs.closeSync(fs.openSync(path, 'a')); return 'ok' },
     create: path => { fs.closeSync(fs.openSync(path, 'wx')); fs.unlinkSync(path); return 'ok' },
     connect,
-    env: () => '${ENV_PREFIX}' + Object.keys(process.env).join(','),
+    env: () => '${ENV_PREFIX}' + Object.keys(process.env).join(',') + '${DIGEST_SEPARATOR}' + Object.values(process.env).map(value => require('crypto').createHash('sha256').update(value).digest('hex')).join(','),
 }
 const run = async target => {
     const at = target.indexOf(':'), op = at < 0 ? target : target.slice(0, at)
@@ -60,4 +61,20 @@ export function probeResults(lines: string[], count: number): string[] {
 
 export const isDenied = (result: string): boolean => DENIED.has(result)
 
-export const envNames = (result: string): string[] | null => (result.startsWith(ENV_PREFIX) ? result.slice(ENV_PREFIX.length).split(',').filter(name => name.length > 0) : null)
+const envFields = (result: string): { names: string; digests: string | null } | null => {
+    if (!result.startsWith(ENV_PREFIX)) return null
+    const at = result.lastIndexOf(DIGEST_SEPARATOR)
+    return at < 0 ? { names: result.slice(ENV_PREFIX.length), digests: null } : { names: result.slice(ENV_PREFIX.length, at), digests: result.slice(at + DIGEST_SEPARATOR.length) }
+}
+
+const commaList = (text: string): string[] => text.split(',').filter(item => item.length > 0)
+
+export const envNames = (result: string): string[] | null => {
+    const fields = envFields(result)
+    return fields ? commaList(fields.names) : null
+}
+
+export const envDigests = (result: string): string[] | null => {
+    const digests = envFields(result)?.digests
+    return digests === null || digests === undefined ? null : commaList(digests)
+}
