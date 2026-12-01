@@ -444,6 +444,21 @@ describe('withAuth', () => {
     })
 })
 
+describe('origin of a stored token', () => {
+    it('sends the token only to the origin it was obtained for', async () => {
+        await auth.saveToken('origin-agent', 'linear', { accessToken: 'bound', obtainedAt: 1, origin: 'https://a.example' })
+        expect((await auth.withAuth('origin-agent', server({ url: 'https://b.example/mcp' }))).headers.Authorization).toBeUndefined()
+        expect((await auth.withAuth('origin-agent', server({ url: 'https://a.example/other' }))).headers.Authorization).toBe('Bearer bound')
+    })
+
+    it('drops a token stored without an origin instead of sending it', async () => {
+        await mkdir(mcpDir('legacy-token-agent'), { recursive: true })
+        await writeFile(mcpTokenPath('legacy-token-agent', 'linear'), JSON.stringify({ accessToken: 'legacy', obtainedAt: 1 }), 'utf8')
+        expect((await auth.withAuth('legacy-token-agent', server())).headers.Authorization).toBeUndefined()
+        expect(await auth.loadToken('legacy-token-agent', 'linear')).toBeNull()
+    })
+})
+
 describe('deviceLogin', () => {
     it('refuses a stdio server', async () => {
         await expect(auth.deviceLogin('login-agent', server({ url: undefined, command: 'x' }), () => {})).rejects.toThrow('is stdio-based')

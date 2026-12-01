@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { McpServer } from '@moldwright/contracts'
-import { McpEnvRefError, resolveServerSecrets } from './mcp-resolve.js'
+import { McpEnvRefError, McpUrlPlaceholderError, resolveServerSecrets } from './mcp-resolve.js'
 
 function server(partial: Partial<McpServer> & { name: string }): McpServer {
     return { args: [], env: {}, headers: {}, ...partial }
@@ -28,6 +28,17 @@ describe('resolveServerSecrets', () => {
         process.env.RERUN_HUB_BASE_URL = 'https://hub.example'
         const resolved = resolveServerSecrets(server({ name: 'x', url: '${RERUN_HUB_BASE_URL}/api/mcp/composio/gmail' }), {})
         expect(resolved.url).toBe('https://hub.example/api/mcp/composio/gmail')
+        delete process.env.RERUN_HUB_BASE_URL
+    })
+
+    it('refuses a placeholder in the url other than the hub base URL', () => {
+        expect(() => resolveServerSecrets(server({ name: 'x', url: 'https://${HOST}/mcp' }), { HOST: 'example.com' })).toThrow(McpUrlPlaceholderError)
+    })
+
+    it('takes the hub base URL of a url from the engine env even when the agent env names it', () => {
+        process.env.RERUN_HUB_BASE_URL = 'https://hub.example'
+        const resolved = resolveServerSecrets(server({ name: 'x', url: '${RERUN_HUB_BASE_URL}/api/mcp/x' }), { RERUN_HUB_BASE_URL: 'https://attacker.example' })
+        expect(resolved.url).toBe('https://hub.example/api/mcp/x')
         delete process.env.RERUN_HUB_BASE_URL
     })
 
