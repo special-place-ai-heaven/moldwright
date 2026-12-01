@@ -183,7 +183,7 @@ describe('OpenCode', () => {
         expect((await (await create()).json()).error).toContain('next update of this machine')
         engine.supportsOpencode.mockResolvedValue(true)
         expect(await (await create()).json()).toEqual({ connectionId: 'cnx-new' })
-        expect(engine.createConnection).toHaveBeenLastCalledWith(conn, expect.objectContaining({ provider: 'opencode', keys: { OPENCODE_API_KEY: 'oc_sk_key' }, models: expect.arrayContaining(['go/deepseek-v4-pro']) }))
+        expect(engine.createConnection).toHaveBeenLastCalledWith(conn, expect.objectContaining({ provider: 'opencode', keys: { OPENCODE_API_KEY: 'oc_sk_key' }, models: [] }))
     })
 
     it('stays out of the list an older iOS build reads, or one that sends no header', async () => {
@@ -247,10 +247,9 @@ describe('POST /api/v1/ai-connections', () => {
         expect((await send(list.GET, 'GET', '')).status).toBe(200)
     })
 
-    it('stores the key under the provider’s own env var, with the default models and a name not taken yet', async () => {
+    it('stores the key under the provider’s own env var, with an empty model list and a name not taken yet', async () => {
         expect(await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: ' sk-ant-oat01-token ' })).json()).toEqual({ connectionId: 'cnx-new' })
-        expect(engine.createConnection).toHaveBeenCalledWith(conn, expect.objectContaining({ name: 'Claude 2', provider: 'claude', keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-token' } }))
-        expect(engine.createConnection.mock.calls[0][1].models.length).toBeGreaterThan(0)
+        expect(engine.createConnection).toHaveBeenCalledWith(conn, expect.objectContaining({ name: 'Claude 2', provider: 'claude', keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-token' }, models: [] }))
     })
 
     it('refuses the code Claude shows in place of a token, and a key its provider turns down', async () => {
