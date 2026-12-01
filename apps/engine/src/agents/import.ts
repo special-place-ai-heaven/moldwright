@@ -20,7 +20,7 @@ import { agentConfigSchema, type AgentConfig } from './types.js'
 import { activateAutomations } from './automations.js'
 import { moveAgentDbOutOfDataFolder } from '../db/agentDb.js'
 import { hasPendingSetup } from './setup.js'
-import { ARCHIVE_LIMITS, ARCHIVE_ROOTS, LEGACY_AGENT_DB_PATH, MANIFEST_PATH, mcpAuthServers, registryConnectorSlugs, requiredEnvKeys } from './archive.js'
+import { ARCHIVE_LIMITS, ARCHIVE_ROOTS, MANIFEST_PATH, mcpAuthServers, registryConnectorSlugs, requiredEnvKeys } from './archive.js'
 import { readRegistry } from '../services/registry.js'
 import { resolveTransport } from '../tools/mcp.js'
 import { isRegistryExactSpec, parseNpxLaunch } from '../tools/mcp-packages.js'
@@ -30,6 +30,7 @@ import { writeAgentConfig } from './config-write.js'
 import { loadAgentFromDisk } from './loader.js'
 import { defaultSoul } from './soul.js'
 
+const LEGACY_AGENT_DB_PATH = 'data/agent.db'
 const FILE_ROOTS = new Set<string>([...ARCHIVE_ROOTS.filter(root => root.includes('.')), LEGACY_AGENT_DB_PATH, MANIFEST_PATH])
 const DIR_ROOTS = ARCHIVE_ROOTS.filter(root => !FILE_ROOTS.has(root))
 

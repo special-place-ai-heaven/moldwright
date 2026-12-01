@@ -188,7 +188,7 @@ Captures coworkers from the sandbox into the template: prompt, skills, scheduled
   The answer to "does this coworker need to be configured after install?", which a template cannot be submitted without. `required` is mandatory. `prompt` is required when `required` is `true`, and is addressed to the coworker, not to the user.
 </ParamField>
 
-Paths marked excluded by default (memory, credential folders) are left out unless you name them in `keep`. Do not keep a memory folder without the account owner asking for it. The coworker database, `db/agent.db`, is not excluded by default: its tables ship with their rows, so clear the test rows first or name it in `exclude`.
+Paths marked excluded by default (memory, credential folders) are left out unless you name them in `keep`. Do not keep a memory folder without the account owner asking for it. The coworker database, `data/agent.db`, is not excluded by default: its tables ship with their rows, so clear the test rows first or name it in `exclude`.
 
 Re-capturing a coworker already in the template updates its entry in place, and the editorial copy written about it survives. Read the `warnings` that come back: they name literal credentials the engine had to strip.
 

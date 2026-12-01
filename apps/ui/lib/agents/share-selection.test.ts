@@ -15,7 +15,7 @@ const PLAN = {
         entry('triggers/inbound.md'),
         entry('memory/a1.md', { defaultExcluded: true, note: 'memory' }),
         entry('memory/a2.md', { defaultExcluded: true, note: 'memory' }),
-        entry('db/agent.db', { bytes: 4096, note: 'agent database' }),
+        entry('data/agent.db', { bytes: 4096, note: 'agent database' }),
         entry('workspace/report.md'),
         entry('workspace/.rerun/services.json'),
         entry('workspace/.env.backup', { flagged: ['sensitive path'], defaultExcluded: true }),
@@ -28,7 +28,7 @@ const ALL_ON = { memories: true, database: true, files: true }
 describe('shareExcludePaths', () => {
     it('keeps only what makes the agent an agent when everything is off', () => {
         expect(shareExcludePaths(PLAN, ALL_OFF).sort()).toEqual(
-            ['db/agent.db', 'memory/a1.md', 'memory/a2.md', 'workspace/.env.backup', 'workspace/report.md'].sort(),
+            ['data/agent.db', 'memory/a1.md', 'memory/a2.md', 'workspace/.env.backup', 'workspace/report.md'].sort(),
         )
     })
 
@@ -49,9 +49,9 @@ describe('shareExcludePaths', () => {
 
     it('opens one bucket at a time', () => {
         expect(shareExcludePaths(PLAN, { ...ALL_OFF, memories: true })).not.toContain('memory/a1.md')
-        expect(shareExcludePaths(PLAN, { ...ALL_OFF, memories: true })).toContain('db/agent.db')
+        expect(shareExcludePaths(PLAN, { ...ALL_OFF, memories: true })).toContain('data/agent.db')
 
-        expect(shareExcludePaths(PLAN, { ...ALL_OFF, database: true })).not.toContain('db/agent.db')
+        expect(shareExcludePaths(PLAN, { ...ALL_OFF, database: true })).not.toContain('data/agent.db')
         expect(shareExcludePaths(PLAN, { ...ALL_OFF, database: true })).toContain('memory/a1.md')
 
         expect(shareExcludePaths(PLAN, { ...ALL_OFF, files: true })).not.toContain('workspace/report.md')
@@ -63,19 +63,6 @@ describe('shareExcludePaths', () => {
         for (const path of ['SOUL.md', 'config.json', '.env', 'skills/writer/SKILL.md', 'schedules/weekly.md', 'triggers/inbound.md']) {
             expect(excluded).not.toContain(path)
         }
-    })
-})
-
-describe('an older engine, which lists the database at data/agent.db', () => {
-    const OLDER_PLAN = { files: [entry('data/agent.db', { bytes: 4096 }), entry('memory/a1.md')] } as unknown as AgentArchivePlan
-
-    it('still leaves the database out when the database is off', () => {
-        expect(shareExcludePaths(OLDER_PLAN, ALL_OFF)).toContain('data/agent.db')
-        expect(shareExcludePaths(OLDER_PLAN, { ...ALL_OFF, database: true })).not.toContain('data/agent.db')
-    })
-
-    it('still counts the database the user is asked about', () => {
-        expect(shareContents(OLDER_PLAN).database).toEqual({ count: 1, bytes: 4096 })
     })
 })
 

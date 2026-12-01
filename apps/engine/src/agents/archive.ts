@@ -39,7 +39,6 @@ const INSTALL_PATH = 'INSTALL.md'
 const TRIGGERS_PREFIX = 'triggers/'
 const REGISTRY_PATH = 'workspace/.rerun/services.json'
 const AGENT_DB_PATH = 'db/agent.db'
-export const LEGACY_AGENT_DB_PATH = 'data/agent.db'
 export const MANIFEST_PATH = '.rerun-capture.json'
 
 const ENGINE_MANAGED_KEYS = new Set<string>([...CONNECTION_ENV_KEYS, 'RERUN_API_KEY', 'RERUN_HUB_BASE_URL'])
@@ -221,7 +220,6 @@ type ResolvedEntry = { path: string; bytes: number; redaction: Redaction | null 
 async function resolveEntries(id: string, agent: LoadedAgent, exclude: string[]): Promise<ResolvedEntry[]> {
     const root = agentDir(id)
     const excluded = new Set(exclude)
-    if (excluded.has(LEGACY_AGENT_DB_PATH)) excluded.add(AGENT_DB_PATH)
     const entries: ResolvedEntry[] = []
 
     for (const path of await listArchivablePaths(id)) {

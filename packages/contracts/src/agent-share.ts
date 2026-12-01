@@ -19,7 +19,7 @@ export function resolveShareInclude(input: unknown): AgentShareInclude {
 
 const MEMORY_PREFIX = 'memory/'
 const WORKSPACE_PREFIX = 'workspace/'
-const AGENT_DB_PATHS = new Set(['db/agent.db', 'data/agent.db'])
+const AGENT_DB_PATH = 'data/agent.db'
 const REGISTRY_PATH = 'workspace/.rerun/services.json'
 
 export function shareExcludePaths(plan: AgentArchivePlan, include: AgentShareInclude): string[] {
@@ -27,7 +27,7 @@ export function shareExcludePaths(plan: AgentArchivePlan, include: AgentShareInc
         .filter(file => {
             if (file.flagged.length > 0) return true
             if (file.path.startsWith(MEMORY_PREFIX)) return !include.memories
-            if (AGENT_DB_PATHS.has(file.path)) return !include.database
+            if (file.path === AGENT_DB_PATH) return !include.database
             if (file.path === REGISTRY_PATH) return false
             if (file.path.startsWith(WORKSPACE_PREFIX)) return !include.files
             return false
@@ -49,7 +49,7 @@ export function shareContents(plan: AgentArchivePlan): AgentShareContents {
     }
     return {
         memories: bucket(path => path.startsWith(MEMORY_PREFIX)),
-        database: bucket(path => AGENT_DB_PATHS.has(path)),
+        database: bucket(path => path === AGENT_DB_PATH),
         files: bucket(path => path.startsWith(WORKSPACE_PREFIX) && path !== REGISTRY_PATH),
     }
 }

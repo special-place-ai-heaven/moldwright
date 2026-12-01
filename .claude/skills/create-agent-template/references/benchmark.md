@@ -105,4 +105,4 @@ Then, after each fix round, the piece changed and the diff in one line.
 
 - `delete_agent` on the control.
 - `update_agent({ model: null })` on the agent.
-- The bench sessions stay, but their traces (files in `workspace/`, tables in `db/agent.db`) go into the capture's `exclude`.
+- The bench sessions stay, but their traces (files in `workspace/`, tables in `data/agent.db`) go into the capture's `exclude`.

@@ -78,7 +78,7 @@ Direct consequence: **the INSTALL.md never contains** "introduce yourself", "cal
 
 ## What a template carries
 
-The capture copies: `SOUL.md`, `INSTALL.md`, `config.json` (tools, setup), `skills/`, `schedules/`, `triggers/`, `workspace/`, `db/agent.db`, the names of the `.env` keys (not the values). It leaves out: `memory/` (excluded by default), the sessions, the OAuth connections.
+The capture copies: `SOUL.md`, `INSTALL.md`, `config.json` (tools, setup), `skills/`, `schedules/`, `triggers/`, `workspace/`, `data/agent.db`, the names of the `.env` keys (not the values). It leaves out: `memory/` (excluded by default), the sessions, the OAuth connections.
 
 On import at the owner's: setup reset to "to do", pinned model cleared, schedules and triggers keep their captured `enabled` state. That is why I create them **disabled**: `install_complete` turns on everything that is off.
 
