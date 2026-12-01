@@ -258,7 +258,7 @@ builds its test server through `d9McpServer`, which runs the same check.
 The check:
 
 - refuses the server when its name, command, any argument, its url or a picked tool name holds a secret
-  value, or when its command, an argument or its url carries URL credentials (`valueCarriesUrlCredentials`:
+  value, or when its name, command, an argument, its url or a picked tool name carries URL credentials (`valueCarriesUrlCredentials`:
   userinfo, or a query or fragment parameter whose name is a secret name). The url gets the value test too,
   so a secret in a parameter with a benign name or in the path is refused.
 - drops every env entry that fails the sandbox env rule (`passesSecretChecks`).

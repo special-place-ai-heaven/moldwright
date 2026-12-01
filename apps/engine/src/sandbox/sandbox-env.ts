@@ -105,12 +105,12 @@ export class McpLaunchRefusedError extends Error {
 const refusesLaunchPart = (value: string, secretValues: readonly string[]): boolean => holdsSecretValue(value, secretValues) || valueCarriesUrlCredentials(value)
 
 function refusedLaunchField(server: McpServer, secretValues: readonly string[]): string | undefined {
-    if (holdsSecretValue(server.name, secretValues)) return 'name'
+    if (refusesLaunchPart(server.name, secretValues)) return 'name'
     if (server.command !== undefined && refusesLaunchPart(server.command, secretValues)) return 'command'
     const arg = server.args.flatMap((part, at) => (refusesLaunchPart(part, secretValues) ? [at] : []))[0]
     if (arg !== undefined) return `arg ${arg}`
     if (server.url !== undefined && (holdsSecretValue(server.url, secretValues) || carriesUrlCredentials(server.url, true))) return 'url'
-    const tool = (server.tools ?? []).flatMap((name, at) => (holdsSecretValue(name, secretValues) ? [at] : []))[0]
+    const tool = (server.tools ?? []).flatMap((name, at) => (refusesLaunchPart(name, secretValues) ? [at] : []))[0]
     return tool === undefined ? undefined : `tool ${tool}`
 }
 
