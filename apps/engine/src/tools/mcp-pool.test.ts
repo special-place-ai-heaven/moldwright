@@ -23,11 +23,15 @@ const mcp = vi.hoisted(() => ({
 
 vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
     StdioClientTransport: class {
-        constructor(options: { command: string; env?: Record<string, string> }) {
-            Object.assign(this, { target: options.command })
-            mcp.stdioEnv[options.command] = options.env
+        constructor(options: { args: string[]; env?: Record<string, string> }) {
+            Object.assign(this, { target: options.args[0] })
+            mcp.stdioEnv[options.args[0]!] = options.env
         }
     },
+}))
+vi.mock('../sandbox/sandbox-exec.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../sandbox/sandbox-exec.js')>()),
+    openSandbox: (await import('../sandbox/__fixtures__/passthrough-sandbox.js')).passthroughSandbox,
 }))
 vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
     StreamableHTTPClientTransport: class {
@@ -72,7 +76,9 @@ const { probeMcpStatuses } = await import('./mcp-status.js')
 
 type Server = Parameters<typeof acquireMcp>[1]
 
-const spawn = { cwd: '/w', env: { PATH: '/usr/bin' } }
+const { passthroughSandbox } = await import('../sandbox/__fixtures__/passthrough-sandbox.js')
+
+const spawn = { cwd: '/w', env: { PATH: '/usr/bin' }, sandbox: () => passthroughSandbox({ agent: { id: 'a1' }, kind: 'mcp' } as never) }
 const server = (name: string, overrides: Partial<Server> = {}): Server => ({ name, url: `https://${name}.example/mcp`, args: [], env: {}, headers: {}, ...overrides })
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
