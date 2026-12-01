@@ -12,7 +12,7 @@ const { shellTools } = await import('./shell.js')
 const { passthroughSandbox } = await import('../../sandbox/__fixtures__/passthrough-sandbox.js')
 const { agentConfigSchema } = await import('../../agents/types.js')
 const { writeSharedEnv } = await import('../../agents/shared-env.js')
-const { agentDataDbPath, sharedDbPath, workspaceDir } = await import('../../config/paths.js')
+const { agentDataDbPath, workspaceDir } = await import('../../config/paths.js')
 
 type Runner = NonNullable<Parameters<typeof shellTools>[1]>
 type Options = Parameters<Runner>[2]
@@ -37,7 +37,6 @@ describe('shell_exec child environment', () => {
             LINEAR_API_KEY: 'lin',
             RERUN_WORKSPACE: workspaceDir('env-agent'),
             RERUN_AGENT_DB: agentDataDbPath('env-agent'),
-            RERUN_SHARED_DB: sharedDbPath(),
         })
         expect(options.timeout).toBe(1000)
     })
@@ -63,8 +62,8 @@ describe('shell_exec child environment', () => {
         expect(run.mock.calls[0][2].env).toMatchObject({ RERUN_COPY: '3' })
     })
 
-    it('leaves the shared database path out when the agent has no shared database', async () => {
-        const options = await optionsSeenBy({}, { sharedDb: false })
+    it('leaves the shared database path out, even for an agent with the shared database', async () => {
+        const options = await optionsSeenBy({}, { sharedDb: true })
         expect(options.env).not.toHaveProperty('RERUN_SHARED_DB')
     })
 
