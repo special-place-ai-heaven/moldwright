@@ -1,9 +1,8 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
-import { configPath, soulPath, workspaceDir } from '../../config/paths.js'
+import { SANDBOX_UNAVAILABLE } from '@moldwright/contracts'
+import { configPath, soulPath } from '../../config/paths.js'
 import { agentConfigSchema, mcpServerSchema, verbositySchema, BRIDGE_SERVER_NAME, MCP_SERVER_NAME_RE } from '../../agents/types.js'
 import { reloadAgent } from '../../agents/registry.js'
 import { withAgentLock } from '../../agents/lock.js'
@@ -27,10 +26,11 @@ import type { RunContext } from '../../runtime/context.js'
 import { mcpSignInTool } from './hitl.js'
 import { taintRefusal } from './taint.js'
 import { trustRefusal } from '../../agents/everos-allowlist.js'
+import { agentProcessEnv } from '../../agents/process-env.js'
+import { childProcessEnv } from '../../lib/child-env.js'
+import { openSandbox, runInSandbox, SandboxUnavailableError, type OpenSandbox } from '../../sandbox/sandbox-exec.js'
 
-const run = promisify(execFile)
-
-export function selfTools(ctx: RunContext): ToolSet {
+export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): ToolSet {
     const id = ctx.agent.id
     const modelToolNames = (serverName: string, toolNames: string[]) => toolNames.map(toolName => mcpToolNameFor(ctx.provider, serverName, toolName)).join(', ')
     const si = ctx.agent.config.selfImprovement
@@ -79,11 +79,12 @@ export function selfTools(ctx: RunContext): ToolSet {
                 if (refusal) return refusal
                 const flag = packages.find(name => name.startsWith('-'))
                 if (flag) return `Install refused: ${flag} is not a package name.`
-                const cwd = workspaceDir(id)
+                const env = childProcessEnv(agentProcessEnv(ctx.agent).env)
                 try {
-                    const { stdout, stderr } = await run('npm', ['install', '--no-fund', '--no-audit', '--', ...packages], { cwd, timeout: 300_000, maxBuffer: 10_000_000 })
+                    const { stdout, stderr } = await runInSandbox(open, { agent: ctx.agent, kind: 'shell' }, 'npm', ['install', '--no-fund', '--no-audit', '--', ...packages], { env, timeout: 300_000, maxBuffer: 10_000_000 })
                     return `Installed ${packages.join(', ')}\n${stdout}${stderr ? `\n${stderr}` : ''}`.slice(0, 20_000)
                 } catch (e) {
+                    if (e instanceof SandboxUnavailableError) return e.message
                     return `Install failed: ${(e as Error).message}`.slice(0, 20_000)
                 }
             },
@@ -108,7 +109,8 @@ export function selfTools(ctx: RunContext): ToolSet {
                 if (refusal) return `${refusal}\nNothing was saved.`
                 if (server.name === BRIDGE_SERVER_NAME) return `${new ReservedMcpServerNameError().message}\nNothing was saved.`
                 if (!MCP_SERVER_NAME_RE.test(server.name)) return `${new InvalidMcpServerNameError(server.name).message}\nNothing was saved.`
-                const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent) })
+                const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
+                if (probe.error?.startsWith(`${SANDBOX_UNAVAILABLE}:`)) return `${probe.error}\nNothing was saved.`
                 const needsLogin = !probe.ok && isAuthError(probe.error)
                 if (needsLogin && serverCarriesCredential(server)) {
                     return `Could not connect to MCP server "${server.name}" via ${probe.transport}: the server rejected the credentials: ${probe.error}\nNothing was saved. Ask the user for a valid value with request_secret, then register it again.`
@@ -161,7 +163,7 @@ export function selfTools(ctx: RunContext): ToolSet {
                     const config = agentConfigSchema.parse(JSON.parse(await readFile(configPath(id), 'utf8')))
                     const server = config.mcpServers.find(s => s.name === name)
                     if (!server) return `Signed in to "${name}", but it is no longer registered.`
-                    const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent) })
+                    const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
                     return probe.ok
                         ? `Signed in to "${name}". ${probe.toolNames.length} tools now available: ${modelToolNames(name, probe.toolNames)}. Active from your next message onward.`
                         : `Signed in to "${name}", but the connection still failed: ${probe.error}`
@@ -183,7 +185,7 @@ export function selfTools(ctx: RunContext): ToolSet {
                         if (state && state.status !== 'active') {
                             return `not connected yet ${server.name}: ${describeConnectorState(state, states)} is waiting for the user to connect it (suggest_service), every call to its tools fails until then`
                         }
-                        const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent) })
+                        const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
                         if (probe.ok) return `connected ${server.name} (${probe.transport}): ${probe.toolNames.length} tools — ${modelToolNames(server.name, probe.toolNames)}`
                         if (server.url && isAuthError(probe.error) && !serverCarriesCredential(server)) {
                             return `needs sign-in ${server.name} (${probe.transport}): call request_mcp_sign_in with name "${server.name}" and end your turn`

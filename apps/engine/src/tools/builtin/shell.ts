@@ -1,5 +1,3 @@
-import { exec, type ExecOptions } from 'node:child_process'
-import { promisify } from 'node:util'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
 import { assertCommandAllowed } from '../sandbox.js'
@@ -12,15 +10,12 @@ import { HostBreaker, hostsOf, httpFailureInOutput, withHostBreaker, type HostAt
 import type { RunContext } from '../../runtime/context.js'
 import { taintRefusal } from './taint.js'
 import { trustRefusal } from '../../agents/everos-allowlist.js'
-
-export type ShellRunner = (command: string, options: ExecOptions) => Promise<{ stdout: string; stderr: string }>
-
-const execAsync = promisify(exec) as unknown as ShellRunner
+import { openSandbox, runInSandbox, SandboxUnavailableError, type OpenSandbox, type SandboxRunner } from '../../sandbox/sandbox-exec.js'
 
 type ShellError = { stdout?: string; stderr?: string; message: string; killed?: boolean; signal?: string }
 
-export function shellTools(ctx: RunContext, run: ShellRunner = execAsync): ToolSet {
-    const { cwd, env: agentEnv } = agentProcessEnv(
+export function shellTools(ctx: RunContext, run?: SandboxRunner, open: OpenSandbox = openSandbox): ToolSet {
+    const { env: agentEnv } = agentProcessEnv(
         ctx.agent,
         sessionLabels({
             agentId: ctx.agent.id,
@@ -50,10 +45,11 @@ export function shellTools(ctx: RunContext, run: ShellRunner = execAsync): ToolS
                 return withHostBreaker(breaker, hostsOf(command), async (): Promise<HostAttempt> => {
                     const secrets = agentSecretValues(ctx.agent)
                     try {
-                        const { stdout, stderr } = await run(command, { cwd, env, timeout: timeoutMs, maxBuffer: 10_000_000, signal: ctx.abortSignal })
+                        const { stdout, stderr } = await runInSandbox(open, { agent: ctx.agent, kind: 'shell', lineage: ctx.lineage }, '/bin/sh', ['-c', command], { env, timeout: timeoutMs, maxBuffer: 10_000_000, signal: ctx.abortSignal }, run)
                         const text = redactSecrets(`${stdout}${stderr ? `\n[stderr]\n${stderr}` : ''}`, secrets).slice(0, 50_000) || '(no output)'
                         return { text, failed: httpFailureInOutput(`${stdout}\n${stderr}`) }
                     } catch (e) {
+                        if (e instanceof SandboxUnavailableError) return { text: e.message, failed: false }
                         if (ctx.abortSignal?.aborted) throw e
                         const err = e as ShellError
                         const timedOut = err.killed === true && err.signal === 'SIGTERM'

@@ -25,6 +25,7 @@ const ICONS: Record<NoticeKind, ComponentType<{ className?: string }>> = {
     interrupted: RotateCwIcon,
     run_in_flight: RotateCwIcon,
     session_gone: MessageSquareIcon,
+    sandbox_unavailable: AlertTriangleIcon,
     generic: AlertTriangleIcon,
 }
 
