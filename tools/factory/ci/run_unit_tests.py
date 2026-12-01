@@ -32,7 +32,10 @@ with open(out, "w") as f:
 def required_run(runner_temp, names=REQUIRED):
     fd, out = tempfile.mkstemp(prefix="ut-required-", dir=runner_temp, text=True)
     os.close(fd)
-    rc = subprocess.run([sys.executable, "-I", "-c", CHILD, out] + list(names), stdout=sys.stderr).returncode
+    argv = [sys.executable, "-I", "-c", CHILD, out] + list(names)
+    sys.stderr.write("required argv=%r\n" % (argv,))
+    sys.stderr.flush()
+    rc = subprocess.run(argv, stdout=sys.stderr).returncode
     try:
         with open(out, encoding="utf-8") as fh:
             got = json.load(fh)

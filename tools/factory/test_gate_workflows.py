@@ -83,12 +83,12 @@ class GateWorkflows(unittest.TestCase):
             with self.subTest(env):
                 r = subprocess.run(["bash", "-e", "-c", script], env={"PATH": os.environ["PATH"], "RUNNER_ENV": env}, capture_output=True, text=True)
                 self.assertEqual(r.returncode, want, r.stdout)
-        for name, wf in G.GATE_CHECKS:
+        for name, wf in G.GATE_CHECKS + ((G.B006_CHECK, G.B006_WORKFLOW),):
             with self.subTest(name):
                 self.assertEqual(jobs(read(wf))[name][1][0], GUARD)
 
     def test_gate_jobs_are_pinned_to_github_hosted_runners(self):
-        for name, wf in G.GATE_CHECKS:
+        for name, wf in G.GATE_CHECKS + ((G.B006_CHECK, G.B006_WORKFLOW),):
             with self.subTest(name):
                 body = jobs(read(wf))[name][0]
                 self.assertIn(re.search(r"(?m)^    runs-on: (.+)$", body).group(1).strip(), HOSTED)
