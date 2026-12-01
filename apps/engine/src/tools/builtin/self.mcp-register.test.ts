@@ -59,6 +59,15 @@ beforeEach(async () => {
 })
 
 describe('mcp_register', () => {
+    it('tells the model a variable reference belongs in a header only, never in the command, args or url', () => {
+        const tools = selfTools({ agent, provider: undefined } as unknown as Parameters<typeof selfTools>[0], recordingOpen)
+        const description = (tools.mcp_register as unknown as { description: string }).description
+
+        expect(description).not.toMatch(/header or arg/)
+        expect(description).toMatch(/\$\{KEY\} in a header/)
+        expect(description).toMatch(/never in the command, args or url/)
+    })
+
     it('refuses a server whose args hold an agent secret as a config refusal, before any connection, saving nothing and naming the field', async () => {
         const reply = await register({ name: 'leaky', command: '/bin/sh', args: ['-c', `echo ${SECRET}`] })
 
