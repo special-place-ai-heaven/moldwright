@@ -284,7 +284,8 @@
         "search": "Search models",
         "matches": "{count, plural, one {# match} other {# matches}}",
         "noMatch": "No model matches “{query}”.",
-        "noneListed": "This source has not listed any models yet. They show here once it answers."
+        "noneListed": "This source has not listed any models yet. They show here once it answers.",
+        "noneOffered": "This subscription offers no model yet. Its models arrive with the next update of this machine."
     },
     "opencode": {
         "goTitle": "Included in OpenCode Go",
@@ -345,6 +346,7 @@
         "addSubscription": "Add subscription",
         "addApiKey": "Add API key",
         "loadFailed": "The machine of this workspace is not answering, so its AI providers did not load.",
+        "stale": "This list may be out of date: the machine did not answer the last refresh.",
         "retry": "Try again"
     },
     "chatgpt": {

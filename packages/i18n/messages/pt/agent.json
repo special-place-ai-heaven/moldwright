@@ -436,7 +436,9 @@
         "setCoworkerDefault": "Definir como padrão do coworker",
         "makeDefault": "Tornar {model} o padrão deste coworker",
         "refused": "{model} · {reason}. Escolha outro modelo abaixo.",
-        "loadFailed": "Os modelos não carregaram. Tentar de novo"
+        "loadFailed": "Os modelos não carregaram. Tentar de novo",
+        "stale": "Esta lista pode estar desatualizada.",
+        "retry": "Tentar de novo"
     },
     "modelPickerProviders": {
         "pitch": {

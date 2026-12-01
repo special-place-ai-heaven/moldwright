@@ -531,7 +531,9 @@
         "setCoworkerDefault": "Set as coworker default",
         "makeDefault": "Make {model} this coworker's default",
         "refused": "{model} · {reason}. Pick another model below.",
-        "loadFailed": "Models did not load. Retry"
+        "loadFailed": "Models did not load. Retry",
+        "stale": "This list may be out of date.",
+        "retry": "Try again"
     },
     "modelPickerProviders": {
         "pitch": {

@@ -146,6 +146,14 @@ export function AiProvidersPanel({
                 </div>
             ) : (
                 <PanelScroller className="space-y-6 p-4">
+                    {failed && (
+                        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            <p className="min-w-0 flex-1">{t('panel.stale')}</p>
+                            <Button variant="outline" size="xs" onClick={() => void refresh()}>
+                                {t('panel.retry')}
+                            </Button>
+                        </div>
+                    )}
                     {factory && <FactoryProvidersNote factory={factory} />}
                     <Group title={t('panel.groups.default')}>
                         <DefaultRow connections={connections} current={current} credit={credit} onPick={pickDefault} onFix={open} readOnlyReason={readOnlyReason} />

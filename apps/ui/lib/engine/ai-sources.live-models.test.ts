@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionSummarySchema } from '@moldwright/contracts'
+import { DEFAULT_CONNECTION_MODELS, connectionSummarySchema } from '@moldwright/contracts'
 import { isModelEnabled, offeredModels } from '@/lib/engine/ai-sources'
 
 const openrouter = (discoveredModels: unknown, models = ['anthropic/claude-opus-5.5', 'x-ai/grok-4.7']) =>
@@ -34,5 +34,24 @@ describe('the models of a key connection with a live list', () => {
         ])
         expect(offeredModels(openrouter(null, []))).toEqual([])
         expect(offeredModels(openrouter([], ['x-ai/grok-4.7'])).map(model => model.id)).toEqual(['x-ai/grok-4.7'])
+    })
+})
+
+describe('the models of a plan connection the provider never lists', () => {
+    it('keep a model turned off on offer, with the label the engine sent', () => {
+        const [turnedOff, ...kept] = DEFAULT_CONNECTION_MODELS.claude
+        const claude = connectionSummarySchema.parse({
+            id: 'cnx-claude',
+            name: 'Claude',
+            provider: 'claude',
+            models: kept,
+            createdAt: '',
+            connected: true,
+            discoveredModels: DEFAULT_CONNECTION_MODELS.claude.map(id => ({ id, label: `Engine ${id}`, contextWindow: null })),
+        })
+        const offered = offeredModels(claude)
+        expect(offered.map(model => model.id)).toEqual(expect.arrayContaining(DEFAULT_CONNECTION_MODELS.claude))
+        expect(offered.find(model => model.id === turnedOff)).toMatchObject({ label: `Engine ${turnedOff}` })
+        expect(isModelEnabled(claude, turnedOff)).toBe(false)
     })
 })

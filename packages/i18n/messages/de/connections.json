@@ -212,7 +212,8 @@
         "search": "Modelle suchen",
         "matches": "{count, plural, one {# Treffer} other {# Treffer}}",
         "noMatch": "Kein Modell passt zu „{query}“.",
-        "noneListed": "Diese Quelle hat noch keine Modelle genannt. Sie erscheinen hier, sobald sie antwortet."
+        "noneListed": "Diese Quelle hat noch keine Modelle genannt. Sie erscheinen hier, sobald sie antwortet.",
+        "noneOffered": "Dieses Abo bietet noch kein Modell an. Seine Modelle kommen mit dem nächsten Update dieser Maschine."
     },
     "opencode": {
         "goTitle": "In OpenCode Go enthalten",
@@ -273,6 +274,7 @@
         "addSubscription": "Abo hinzufügen",
         "addApiKey": "API-Schlüssel hinzufügen",
         "loadFailed": "Die Maschine dieses Workspace antwortet nicht, daher wurden die KI-Anbieter nicht geladen.",
+        "stale": "Diese Liste ist eventuell veraltet: Die Maschine hat auf die letzte Aktualisierung nicht geantwortet.",
         "retry": "Erneut versuchen"
     },
     "chatgpt": {

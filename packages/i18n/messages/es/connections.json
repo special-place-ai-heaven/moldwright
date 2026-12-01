@@ -212,7 +212,8 @@
         "search": "Buscar modelos",
         "matches": "{count, plural, one {# coincidencia} other {# coincidencias}}",
         "noMatch": "Ningún modelo coincide con «{query}».",
-        "noneListed": "Esta fuente aún no ha listado ningún modelo. Aparecerán aquí cuando responda."
+        "noneListed": "Esta fuente aún no ha listado ningún modelo. Aparecerán aquí cuando responda.",
+        "noneOffered": "Esta suscripción aún no ofrece ningún modelo. Sus modelos llegan con la próxima actualización de esta máquina."
     },
     "opencode": {
         "goTitle": "Incluido en OpenCode Go",
@@ -273,6 +274,7 @@
         "addSubscription": "Añadir suscripción",
         "addApiKey": "Añadir clave API",
         "loadFailed": "La máquina de este workspace no responde, así que no se cargaron sus proveedores de IA.",
+        "stale": "Esta lista puede estar desactualizada: la máquina no respondió a la última actualización.",
         "retry": "Reintentar"
     },
     "chatgpt": {

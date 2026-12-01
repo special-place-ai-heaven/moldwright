@@ -106,7 +106,7 @@ export function isHiddenModel(connectionId: string, model: string): boolean {
 
 function catalogOf(source: BoxConnection): CatalogModel[] {
     if (source.providerModels) return source.providerModels.map(m => ({ id: m.id, label: m.label }))
-    return (source.discoveredModels ?? []).map(m => ({ id: m.id, label: m.label ?? modelLabel(m.id) }))
+    return (source.discoveredModels ?? []).map(m => ({ id: m.id, label: m.label ?? modelLabel(m.id), power: modelPower(m.id) }))
 }
 
 export function offeredModels(source: BoxConnection): CatalogModel[] {
