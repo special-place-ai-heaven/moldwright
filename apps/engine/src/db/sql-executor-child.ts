@@ -114,18 +114,26 @@ function loadOwnership(db: Database, table: string, agentName: string): Ownershi
     for (const r of db.prepare(`SELECT table_name, created_by, row_write FROM ${table}`).all()) {
         tables.set(String(r.table_name).toLowerCase(), { owner: String(r.created_by), rowWrite: r.row_write === 'shared' ? 'shared' : 'owner' })
     }
-    return { agentName, tables, created: new Set(), dropped: new Set(), appendOnly: new Set() }
+    return { agentName, tables, appendOnly: new Set() }
 }
 
-function recordOwnership(db: Database, table: string, ownership: Ownership): void {
-    const exists = db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND lower(name) = lower(?)")
+function tableNames(db: Database): Map<string, string> {
+    return new Map(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND lower(name) NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all().map(r => [String(r.name).toLowerCase(), String(r.name)]))
+}
+
+function recordOwnership(db: Database, table: string, agentName: string, before: Map<string, string>, after: Map<string, string>): void {
+    const removed = [...before.keys()].filter(name => !after.has(name))
+    const added = [...after.keys()].filter(name => !before.has(name))
+    const forget = db.prepare(`DELETE FROM ${table} WHERE lower(table_name) = ?`)
+    if (removed.length === 1 && added.length === 1) {
+        forget.run(added[0]!)
+        db.prepare(`UPDATE ${table} SET table_name = ? WHERE lower(table_name) = ?`).run(after.get(added[0]!)!, removed[0]!)
+        return
+    }
+    for (const name of removed) forget.run(name)
     const now = new Date().toISOString()
-    for (const name of ownership.created) {
-        if (exists.get(name)) db.prepare(`INSERT INTO ${table} (table_name, created_by, created_at) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE lower(table_name) = lower(?))`).run(name, ownership.agentName, now, name)
-    }
-    for (const name of ownership.dropped) {
-        if (!exists.get(name)) db.prepare(`DELETE FROM ${table} WHERE lower(table_name) = lower(?)`).run(name)
-    }
+    const claim = db.prepare(`INSERT INTO ${table} (table_name, created_by, created_at) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE lower(table_name) = ?)`)
+    for (const name of added) claim.run(after.get(name)!, agentName, now, name)
 }
 
 function rowCounts(db: Database, tables: Set<string>): Map<string, number> {
@@ -152,18 +160,18 @@ function execute(db: Database, request: Extract<ExecutorRequest, { op: 'execute'
             context.schemaChange = false
             const statement = db.prepare(sql)
             const appendOnly = engineStep(() => rowCounts(db, context.ownership?.appendOnly ?? new Set()))
+            const tablesBefore = owner && context.schemaChange ? engineStep(() => tableNames(db)) : null
             const changedBefore = totalChanges.get()?.n
             const result = statement.run(...params)
             const changed = totalChanges.get()?.n !== changedBefore ? Number(result.changes) : 0
             if (appendOnly.size > 0) engineStep(() => assertOnlyAppended(db, appendOnly, changed))
+            if (owner && tablesBefore) engineStep(() => recordOwnership(db, owner.table, owner.agentName, tablesBefore, tableNames(db)))
             rowsAffected += changed
             lastInsertRowid = result.lastInsertRowid
         }
-        const ownership = context.ownership
         context.ownership = undefined
         engineStep(() => {
             assertNoNewGuardedObjects(before, guardedObjects(db))
-            if (owner && ownership) recordOwnership(db, owner.table, ownership)
             db.exec('COMMIT')
         })
         return { statements: request.statements.length, rowsAffected, lastInsertRowid: request.single ? String(lastInsertRowid) : null }

@@ -2,7 +2,7 @@ const { constants: C } = process.getBuiltinModule('node:sqlite') as unknown as {
 
 export type SqlProfile = 'RO' | 'RW'
 export type TableAccess = { owner: string; rowWrite: 'owner' | 'shared' }
-export type Ownership = { agentName: string; tables: Map<string, TableAccess>; created: Set<string>; dropped: Set<string>; appendOnly: Set<string> }
+export type Ownership = { agentName: string; tables: Map<string, TableAccess>; appendOnly: Set<string> }
 export type AuthorizerContext = { txnStep: boolean; schemaChange: boolean; ownership?: Ownership }
 export type Authorizer = (code: number, arg1: string | null, arg2: string | null) => number
 
@@ -40,8 +40,6 @@ function ownershipAllows(code: number, table: string, ownership: Ownership | und
     const access = ownership.tables.get(table.toLowerCase())
     const allowed = !access || access.owner === ownership.agentName || (ROW_CHANGES.has(code) ? access.rowWrite === 'shared' : !OWNER_SCHEMA_CHANGES.has(code))
     if (allowed && access && code === C.SQLITE_INSERT && access.owner !== ownership.agentName && access.rowWrite === 'owner') ownership.appendOnly.add(table)
-    if (allowed && code === C.SQLITE_CREATE_TABLE) ownership.created.add(table)
-    if (allowed && code === C.SQLITE_DROP_TABLE) ownership.dropped.add(table)
     return allowed
 }
 

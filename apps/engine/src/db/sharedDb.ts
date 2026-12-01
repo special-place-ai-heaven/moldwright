@@ -72,9 +72,6 @@ function stripComments(sql: string): string {
 }
 
 const IDENT = String.raw`"(?:[^"]|"")*"|\x60[^\x60]*\x60|\[[^\]]*\]|[A-Za-z_][\w$]*`
-const CREATE_TABLE = new RegExp(String.raw`\bcreate\s+(?:temp(?:orary)?\s+)?table\s+(?:if\s+not\s+exists\s+)?(${IDENT})`, 'gi')
-const DROP_TABLE = new RegExp(String.raw`\bdrop\s+table\s+(?:if\s+exists\s+)?(${IDENT})`, 'gi')
-const RENAME_TABLE = new RegExp(String.raw`\balter\s+table\s+(${IDENT})\s+rename\s+to\s+(${IDENT})`, 'gi')
 
 function unquote(ident: string): string {
     if (ident.startsWith('"')) return ident.slice(1, -1).replace(/""/g, '"')
@@ -85,28 +82,6 @@ function unquote(ident: string): string {
 function matches(re: RegExp, sql: string): string[][] {
     re.lastIndex = 0
     return [...sql.matchAll(re)].map(m => m.slice(1).map(unquote))
-}
-
-export async function recordTableOwnership(client: Client, statements: string[], agentName: string): Promise<void> {
-    try {
-        const now = new Date().toISOString()
-        for (const raw of statements) {
-            const sql = stripComments(raw)
-            for (const [name] of matches(CREATE_TABLE, sql)) {
-                if (name === META_TABLE) continue
-                await client.execute({
-                    sql: `INSERT INTO ${META_TABLE} (table_name, created_by, created_at) VALUES (?, ?, ?) ON CONFLICT(table_name) DO NOTHING`,
-                    args: [name, agentName, now],
-                })
-            }
-            for (const [name] of matches(DROP_TABLE, sql)) {
-                await client.execute({ sql: `DELETE FROM ${META_TABLE} WHERE table_name = ?`, args: [name] })
-            }
-            for (const [from, to] of matches(RENAME_TABLE, sql)) {
-                await client.execute({ sql: `UPDATE ${META_TABLE} SET table_name = ? WHERE table_name = ?`, args: [to, from] })
-            }
-        }
-    } catch {}
 }
 
 export async function tableOwners(client: Client): Promise<Map<string, string>> {

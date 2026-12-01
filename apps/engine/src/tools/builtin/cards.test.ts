@@ -8,8 +8,9 @@ process.env.RERUN_DATA_DIR = dataDir
 const { beforeAll, describe, expect, it } = await import('vitest')
 const { cardTools } = await import('./cards.js')
 const { getAgentDb } = await import('../../db/agentDb.js')
-const { getSharedDb, recordTableOwnership } = await import('../../db/sharedDb.js')
-const { sharedDir, workspaceDir } = await import('../../config/paths.js')
+const { getSharedDb } = await import('../../db/sharedDb.js')
+const { runExecute } = await import('../../db/sql-executor.js')
+const { sharedDbPath, sharedDir, workspaceDir } = await import('../../config/paths.js')
 const { tableCardSchema, fileCardSchema, CARD_MAX_CELL_CHARS, CARD_MAX_COLUMNS, CARD_MAX_MEDIA_CHARS } = await import('@moldwright/contracts')
 
 const AGENT = 'agent-cards'
@@ -40,9 +41,8 @@ beforeAll(async () => {
     await db.execute('CREATE TABLE unviewed (name TEXT)')
 
     const shared = await getSharedDb()
-    await shared.execute('CREATE TABLE IF NOT EXISTS leads (email TEXT)')
+    await runExecute(sharedDbPath(), { sql: 'CREATE TABLE IF NOT EXISTS leads (email TEXT)', params: [], ownership: { agentName: 'someone' } })
     await shared.execute("INSERT INTO leads VALUES ('a@b.c')")
-    await recordTableOwnership(shared, ['CREATE TABLE leads (email TEXT)'], 'someone')
 
     await db.execute('CREATE TABLE deals (name TEXT, company TEXT, stage TEXT, amount INTEGER, photo TEXT, note TEXT)')
     const stages = [...Array(6).fill('New'), ...Array(3).fill('Won'), ...Array(2).fill('Lost'), 'Proposal']

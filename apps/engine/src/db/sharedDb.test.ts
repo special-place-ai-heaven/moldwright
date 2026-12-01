@@ -5,8 +5,12 @@ import { resolve } from 'node:path'
 process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-shareddb-'))
 
 const { describe, expect, it } = await import('vitest')
-const { getSharedDb, readSharedDbSchema, recordTableOwnership, sharedDbExists, SHARED_HIDDEN_TABLES } = await import('./sharedDb.js')
+const { getSharedDb, readSharedDbSchema, sharedDbExists, SHARED_HIDDEN_TABLES, tableOwners } = await import('./sharedDb.js')
 const { listTables } = await import('./sqlStore.js')
+const { runExecute } = await import('./sql-executor.js')
+const { sharedDbPath } = await import('../config/paths.js')
+
+const runAs = (agentName: string, sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName } })
 
 describe('shared database', () => {
     it('is a single client for the whole process', async () => {
@@ -21,40 +25,32 @@ describe('shared database', () => {
     })
 
     it('remembers which agent created a table', async () => {
-        const client = await getSharedDb()
-        await client.execute('CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, email TEXT)')
-        await recordTableOwnership(client, ['CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, email TEXT)'], 'alice')
+        await runAs('alice', 'CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, email TEXT)')
         expect(await readSharedDbSchema()).toContain('leads(id INTEGER PK, email TEXT) created by alice')
     })
 
     it('keeps the first creator when another agent re-runs the same CREATE', async () => {
-        const client = await getSharedDb()
-        await recordTableOwnership(client, ['CREATE TABLE IF NOT EXISTS leads (id INTEGER)'], 'bob')
+        await runAs('bob', 'CREATE TABLE IF NOT EXISTS leads (id INTEGER)')
         expect(await readSharedDbSchema()).toContain('created by alice')
     })
 
     it('reads a quoted table name and follows a rename', async () => {
-        const client = await getSharedDb()
-        await client.execute('CREATE TABLE "odd name" (x TEXT)')
-        await recordTableOwnership(client, ['CREATE TABLE "odd name" (x TEXT)'], 'carol')
+        await runAs('carol', 'CREATE TABLE "odd name" (x TEXT)')
         expect(await readSharedDbSchema()).toContain('odd name(x TEXT) created by carol')
 
-        await client.execute('ALTER TABLE "odd name" RENAME TO renamed')
-        await recordTableOwnership(client, ['ALTER TABLE "odd name" RENAME TO renamed'], 'carol')
+        await runAs('carol', 'ALTER TABLE "odd name" RENAME TO renamed')
         expect(await readSharedDbSchema()).toContain('renamed(x TEXT) created by carol')
     })
 
     it('forgets a dropped table', async () => {
-        const client = await getSharedDb()
-        await client.execute('DROP TABLE renamed')
-        await recordTableOwnership(client, ['DROP TABLE renamed'], 'carol')
+        await runAs('carol', 'DROP TABLE renamed')
         expect(await readSharedDbSchema()).not.toContain('renamed')
     })
 
-    it('never lets a bookkeeping failure break the statement that triggered it', async () => {
-        const client = await getSharedDb()
-        await expect(recordTableOwnership(client, ['CREATE TABLE'], 'dave')).resolves.toBeUndefined()
-        await expect(recordTableOwnership(client, ["SELECT 'CREATE TABLE ghosts' AS note"], 'dave')).resolves.toBeUndefined()
+    it('records nothing for a statement that fails or only mentions a table', async () => {
+        await expect(runAs('dave', 'CREATE TABLE')).rejects.toThrow()
+        await runAs('dave', "SELECT 'CREATE TABLE ghosts' AS note")
+        expect((await tableOwners(await getSharedDb())).has('ghosts')).toBe(false)
     })
 
     it('caps the schema it hands to the prompt and says what it left out', async () => {

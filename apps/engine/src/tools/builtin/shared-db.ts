@@ -1,6 +1,6 @@
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
-import { assertSharedTableOwnership, getSharedDb, readSharedDbSchema, recordTableOwnership, setSharedTableAccess, SharedTablePermissionError, SHARED_HIDDEN_TABLES } from '../../db/sharedDb.js'
+import { assertSharedTableOwnership, getSharedDb, readSharedDbSchema, setSharedTableAccess, SharedTablePermissionError, SHARED_HIDDEN_TABLES } from '../../db/sharedDb.js'
 import { sharedDbPath } from '../../config/paths.js'
 import { queryResultText, runExecute, runQuery } from '../../db/sql-executor.js'
 import { listTables } from '../../db/sqlStore.js'
@@ -61,7 +61,6 @@ export function sharedDbTools(ctx: RunContext): ToolSet {
                     const sqlList = statements?.map(s => s.sql) ?? (sql ? [sql] : [])
                     await assertSharedTableOwnership(client, sqlList, agentName)
                     const result = await runExecute(sharedDbPath(), { sql, params, statements, ownership: { agentName } })
-                    await recordTableOwnership(client, sqlList, agentName)
                     const lastId = result.lastInsertRowid !== null ? `, lastInsertRowid=${result.lastInsertRowid}` : ''
                     return `OK, ${result.statements} statement(s), ${result.rowsAffected} row(s) affected${lastId}`
                 } catch (e) {
