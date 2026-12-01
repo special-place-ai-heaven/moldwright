@@ -163,4 +163,16 @@ describe('rerun mcp set-all', () => {
         await expect(mcpCommand(['set-all'], async () => '')).rejects.toThrow('Usage: rerun mcp set-all <server>')
         expect(state.writes).toEqual([])
     })
+
+    it('refuses a url holding a placeholder and leaves every coworker unchanged', async () => {
+        configs.a1 = { name: 'a1', mcpServers: [mcpServerSchema.parse({ name: 'svc', url: 'https://svc.example.com/mcp' })] }
+        configs.a2 = { name: 'a2', mcpServers: [] }
+        const before = structuredClone(configs)
+        await expect(mcpCommand(['set-all', 'svc'], async () => JSON.stringify({ name: 'svc', url: 'https://${HOST}/mcp' }))).rejects.toThrow(
+            'server "svc" has a placeholder in its url: placeholders are not allowed in a url',
+        )
+        expect(state.writes).toEqual([])
+        expect(configs).toEqual(before)
+        expect(out).toBe('')
+    })
 })
