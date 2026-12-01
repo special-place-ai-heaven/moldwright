@@ -1,5 +1,5 @@
 import { moldwrightCreditTotalMicros, type MoldwrightCreditColumns } from '@moldwright/cloud/billing'
-import { catalogFor, modelLabel, modelPower, type CatalogModel } from '@/lib/engine/models'
+import { modelLabel, modelPower, type CatalogModel } from '@/lib/engine/models'
 import type { BoxConnection, BoxDefault } from '@/lib/engine/types'
 import { shortUntil } from '@/lib/time'
 import { formatNumber, shortDate } from '@moldwright/i18n/format'
@@ -14,8 +14,8 @@ export type KeyProvider = Exclude<AddableProvider, 'claude' | 'codex' | 'opencod
 export type GuidedProvider = KeyProvider | 'opencode'
 
 export function sourceKind(provider: string): SourceKind {
-    const section = catalogFor(provider).section
-    return section === 'free' ? 'included' : section === 'subscription' ? 'plan' : 'key'
+    if (provider === 'rerun') return 'included'
+    return planProviders(true).some(plan => plan === provider) ? 'plan' : 'key'
 }
 
 export type ConnectMethod = 'oauth-claude' | 'device-codex' | 'key'
@@ -106,10 +106,7 @@ export function isHiddenModel(connectionId: string, model: string): boolean {
 
 function catalogOf(source: BoxConnection): CatalogModel[] {
     if (source.providerModels) return source.providerModels.map(m => ({ id: m.id, label: m.label }))
-    const fallback = catalogFor(source.provider).models
-    if (!source.discoveredModels) return fallback
-    const known = new Map(fallback.map(m => [m.id, m]))
-    return source.discoveredModels.map(m => known.get(m.id) ?? { id: m.id, label: m.label ?? modelLabel(m.id), power: modelPower(m.id) })
+    return (source.discoveredModels ?? []).map(m => ({ id: m.id, label: m.label ?? modelLabel(m.id) }))
 }
 
 export function offeredModels(source: BoxConnection): CatalogModel[] {

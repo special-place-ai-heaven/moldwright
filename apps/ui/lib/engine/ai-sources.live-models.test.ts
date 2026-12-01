@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { connectionSummarySchema } from '@moldwright/contracts'
 import { isModelEnabled, offeredModels } from '@/lib/engine/ai-sources'
-import { catalogFor } from '@/lib/engine/models'
 
-const openrouter = (discoveredModels: unknown) =>
+const openrouter = (discoveredModels: unknown, models = ['anthropic/claude-opus-5.5', 'x-ai/grok-4.7']) =>
     connectionSummarySchema.parse({
         id: 'cnx-router',
         name: 'OpenRouter',
         provider: 'openrouter',
-        models: ['anthropic/claude-opus-5.5', 'x-ai/grok-4.7'],
+        models,
         createdAt: '',
         connected: true,
         discoveredModels,
@@ -28,14 +27,12 @@ describe('the models of a key connection with a live list', () => {
         ])
     })
 
-    it('keep the known label and bars, and take the provider name with no bars for a new id', () => {
-        const [carbon, opus] = offeredModels(connection)
-        const known = catalogFor('openrouter').models.find(model => model.id === 'anthropic/claude-opus-5.5')
-        expect(carbon).toEqual({ id: 'google/gemini-4-carbon', label: 'Google: Gemini 4 Carbon', power: undefined })
-        expect(opus).toEqual(known)
-    })
-
-    it('fall back on the fixed list while no live list has arrived', () => {
-        expect(offeredModels(openrouter(null)).map(model => model.id).slice(0, catalogFor('openrouter').models.length)).toEqual(catalogFor('openrouter').models.map(model => model.id))
+    it('offer exactly the live ids and labels, and nothing from a fixed list when the provider listed nothing', () => {
+        expect(offeredModels(connection).slice(0, 2)).toEqual([
+            { id: 'google/gemini-4-carbon', label: 'Google: Gemini 4 Carbon' },
+            { id: 'anthropic/claude-opus-5.5', label: 'Anthropic: Claude Opus 5.5' },
+        ])
+        expect(offeredModels(openrouter(null, []))).toEqual([])
+        expect(offeredModels(openrouter([], ['x-ai/grok-4.7'])).map(model => model.id)).toEqual(['x-ai/grok-4.7'])
     })
 })

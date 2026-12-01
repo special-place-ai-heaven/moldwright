@@ -8,7 +8,7 @@ import { PanelList, PanelScroller } from '@/components/ui/panel-list'
 import { PANEL_CARD, PANEL_CARD_INTERACTIVE } from '@/components/ui/panel-row'
 import { SkeletonPanelRows, SkeletonRows } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { modelLogLabel } from '@/lib/engine/models'
+import { modelLabel } from '@/lib/engine/models'
 import type { EngineRun, EngineRunStep, EngineToolCall } from '@/lib/engine/types'
 import { toolIconOf } from '@/lib/tool-meta'
 import type { FactorySnapshot } from '@moldwright/contracts'
@@ -264,7 +264,7 @@ function RunRow({ run, title, now, liveTool, detail, onOpen }: { run: EngineRun;
                     {run.model && (
                         <>
                             <span>·</span>
-                            <span className="font-mono">{modelLogLabel(run.model)}</span>
+                            <span className="font-mono">{run.model ? modelLabel(run.model) : ''}</span>
                         </>
                     )}
                     {trigger && (

@@ -1,37 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONNECTION_MODELS, MODEL_CONTEXT_WINDOW, MODEL_LABEL, OPENCODE_SNAPSHOT, isFreeOpencodeModel, isPremiumModel, providerSchema, trialModelFor } from '@moldwright/contracts'
-import { ENGINE_MODEL_CATALOG, catalogFor } from './models'
 
-describe('ENGINE_MODEL_CATALOG', () => {
-    it('offers exactly the ids a new connection is seeded with', () => {
-        for (const provider of providerSchema.options.filter(p => p !== 'opencode')) {
-            const group = ENGINE_MODEL_CATALOG.find(g => g.provider === provider)
-            expect(group?.models.map(m => m.id) ?? [], `catalog for ${provider}`).toEqual(DEFAULT_CONNECTION_MODELS[provider])
-        }
-    })
-
-    it('names every id it offers', () => {
-        for (const { models } of ENGINE_MODEL_CATALOG) {
-            for (const { id } of models) expect(MODEL_LABEL[id], `label for ${id}`).toBeDefined()
-        }
-    })
-
-    it('answers for a provider it has never heard of', () => {
-        const unknown = catalogFor('some-future-provider')
-        expect(unknown.models).toEqual([])
-        expect(unknown.label).toBe('some-future-provider')
-    })
-})
-
-describe('the OpenCode catalog', () => {
-    const catalog = catalogFor('opencode').models.map(m => m.id)
-
-    it('lists every model of the snapshot, Go before Console', () => {
-        expect([...catalog].sort()).toEqual(OPENCODE_SNAPSHOT.map(m => m.id).sort())
-        const firstConsole = catalog.findIndex(id => id.startsWith('console/'))
-        expect(catalog.slice(0, firstConsole).every(id => id.startsWith('go/'))).toBe(true)
-        expect(catalog.slice(firstConsole).every(id => id.startsWith('console/'))).toBe(true)
-    })
+describe('the OpenCode snapshot', () => {
+    const catalog = OPENCODE_SNAPSHOT.map(m => m.id)
 
     it('switches on the paid Go models alone, DeepSeek V4 Pro first', () => {
         expect(DEFAULT_CONNECTION_MODELS.opencode[0]).toBe('go/deepseek-v4-pro')
@@ -67,7 +38,7 @@ describe('premium models on a trial', () => {
         for (const { provider, model } of premium) {
             const substitute = trialModelFor(provider, model)
             expect(isPremiumModel(substitute), `${provider}:${model}`).toBe(false)
-            expect(provider === 'opencode' ? catalogFor('opencode').models.map(m => m.id) : DEFAULT_CONNECTION_MODELS[provider], `${provider}:${model}`).toContain(substitute)
+            expect(provider === 'opencode' ? OPENCODE_SNAPSHOT.map(m => m.id) : DEFAULT_CONNECTION_MODELS[provider], `${provider}:${model}`).toContain(substitute)
             expect(MODEL_CONTEXT_WINDOW[substitute], substitute).toBeDefined()
         }
     })
