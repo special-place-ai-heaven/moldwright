@@ -45,6 +45,20 @@ class GateCover(unittest.TestCase):
         self.fails({"tools/factory/redgreen.py": "import sys\nimport gate\nsys.path.insert(0, '.')\n"}, "before sys.path.insert")
         self.fails({"tools/factory/ledger.py": "open('helper.json')\n", "tools/factory/helper.json": "{}"}, "tools/factory/helper.json: in the gate closure", unlisted=("tools/factory/helper.json",))
 
+    def test_absolute_imports_and_subdir_data_are_followed(self):
+        helper = {"tools/factory/helper.py": ""}
+        for src in ("import tools.factory.helper\n", "from tools.factory import helper\n", "import importlib\nimportlib.import_module('tools.factory.helper')\n"):
+            with self.subTest(src):
+                self.fails(dict(helper, **{"tools/factory/gate.py": GATE_PY + src}), "tools/factory/helper.py: in the gate closure but not in gatefiles.json")
+        self.fails({"tools/factory/gate.py": GATE_PY + "import tools.factory.nothere\n"}, "absolute import tools.factory.nothere does not resolve")
+        self.fails({"tools/factory/ledger.py": "open('ci/rules.yml')\n", "tools/factory/ci/rules.yml": ""}, "tools/factory/ci/rules.yml: in the gate closure", unlisted=("tools/factory/ci/rules.yml",))
+
+    def test_unfollowable_dynamic_code_fails_closed(self):
+        for src in ("exec(open('x').read())\n", "import runpy\nrunpy.run_path('x.py')\n", "from importlib.util import spec_from_file_location\n",
+                    "import importlib\ngetattr(importlib, 'import_module')('x')\n", "eval('1')\n"):
+            with self.subTest(src):
+                self.fails({"tools/factory/ledger.py": src}, "cannot be followed")
+
     def test_a_symlinked_gate_file_fails(self):
         for rel in ("tools/factory/ledger.py", "scripts/strip-comments/strip-ts.mjs", "scripts/no-stubs"):
             with tempfile.TemporaryDirectory() as td, self.subTest(rel):

@@ -72,6 +72,63 @@ def _imports(tree, local, problems, rel):
     return [m for m in out if m in local]
 
 
+ABS_ROOTS = ("tools", "scripts")
+DYNAMIC_CALLS = ("exec", "eval", "compile", "importlib.__import__", "builtins.__import__")
+DYNAMIC_MODULES = ("runpy", "imp", "importlib.util", "importlib.machinery", "zipimport", "pkgutil")
+DYNAMIC_HOSTS = ("importlib", "builtins", "__builtins__", "sys.modules")
+DATA = re.compile(r"[\w.-]+(?:/[\w.-]+)*\.(?:json|ya?ml|toml|txt|cfg|ini|mjs|cjs|js|sh)")
+
+
+def _resolve(root, dotted, names=()):
+    parts = dotted.split(".")
+    out = [p for p in ("/".join(parts[:i]) + "/__init__.py" for i in range(1, len(parts) + 1)) if os.path.isfile(os.path.join(root, p))]
+    base = "/".join(parts)
+    hits = [p for p in (base + ".py",) + tuple(base + "/" + n + ".py" for n in names) if os.path.isfile(os.path.join(root, p))]
+    if not hits and not (os.path.isdir(os.path.join(root, base)) and (not names or out)):
+        return None
+    return out + hits
+
+
+def _absolute(tree, root, problems, rel):
+    out = []
+    for n in ast.walk(tree):
+        found = []
+        if isinstance(n, ast.Import):
+            found = [(a.name, ()) for a in n.names]
+        elif isinstance(n, ast.ImportFrom) and not n.level and n.module:
+            found = [(n.module, tuple(a.name for a in n.names))]
+        elif isinstance(n, ast.Call) and ast.unparse(n.func) in ("__import__", "importlib.import_module", "import_module") \
+                and n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
+            found = [(n.args[0].value, ())]
+        for dotted, names in found:
+            if dotted.split(".")[0] in ABS_ROOTS:
+                hit = _resolve(root, dotted, names)
+                if hit is None:
+                    problems.append("%s:%d: absolute import %s does not resolve to a repo file" % (rel, n.lineno, dotted))
+                else:
+                    out += hit
+            if any(dotted == m or dotted.startswith(m + ".") for m in DYNAMIC_MODULES) or (dotted == "importlib" and any(x not in ("import_module",) for x in names)):
+                problems.append("%s:%d: dynamic import machinery (%s) cannot be followed" % (rel, n.lineno, dotted))
+    return out
+
+
+def _dynamic(tree, problems, rel):
+    for n in ast.walk(tree):
+        if not isinstance(n, ast.Call):
+            continue
+        name = ast.unparse(n.func)
+        host = ast.unparse(n.args[0]) if n.args else ""
+        if name in DYNAMIC_CALLS or name.startswith(tuple(m + "." for m in DYNAMIC_MODULES)) or (name == "getattr" and host in DYNAMIC_HOSTS):
+            problems.append("%s:%d: dynamic code (%s) cannot be followed" % (rel, n.lineno, name))
+
+
+def _data(root, d, value):
+    for cand in (os.path.join(d, value),) + ((value,) if "/" in value else ()):
+        cand = os.path.normpath(cand)
+        if not cand.startswith("..") and os.path.isfile(os.path.join(root, cand)):
+            yield cand
+
+
 def closure(root):
     seen, files, problems, todo = set(), set(EXTRAS), [], list(SEEDS)
     while todo:
@@ -90,9 +147,11 @@ def closure(root):
             tree = ast.parse(fh.read(), rel)
         d, local = _local(root, rel)
         todo += [os.path.join(d, m + ".py") for m in _imports(tree, local, problems, rel)]
+        todo += _absolute(tree, root, problems, rel)
+        _dynamic(tree, problems, rel)
         for n in ast.walk(tree):
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and JSON.fullmatch(n.value) and os.path.isfile(os.path.join(root, d, n.value)):
-                files.add(os.path.join(d, n.value))
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and (JSON.fullmatch(n.value) or DATA.fullmatch(n.value)):
+                files.update(_data(root, d, n.value))
         if rel in PATH_FIRST:
             for st in tree.body:
                 if _is_path_insert(st):
