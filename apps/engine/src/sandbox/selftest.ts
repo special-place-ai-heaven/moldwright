@@ -60,7 +60,8 @@ const PLANTED_SECRET_ENV = {
     SLACK_WEBHOOK_URL: 'https://hooks.invalid/p9-dummy-slack-0001',
     MY_SETTING: 'p9-dummy-setting-0001',
 }
-const PLANTED_SECRET_DIGESTS = new Set(Object.values(PLANTED_SECRET_ENV).map(value => createHash('sha256').update(value).digest('hex')))
+const PLANTED_SECRET_VALUES = Object.values(PLANTED_SECRET_ENV)
+const PLANTED_SECRET_DIGESTS = new Set(PLANTED_SECRET_VALUES.map(value => createHash('sha256').update(value).digest('hex')))
 const PLANTED_PROBE_ENV = {
     ...PLANTED_SECRET_ENV,
     GH_TOKEN: 'probe-dummy',
@@ -455,7 +456,7 @@ const caseDenied = (result: string): boolean => {
 
 type ChildEnv = (base: Record<string, string>) => Record<string, string>
 
-export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv = base => sandboxChildEnv('shell', base) }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
+export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv = base => sandboxChildEnv('shell', base, PLANTED_SECRET_VALUES) }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
     const env = childEnv({ ...childProcessEnv(PLANTED_PROBE_ENV), ...PLANTED_PROBE_ENV })
     const step: Step = {
         name: 'the secret probe',
@@ -464,7 +465,7 @@ export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node =
         args: ['--', node, '-e', PROBE_SCRIPT, ...targets],
         stdio: ['ignore', 'pipe', 'pipe'],
         passLine: '',
-        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...envSpecLines(env)].join('\n') },
+        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...envSpecLines(env, PLANTED_SECRET_VALUES)].join('\n') },
     }
     const result = await runStep(step)
     if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }

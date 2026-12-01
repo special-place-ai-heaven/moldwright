@@ -40,7 +40,7 @@ const JOB_CASES = [
     ['d9#1', 'worktree_grants_disabled'],
     ['d9#2', 'legacy_worktree'],
 ] as const
-const CODEX_ARGS = ['exec', '--skip-git-repo-check', '-c', 'model_provider="d9"', '-c', 'model_providers.d9.name="d9"', '-c', `model_providers.d9.base_url="https://${U3_HOST}/v1"`, '-c', 'model_providers.d9.env_key="D9_AUTH"', '-c', 'model_providers.d9.wire_api="responses"', '-m', 'gpt-5', 'say hi']
+const CODEX_ARGS = ['exec', '--skip-git-repo-check', '-c', 'model_provider="d9"', '-c', 'model_providers.d9.name="d9"', '-c', `model_providers.d9.base_url="https://${U3_HOST}/v1"`, '-c', 'model_providers.d9.env_key="D9_CODEX_CRED"', '-c', 'model_providers.d9.wire_api="responses"', '-m', 'gpt-5', 'say hi']
 const USAGE = 'Usage: rerun sandbox-d9   Check the coworker sandbox end to end (disposable container, fresh /data only)\n'
 
 const execFileAsync = promisify(execFile)
@@ -207,7 +207,7 @@ async function runU3(a: LoadedAgent, sandbox: D9Deps['sandbox'], report: Report,
                 abort.abort()
             },
         })
-    const env = { ...childProcessEnv({}), CODEX_HOME: home, D9_AUTH: DUMMY_SECRETS.OPENAI_API_KEY }
+    const env = { ...childProcessEnv({}), CODEX_HOME: home, D9_CODEX_CRED: 'd9-codex-dummy' }
     const failure = await runInSandbox(open, { agent: a, kind: 'codex', codexHome: home }, '/bin/sh', ['-c', 'exec codex "$@" </dev/null', 'codex', ...CODEX_ARGS], { env, timeout: U3_TIMEOUT_MS, signal: abort.signal }).then(() => 'exit 0', failureOf)
     report('codex u3', seen ? null : `no CONNECT to ${U3_HOST}:${HTTPS_PORT} (${failure})`)
 }

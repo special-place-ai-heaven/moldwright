@@ -4,6 +4,7 @@ import { chmod, chown, lstat, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { SANDBOX_UNAVAILABLE, type SandboxReason, type SandboxRefusal, type SandboxStatus } from '@moldwright/contracts'
+import { agentSecretValues, type SecretBearingAgent } from '../agents/shared-env.js'
 import type { AgentConfig, McpServer } from '../agents/types.js'
 import { env as engineEnv } from '../config/env.js'
 import { mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
@@ -75,7 +76,7 @@ export class SandboxUnavailableError extends Error {
 }
 
 type SandboxRequest = {
-    agent: { id: string; hubAgentId?: string; config: AgentConfig }
+    agent: SecretBearingAgent & { hubAgentId?: string; config: AgentConfig }
     kind: SandboxKind
     lineage?: RunLineage
     mcpServer?: McpServer
@@ -162,6 +163,7 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
     const current = status()
     if (!current.available) throw new SandboxUnavailableError(current.code)
     const { binds, cwd } = await bindLines(request)
+    const secretValues = agentSecretValues(request.agent)
     const dir = join(runRoot, `s-${randomBytes(RUN_ID_BYTES).toString('hex')}`)
     const opened: Closable[] = []
     let closing: Promise<void> | undefined
@@ -178,8 +180,8 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
         command: launcher,
         argv: (cmd, args) => [...PRELUDE_ARGV, dir, bridgePorts, cmd, ...args],
         env: base => {
-            const env = sandboxChildEnv(request.kind, base, kindEnv(request))
-            const envLines = envSpecLines(env)
+            const env = sandboxChildEnv(request.kind, base, secretValues, kindEnv(request))
+            const envLines = envSpecLines(env, secretValues)
             if (envLines.length > MAX_ENV_LINES) throw new SandboxUnavailableError('launcher_refused')
             return { ...env, MW_SBX_SPEC: [...binds, `ro ${dir}`, ...envLines, `cwd ${cwd}`].join('\n') }
         },

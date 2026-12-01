@@ -5,7 +5,7 @@ import { parseEnvFile, writeEnvFile } from '../lib/env-file.js'
 import { withoutLoaderEnvKeys } from './env-policy.js'
 import type { LoadedAgent } from './types.js'
 
-const SECRET_NAME = /(TOKEN|KEY|SECRET|PASSWORD|AUTH|COOKIE|DSN|DATABASE_URL)/i
+export const SECRET_NAME = /(TOKEN|KEY|SECRET|PASSWORD|AUTH|COOKIE|DSN|DATABASE_URL)/i
 const SECRET_MIN_LENGTH = 8
 
 export function readSharedEnvSync(): Record<string, string> {
