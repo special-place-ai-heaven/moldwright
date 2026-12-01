@@ -3,7 +3,7 @@ import { modelLabel, modelPower, type CatalogModel } from '@/lib/engine/models'
 import type { BoxConnection, BoxDefault } from '@/lib/engine/types'
 import { shortUntil } from '@/lib/time'
 import { formatNumber, shortDate } from '@moldwright/i18n/format'
-import { PROVIDER_LABELS, RERUN_CONNECTION_ID, RERUN_MODEL, RERUN_MODELS, RERUN_TIERS, OPENCODE_SNAPSHOT, canonicalModelId, cliServesModel, isFreeOpencodeModel, isPremiumModel, opencodePlanOf, opencodeServesModel, toProviderModel, type OpencodePlan, type ProviderModel, type PlanLimitWindow, type Provider, type MoldwrightTier } from '@moldwright/contracts'
+import { PROVIDER_LABELS, RERUN_CONNECTION_ID, RERUN_MODEL, RERUN_MODELS, RERUN_TIERS, OPENCODE_SNAPSHOT, canonicalModelId, cliServesModel, isFreeOpencodeModel, opencodePlanOf, opencodeServesModel, toProviderModel, type OpencodePlan, type ProviderModel, type PlanLimitWindow, type Provider, type MoldwrightTier } from '@moldwright/contracts'
 
 export type SourceKind = 'included' | 'plan' | 'key'
 
@@ -130,18 +130,11 @@ export function modelName(connectionId: string, model: string) {
     return connectionId === RERUN_CONNECTION_ID && canonicalModelId(model) !== RERUN_MODEL ? `Moldwright ${modelLabel(model)}` : modelLabel(model)
 }
 
-export function isModelLocked(connectionId: string, model: string, premiumAllowed: boolean): boolean {
-    if (premiumAllowed) return false
-    return (connectionId === RERUN_CONNECTION_ID && model === RERUN_MODELS.smart) || isPremiumModel(model)
-}
-
 export function cliUnavailableReason(connection: Pick<BoxConnection, 'provider' | 'cliModels'> & Partial<Pick<BoxConnection, 'providerModels'>>, model: string, t: SourceCopy): string | undefined {
     if (!opencodeServesModel(connection.provider, connection.providerModels, model)) return t('sources.unavailable.opencodeRetired')
     if (cliServesModel(connection.provider, connection.cliModels, model)) return undefined
     return connection.cliModels?.outdated ? t('sources.unavailable.codexOutdated') : t('sources.unavailable.notInChatgptPlan')
 }
-
-export const PREMIUM_MODEL_BILLING_TRIGGER = 'premium_model'
 
 const RERUN_TIER_DESCRIPTION: Partial<Record<MoldwrightTier, 'fast' | 'smart'>> = { fast: 'fast', smart: 'smart' }
 

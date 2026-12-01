@@ -3,7 +3,6 @@ import { liveOpencodeProviderModels } from '../connections/opencode-catalog.js'
 import { isCredentialRejected } from '../connections/credential-rejections.js'
 import { readCliModels } from '../connections/cli-models.js'
 import { readBoxDefault, writeBoxDefault } from '../connections/default.js'
-import { allowedModel } from '../connections/plan.js'
 import { findConnection } from '../connections/registry.js'
 import { isConnected } from '../connections/loader.js'
 import { resolveConnection, servesModel } from '../connections/resolve.js'
@@ -25,16 +24,15 @@ export function isUsable(connection: LoadedConnection | null, model: string | nu
     return isConnected(connection) && servesModel(connection, model) && servedByProvider(connection, model)
 }
 
-export async function isCurrentApiRoute({ connection, provider, model }: RunModel): Promise<boolean> {
+export async function isCurrentApiRoute({ connection, model }: RunModel): Promise<boolean> {
     if (!connection || await findConnection(connection.id) !== connection) return false
-    return !isCredentialRejected(connection.id) && allowedModel(provider, model) === model && isUsable(connection, model)
+    return !isCredentialRejected(connection.id) && isUsable(connection, model)
 }
 
 export function defaultModelOf(connection: LoadedConnection): string {
     const { provider, models, extraModels } = connection.config
     const offered = [...models, ...extraModels]
-    const runsAsIs = (model: string): boolean => allowedModel(provider, model) === model
-    return offered.find(model => runsAsIs(model) && servedByProvider(connection, model)) ?? offered.find(runsAsIs) ?? offered[0] ?? DEFAULT_PROVIDER_MODEL[provider]
+    return offered.find(model => servedByProvider(connection, model)) ?? offered[0] ?? DEFAULT_PROVIDER_MODEL[provider]
 }
 
 export async function repairBoxDefault(connection: LoadedConnection): Promise<void> {
@@ -48,7 +46,7 @@ export async function repairBoxDefault(connection: LoadedConnection): Promise<vo
 }
 
 function pick(connection: LoadedConnection, model: string): RunModel {
-    return { connection, provider: connection.config.provider, model: allowedModel(connection.config.provider, model) }
+    return { connection, provider: connection.config.provider, model }
 }
 
 async function effectiveDefault() {
@@ -72,14 +70,14 @@ export async function boxDefaultModel(): Promise<RunModel> {
     const configured = await effectiveDefault()
     const connection = await findConnection(configured.connectionId)
     const provider = connection?.config.provider ?? 'rerun'
-    return { connection, provider, model: allowedModel(provider, configured.model) }
+    return { connection, provider, model: configured.model }
 }
 
 export async function resolveConfiguredModel(config: Pick<AgentConfig, 'connectionId' | 'provider' | 'model'>): Promise<RunModel> {
     if (!config.model) return boxDefaultModel()
     const connection = await resolveConnection(config.connectionId, config.provider)
     const provider = connection?.config.provider ?? config.provider ?? 'rerun'
-    const pinned = { connection, provider, model: allowedModel(provider, config.model) }
+    const pinned = { connection, provider, model: config.model }
     if (isUsable(connection, pinned.model)) return pinned
     const fallback = await storedDefaultModel()
     if (!fallback) return pinned
@@ -101,15 +99,15 @@ export async function resolveRunModel(agent: LoadedAgent, override?: ModelOverri
         : override.provider ? await resolveConnection(agent.config.connectionId, override.provider) : agent.resolved.connection
     const provider = connection?.config.provider ?? override.provider ?? agent.resolved.provider
     if (override.model) {
-        const asked = allowedModel(provider, override.model)
+        const asked = override.model
         if (override.connectionId || override.provider || !connection || isUsable(connection, asked)) return { connection, provider, model: asked }
-        const model = allowedModel(provider, (await compatibleModel(connection)) ?? override.model)
+        const model = (await compatibleModel(connection)) ?? override.model
         if (model !== asked) logger.warn({ agent: agent.id, connection: connection.id, requested: asked, using: model }, 'requested model unavailable, substituted')
         return { connection, provider, model }
     }
     const kept = agent.resolved.model
-    const model = connection && !isUsable(connection, allowedModel(provider, kept)) ? (await compatibleModel(connection)) ?? kept : kept
-    return { connection, provider, model: allowedModel(provider, model) }
+    const model = connection && !isUsable(connection, kept) ? (await compatibleModel(connection)) ?? kept : kept
+    return { connection, provider, model }
 }
 
 export async function resolveAutomationModel(agent: LoadedAgent, requested?: ModelOverride): Promise<ModelOverride> {
