@@ -213,7 +213,9 @@
         "matches": "{count, plural, one {# resultado} other {# resultados}}",
         "noMatch": "Nenhum modelo corresponde a “{query}”.",
         "noneListed": "Esta fonte ainda não listou nenhum modelo. Eles aparecem aqui quando ela responder.",
-        "noneOffered": "Esta assinatura ainda não oferece nenhum modelo. Os modelos chegam com a próxima atualização desta máquina."
+        "noneOffered": "Esta assinatura ainda não oferece nenhum modelo. Os modelos chegam com a próxima atualização desta máquina.",
+        "defaultList": "Esta fonte não lista os próprios modelos, então estes são os habituais para ela.",
+        "hiddenNeedsUpdate": "Um modelo que você desativar poderá ser reativado depois da próxima atualização desta máquina."
     },
     "opencode": {
         "goTitle": "Incluído no OpenCode Go",

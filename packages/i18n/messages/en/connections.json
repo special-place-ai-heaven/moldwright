@@ -285,7 +285,9 @@
         "matches": "{count, plural, one {# match} other {# matches}}",
         "noMatch": "No model matches “{query}”.",
         "noneListed": "This source has not listed any models yet. They show here once it answers.",
-        "noneOffered": "This subscription offers no model yet. Its models arrive with the next update of this machine."
+        "noneOffered": "This subscription offers no model yet. Its models arrive with the next update of this machine.",
+        "defaultList": "This source does not list its own models, so these are the usual ones for it.",
+        "hiddenNeedsUpdate": "A model you turn off can be turned back on after the next update of this machine."
     },
     "opencode": {
         "goTitle": "Included in OpenCode Go",

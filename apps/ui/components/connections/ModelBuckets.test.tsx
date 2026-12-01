@@ -86,6 +86,15 @@ describe('ModelBuckets search', () => {
         expect(container!.querySelector('[data-model-id="openai/gpt-6.2-alpha"] [title]')!.getAttribute('title')).toBe('OpenAI: GPT-6.2 Alpha\nopenai/gpt-6.2-alpha')
     })
 
+    it('names the default list only when the engine says so, and says nothing when an older engine leaves it unsaid', () => {
+        const SHORT = FILLER.slice(0, 3)
+        render(connectionSummarySchema.parse({ ...openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']), discoveredModelsSource: 'engine_defaults' }))
+        expect(container!.textContent).toContain('the usual ones')
+        render(openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']))
+        expect(container!.textContent).not.toContain('the usual ones')
+        expect(container!.textContent).not.toContain('next update')
+    })
+
     it('has no search field for a short list', () => {
         render(openrouter(FILLER.slice(0, 5), ['vendor/model-0', 'vendor/model-1']))
         expect(searchField()).toBeNull()
