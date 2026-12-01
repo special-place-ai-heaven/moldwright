@@ -5,7 +5,7 @@ import { migrateSqlite, type SqliteMigration } from './ladder.js'
 import { stopExecutor } from './sql-executor.js'
 import { checkpointStore, closeStore, formatSchema, listTables, openStore } from './sqlStore.js'
 import { VIEWS_TABLE, viewNamesByTable } from './tableViews.js'
-import { QUARANTINED_TRIGGERS_TABLE, quarantineTriggers } from './triggerQuarantine.js'
+import { QUARANTINED_TRIGGERS_TABLE, quarantineTriggers, setAsideTriggersOnOpen } from './triggerQuarantine.js'
 
 const storeKey = (id: string) => `agent:${id}`
 
@@ -19,6 +19,7 @@ export function getAgentDb(id: string): Promise<Client> {
     const cached = ready.get(id)
     if (cached) return cached
     const opening = openStore(storeKey(id), agentDataDbPath(id), agentDataDir(id)).then(async client => {
+        await setAsideTriggersOnOpen(client, agentDataDbPath(id))
         await migrateSqlite(client, AGENT_DB_MIGRATIONS, agentDataDbPath(id), { atomic: true })
         return client
     })

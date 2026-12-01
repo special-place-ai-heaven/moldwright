@@ -4,7 +4,7 @@ import { sharedDbDir, sharedDbPath } from '../config/paths.js'
 import { formatSchema, listTables, openStore, type SchemaOptions } from './sqlStore.js'
 import { latestVersion, migrateSqlite, type SqliteMigration } from './ladder.js'
 import { VIEWS_TABLE, viewNamesByTable } from './tableViews.js'
-import { QUARANTINED_TRIGGERS_TABLE, quarantineTriggers } from './triggerQuarantine.js'
+import { QUARANTINED_TRIGGERS_TABLE, quarantineTriggers, setAsideTriggersOnOpen } from './triggerQuarantine.js'
 import { HttpError } from '../lib/errors.js'
 
 const STORE_KEY = 'shared'
@@ -42,6 +42,7 @@ export function getSharedDb(): Promise<Client> {
     if (!ready) {
         ready = openStore(STORE_KEY, sharedDbPath(), sharedDbDir())
             .then(async client => {
+                await setAsideTriggersOnOpen(client, sharedDbPath())
                 await migrateSqlite(client, SHARED_DB_MIGRATIONS, sharedDbPath(), { atomic: true })
                 return client
             })
