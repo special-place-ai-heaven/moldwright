@@ -1,12 +1,12 @@
 import { execFile, type ExecFileOptions } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmod, chown, lstat, mkdir, realpath, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { chmod, chown, lstat, mkdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { SANDBOX_UNAVAILABLE, type SandboxReason, type SandboxRefusal, type SandboxStatus } from '@moldwright/contracts'
 import type { AgentConfig, McpServer } from '../agents/types.js'
 import { env as engineEnv } from '../config/env.js'
-import { mcpCwdDir, mcpPackagesDir, sbxHomeRoot, sharedDir, toolsDir, workspaceDir } from '../config/paths.js'
+import { mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
 import { containsPath, prepareSandboxRoot } from '../datadir/permissions.js'
 import { isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
@@ -14,12 +14,12 @@ import { logger } from '../lib/logger.js'
 import type { RunLineage } from '../runtime/context.js'
 import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
 import { isEverosServer } from '../tools/mcp-everos.js'
-import { startBridgeRelay, startEgressProxy } from './egress-proxy.js'
+import { startBridgeRelay, startEgressProxy, type EgressDecision } from './egress-proxy.js'
+import { isCanonical, presentToolPaths } from './probe.js'
 import { sandboxStatus } from './status.js'
 
 const LAUNCHER_PATH = '/usr/local/libexec/mw-sbx'
 const RUN_ROOT = '/run/mw-sbx'
-const APP_DIR = '/app'
 const RUN_DIR_MODE = 0o750
 const KEEP_OWNER = -1
 const RUN_ID_BYTES = 8
@@ -33,7 +33,7 @@ const PROXY_URL = `http://127.0.0.1:${EGRESS_PORT}`
 const SANDBOX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 const ENGINE_LOCALE_NAMES = ['LANG', 'TERM', 'TZ']
 const ENGINE_LOCALE_PREFIX = 'LC_'
-const SANDBOX_ENV = {
+export const SANDBOX_ENV = {
     PATH: SANDBOX_PATH,
     HOME: '/tmp/home',
     TMPDIR: '/tmp',
@@ -109,7 +109,7 @@ type SandboxRequest = {
     codexHome?: string
 }
 
-type SandboxDeps = { status?: () => SandboxStatus; launcher?: string; runRoot?: string }
+export type SandboxDeps = { status?: () => SandboxStatus; launcher?: string; runRoot?: string; onEgress?: (decision: EgressDecision) => void }
 
 export type Sandbox = {
     command: string
@@ -124,8 +124,6 @@ export type OpenSandbox = (request: SandboxRequest) => Promise<Sandbox>
 export type SandboxRunner = (file: string, args: string[], options: ExecFileOptions) => Promise<{ stdout: string; stderr: string }>
 
 const execFileAsync = promisify(execFile) as unknown as SandboxRunner
-
-const isCanonical = async (path: string): Promise<boolean> => (await realpath(path).catch(() => null)) === path
 
 function checkRequest({ kind, mcpServer, pinnedOrigin, bridgePorts = [], codexHome }: SandboxRequest): void {
     if (pinnedOrigin !== undefined && !(kind === 'mcp' && mcpServer && isEverosServer(mcpServer))) throw new Error('a pinned origin is only for the EverOS MCP server')
@@ -157,9 +155,7 @@ async function bindLines(request: SandboxRequest): Promise<{ binds: string[]; cw
         await prepareOrRefuse(shared)
     }
     if (codexHome && !(await isCanonical(codexHome))) throw new Error('the codex home is not a real folder')
-    const tools = toolsDir()
-    const optional = [APP_DIR, resolve(tools, 'bin'), resolve(tools, 'everos-mcp'), resolve(tools, 'uv-python'), mcpPackagesDir()]
-    const present = (await Promise.all(optional.map(async path => ((await isCanonical(path)) ? path : null)))).filter(path => path !== null)
+    const present = await presentToolPaths()
     const writable = [workspace, mcpCwd, shared].filter(path => path !== undefined)
     return {
         binds: [...present.map(path => `ro ${path}`), ...writable.map(path => `rw ${path}`), ...(codexHome ? [`rw ${codexHome}`] : [])],
@@ -188,11 +184,11 @@ const envLines = (env: Record<string, string>): string[] => Object.keys(env).fil
 
 type Closable = { close: () => Promise<void> }
 
-async function startRelays(dir: string, request: SandboxRequest, opened: Closable[]): Promise<void> {
+async function startRelays(dir: string, request: SandboxRequest, opened: Closable[], onEgress?: (decision: EgressDecision) => void): Promise<void> {
     await mkdir(dir, { mode: RUN_DIR_MODE })
     await chmod(dir, RUN_DIR_MODE)
     await chown(dir, KEEP_OWNER, COWORKER_GID)
-    opened.push(await startEgressProxy({ socketPath: join(dir, 'egress.sock'), sandbox: `${request.agent.id}:${request.kind}`, hubBaseUrl: engineEnv().RERUN_HUB_BASE_URL, pinnedOrigin: request.pinnedOrigin, group: COWORKER_GID }))
+    opened.push(await startEgressProxy({ socketPath: join(dir, 'egress.sock'), sandbox: `${request.agent.id}:${request.kind}`, hubBaseUrl: engineEnv().RERUN_HUB_BASE_URL, pinnedOrigin: request.pinnedOrigin, group: COWORKER_GID, onDecision: onEgress }))
     await Promise.all((request.bridgePorts ?? []).map(async port => opened.push(await startBridgeRelay({ socketPath: join(dir, `bridge-${port}.sock`), port, group: COWORKER_GID }))))
 }
 
@@ -201,7 +197,7 @@ async function closeRelays(dir: string, opened: Closable[]): Promise<void> {
     await rm(dir, { recursive: true, force: true })
 }
 
-export async function openSandbox(request: SandboxRequest, { status = sandboxStatus, launcher = LAUNCHER_PATH, runRoot = RUN_ROOT }: SandboxDeps = {}): Promise<Sandbox> {
+export async function openSandbox(request: SandboxRequest, { status = sandboxStatus, launcher = LAUNCHER_PATH, runRoot = RUN_ROOT, onEgress }: SandboxDeps = {}): Promise<Sandbox> {
     checkRequest(request)
     const current = status()
     if (!current.available) throw new SandboxUnavailableError(current.code)
@@ -211,7 +207,7 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
     let closing: Promise<void> | undefined
     const close = (): Promise<void> => (closing ??= closeRelays(dir, opened))
     try {
-        await startRelays(dir, request, opened)
+        await startRelays(dir, request, opened, onEgress)
     } catch (err) {
         await close()
         logger.warn({ agentId: request.agent.id, err: (err as Error).message }, 'sandbox: egress setup failed')

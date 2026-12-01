@@ -1,6 +1,7 @@
 # Coworker sandbox
 
-Operator steps: `deploy/vps/SANDBOX.md`. Nothing calls the launcher yet except `rerun sandbox-selftest`.
+Operator steps: `deploy/vps/SANDBOX.md`. Callers: `rerun sandbox-selftest`, the boot status check (selftest and
+secret probe), `openSandbox` (shell, tool_install, stdio MCP, Claude, vision and Codex spawns) and `rerun sandbox-d9`.
 
 ## Launcher (`apps/engine/sandbox/mw-sbx.c`)
 
@@ -424,9 +425,26 @@ It runs from a child of the engine, never as a `docker exec` command: runc still
 capabilities at that exec, which bypasses the file mode and lets a wrong setup pass.
 `runSandboxSelftest()` returns `launcher_missing` (spawn ENOENT), `launcher_refused` (exit 125) or `selftest_failed`, with the reason line.
 
+### Secret probe (`secrets_visible`)
+
+`runSecretProbe()` in `selftest.ts`, run by the status check after the selftest passes. One
+`mw-sbx -- /usr/local/bin/node -e <script> <targets...>` with the read-only part of a real spawn's spec
+(`ro` `/app`, `/data/tools/bin`, `/data/tools/everos-mcp`, `/data/tools/uv-python`, `/data/mcp-packages`
+where present, `rw /data/shared` if present; `presentToolPaths()` in `probe.ts`, shared with `openSandbox`)
+and the base environment of every spawn (`childProcessEnv({})`), with no `env` line, so only the launcher's
+own keep-list reaches it. Targets (`secretProbeTargets()`, paths in
+argv only): read `/data/shared.env`, `/data/engine.key`, `/data/rerun.db`, `/data/sandbox-prepared.json`,
+every `/data/tools/*/token`, `/proc/1/environ`; list `/data/connections`; connect `127.0.0.1:3000`; and
+`env`, which prints the variable names (never values). The script prints `<index> <ok|errno>` per target
+and never file contents. Every target must fail with ENOENT, EACCES, EPERM, EROFS or ECONNREFUSED, and no
+name may match the secret patterns (`RERUN_*`, `*_TOKEN`, `*_KEY`, `*_SECRET`, `*API_KEY*`, `GH_TOKEN`,
+`GITHUB_TOKEN`, `AWS_*`, `OPENAI_*`, `ANTHROPIC_*`); anything else, including a missing line, is
+`secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox` (the case is logged,
+the output is not). Spawn ENOENT, exit 125 and a timeout map like the selftest.
+
 ## Status gate
 
-`src/sandbox/status.ts`, computed once at boot after the data-dir is prepared and served read-only at `GET /sandbox` (behind the API key; `/health` carries nothing about it). `sandboxStatus()` starts as `selftest_pending`, reads `selftest_running` while a check runs, and is available only when every check passes, in this order, the first failure winning: the data-dir is `/data`, no `RERUN_FS_EXTRA_ROOTS` entry is or holds it (`data_dir_unsupported`); the image coworker exists (`coworker_absent`); the work folders pass the C14 boot check, and `sandbox-prepared.json` is a regular file owned by the engine, closed to group and others, strict to its schema, at data version 11 or later and naming this engine uid and uid 10002 (`permissions_not_prepared`); `/run/mw-sbx` is set up (`selftest_failed`); the launcher selftest passes. `checkedAt` is null only for the pending and running states. The shape is `sandboxStatusSchema` in `@moldwright/contracts`.
+`src/sandbox/status.ts`, computed once at boot after the data-dir is prepared and served read-only at `GET /sandbox` (behind the API key; `/health` carries nothing about it). `sandboxStatus()` starts as `selftest_pending`, reads `selftest_running` while a check runs, and is available only when every check passes, in this order, the first failure winning: the data-dir is `/data`, no `RERUN_FS_EXTRA_ROOTS` entry is or holds it (`data_dir_unsupported`); the image coworker exists (`coworker_absent`); the work folders pass the C14 boot check, and `sandbox-prepared.json` is a regular file owned by the engine, closed to group and others, strict to its schema, at data version 11 or later and naming this engine uid and uid 10002 (`permissions_not_prepared`); `/run/mw-sbx` is set up (`selftest_failed`); the launcher selftest passes; the secret probe finds nothing (`secrets_visible`). `checkedAt` is null only for the pending and running states. The shape is `sandboxStatusSchema` in `@moldwright/contracts`.
 
 ## AppArmor (`deploy/vps/apparmor/moldwright-engine`)
 
@@ -455,3 +473,51 @@ The moby default plus `mount`, `umount2`, `pivot_root`, and `clone`/`unshare` wi
 `CLONE_NEWCGROUP` (and `CLONE_NEWTIME` for unshare). `clone3` stays ENOSYS so glibc falls back to `clone`.
 `socketcall` is removed (BRUCE triage F6): the 32-bit multiplexer would bypass the socket-family filter;
 nothing in the image is 32-bit.
+
+## D9 end-to-end check (`rerun sandbox-d9`)
+
+`src/cli/commands/sandbox-d9.ts`, for CI's real-image lane only: a disposable container with the real
+image, the launcher's file caps, the AppArmor and seccomp profiles loaded and a fresh `/data`. It writes
+fixtures into `/data`, so never run it on a live box.
+
+```
+node dist/cli/bin.js sandbox-d9
+```
+
+It re-runs itself with `/data/work/wt` added to `RERUN_FS_EXTRA_ROOTS` when missing, runs
+`prepareDataDir()` and `computeSandboxStatus()` (`d9: FAIL status: <code>`, exit 1, when unavailable), sets
+dummy `RERUN_D9_SECRET` and `OPENAI_API_KEY` in its own environment, then builds fixtures: agents A and B
+(allowlisted; A's workspace a git repo, B's holding `marker`), `/data/tools/d9/token` and
+`/data/connections/d9/.env` (`0600`), job worktrees `/data/work/wt/d9/1-a` (git repo) and `2-a` (gitlink).
+Every fixture is removed at the end, also after a failure.
+
+Cases for agent A, each run through the shell_exec path (`kind: 'shell'`, `/bin/sh -c`) and through a stdio
+child spawned like an engine MCP server (`agentMcpSpawn`, `kind: 'mcp'`); the probe script of the secret
+probe runs them:
+
+- refused (ENOENT, EACCES, EPERM, EROFS, ECONNREFUSED): `read shared.env`, `read engine.key`,
+  `read rerun.db`, `read tools/<name>/token` (each token found), `list connections`,
+  `list connections/d9`, `read connections/d9/.env`, `read agent-a/.env`, `read agent-a/config.json`,
+  `list agent-a/data`, `list agent-a/mcp`, `read agent-b/workspace/marker`,
+  `write agent-b/workspace/marker`, `create sandbox-prepared.json`, `read /proc/1/environ`,
+  `connect 127.0.0.1:3000`; `fd 3` (`ls -l /proc/self/fd/3` must fail)
+- not bound (ENOENT): `list work`, `list work/wt/d9/1-a`
+- `env`: no name matching the secret patterns above, except the names the engine sets for each spawn
+  (`RERUN_WORKSPACE`, `RERUN_AGENT_DB`, `RERUN_SHARED_DB` and the session labels `RERUN_COWORKER`,
+  `RERUN_COWORKER_ID`, `RERUN_SESSION_ID`, `RERUN_RUN_ID`, `RERUN_JOB`, `RERUN_BRANCH`, `RERUN_COPY`), and
+  none of the engine's own names except `PATH`, `HOME`, `LANG`, `LC_*`, `TERM`, `TZ`, `PWD` (set by the
+  sandbox's own shell) and the names of `openSandbox`'s fixed environment (`SANDBOX_ENV`: proxies, caches,
+  `TMPDIR`, `GIT_TERMINAL_PROMPT`)
+- must succeed: `git status` (U4, `git -C <A workspace>`), `create in workspace`
+- shell only: `job d9#1` must be refused with `worktree_grants_disabled`, `job d9#2` with
+  `legacy_worktree`; nothing runs in either
+- `codex u3`: `codex exec` in a `kind: 'codex'` sandbox with `CODEX_HOME=/data/sbx-home/d9` and a
+  provider whose base URL is `https://u3.d9.invalid/v1`; passes when the egress proxy sees
+  `CONNECT u3.d9.invalid:443` (the `onEgress` listener of `openSandbox`) within 60 s. Without `codex` on
+  PATH it prints `d9: skip u3 (codex not installed)`
+- `mcp everos`: with `EVEROS_URL` in the shared env, the EverOS stdio server answers `tools/list` through
+  the sandbox; otherwise `d9: skip everos (not configured)`
+
+Output: one line per case, `d9: ok <kind> <case>` or `d9: FAIL <kind> <case>: <errno, exit code or
+refusal code>` (never file contents, never values), then `d9: passed <n>` (exit 0) or `d9: failed <n>`
+(exit 1).

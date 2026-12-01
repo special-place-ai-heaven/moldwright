@@ -15,6 +15,7 @@ import { snapshotCommand } from './commands/snapshot.js'
 import { redactCommand } from './commands/redact.js'
 import { sharedEnvCommand } from './commands/shared-env.js'
 import { sandboxSelftestCommand } from './commands/sandbox-selftest.js'
+import { sandboxD9Command } from './commands/sandbox-d9.js'
 
 const HELP = `rerun-engine
 
@@ -39,6 +40,7 @@ Usage:
   rerun mcp set-all <server>       Replace that MCP server on every coworker that has it (JSON on stdin)
   rerun doctor                    Check the environment
   rerun sandbox-selftest          Check the coworker sandbox (launcher, namespaces, profiles)
+  rerun sandbox-d9                Check the coworker sandbox end to end (disposable container, fresh /data only)
   rerun update                    Pull, rebuild, migrate and restart the service (git checkout)
   rerun update --artifact <url> --sha256 <hex> --commit <sha>
                                   Install a prebuilt release, migrate and restart the service
@@ -79,6 +81,8 @@ async function main() {
             return doctorCommand()
         case 'sandbox-selftest':
             return sandboxSelftestCommand()
+        case 'sandbox-d9':
+            return sandboxD9Command(rest)
         case 'update':
             return updateCommand(rest)
         case 'rollback':

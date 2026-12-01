@@ -22,6 +22,8 @@ const GATEWAY_TIMEOUT = 504
 const LOOPBACK = '127.0.0.1'
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
 
+export type EgressDecision = { method: string; host: string; port: number; allowed: boolean }
+
 type EgressProxyOptions = {
     socketPath: string
     sandbox: string
@@ -32,6 +34,7 @@ type EgressProxyOptions = {
     connectTimeoutMs?: number
     idleTimeoutMs?: number
     lookup?: (host: string) => Promise<LookupAddress[]>
+    onDecision?: (decision: EgressDecision) => void
 }
 
 type Closable = { close: () => Promise<void> }
@@ -137,7 +140,7 @@ async function listenOnSocket(server: Server, socketPath: string, sockets: Set<S
 }
 
 export async function startEgressProxy(options: EgressProxyOptions): Promise<Closable> {
-    const { socketPath, sandbox, maxConnections = DEFAULT_MAX_CONNECTIONS, connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS, idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS, lookup } = options
+    const { socketPath, sandbox, maxConnections = DEFAULT_MAX_CONNECTIONS, connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS, idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS, lookup, onDecision } = options
     const hub = options.hubBaseUrl ? new URL(options.hubBaseUrl) : undefined
     const hubHost = hub && normalHost(hub.hostname)
     const hubPort = hub && effectivePort(hub)
@@ -152,7 +155,9 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     async function vet(method: string, url: URL, tunnel: boolean): Promise<Upstream | null> {
         const port = effectivePort(url)
         const upstream = await upstreamOf(url, port, tunnel)
-        logger.info({ sandbox, method, host: url.hostname, port, allowed: upstream !== null }, 'egress')
+        const decision = { method, host: url.hostname, port, allowed: upstream !== null }
+        logger.info({ sandbox, ...decision }, 'egress')
+        onDecision?.(decision)
         return upstream
     }
 

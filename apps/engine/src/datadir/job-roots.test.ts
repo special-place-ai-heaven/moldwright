@@ -111,7 +111,7 @@ async function expectLiveStateClosed() {
     expect(await mode(sbxHome)).toBe(TRAVERSE_ONLY)
     for (const path of [workDir, reposDir]) expect(await mode(path), path).toBe(LISTABLE)
     for (const path of [workDir, reposDir, sbxHome]) expect(extendedEntries(path), path).toEqual([])
-    const sandbox = await computeSandboxStatus({ dataRoot: dataDir, egressDir, selftest: async () => ({ passed: true, output: [] }) })
+    const sandbox = await computeSandboxStatus({ dataRoot: dataDir, egressDir, selftest: async () => ({ passed: true, output: [] }), probe: async () => ({ passed: true, output: [] }) })
     expect(sandbox).toEqual({ available: true, checkedAt: expect.any(String) })
 }
 

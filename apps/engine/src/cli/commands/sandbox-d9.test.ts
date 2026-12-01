@@ -52,7 +52,7 @@ async function d9(launcher: string, status: Status = available): Promise<{ passe
 }
 
 const caseNames = (lines: string[], kind: string) => lines.flatMap(line => {
-    const match = new RegExp(`^d9: (?:ok|FAIL) ${kind} ([^:]+)`).exec(line)
+    const match = new RegExp(`^d9: (?:ok|FAIL) ${kind} (.+?)(?:: |$)`).exec(line)
     return match ? [match[1]!] : []
 })
 
