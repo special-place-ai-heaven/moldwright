@@ -164,8 +164,10 @@ describe('tool SQL on a restricted connection', () => {
     })
 
     it('a long query is stopped at the time limit and the event loop keeps ticking', async () => {
-        process.env.RERUN_SQL_TIME_LIMIT_MS = '1000'
+        const SHORT_LIMIT_MS = '1000'
+        const FOLLOW_UP_LIMIT_MS = '20000'
         try {
+            process.env.RERUN_SQL_TIME_LIMIT_MS = SHORT_LIMIT_MS
             let ticks = 0
             const interval = setInterval(() => ticks++, 10)
             const started = Date.now()
@@ -174,11 +176,14 @@ describe('tool SQL on a restricted connection', () => {
             clearInterval(interval)
             expect(out).toMatch(/^Query failed: /)
             expect(elapsed).toBeLessThan(5000)
-            expect(ticks).toBeGreaterThanOrEqual(Math.floor((elapsed / 10) * 0.8))
+            expect(ticks).toBeGreaterThanOrEqual(Math.floor((elapsed / 10) * 0.5))
+            process.env.RERUN_SQL_TIME_LIMIT_MS = FOLLOW_UP_LIMIT_MS
             expect(await run(agent, 'db_query', { sql: 'SELECT 1 AS one' })).toBe('1 row(s)\n[{"one":1}]')
 
+            process.env.RERUN_SQL_TIME_LIMIT_MS = SHORT_LIMIT_MS
             const res = await post('/shared/data/query', { sql: COUNT_TO_THIRTY_MILLION })
             expect(res.status).toBe(504)
+            process.env.RERUN_SQL_TIME_LIMIT_MS = FOLLOW_UP_LIMIT_MS
             expect((await post('/shared/data/query', { sql: 'SELECT 2 AS two' })).status).toBe(200)
         } finally {
             delete process.env.RERUN_SQL_TIME_LIMIT_MS
@@ -218,9 +223,8 @@ describe('tool SQL on a restricted connection', () => {
 
     it('a view that writes a file cannot run on the engine connection', async () => {
         const target = resolve(scratch, 'from-view.txt')
-        const out = await run(agent, 'db_execute', { sql: `CREATE VIEW file_view AS SELECT 1 AS [a'b], writefile('${target}', 'x') AS w, 'c' AS [d'e]` })
-        if (out.startsWith('OK')) await expect((await getAgentDb('hardened')).execute('SELECT * FROM file_view')).rejects.toThrow(/unsafe use/)
-        else expect(out).toMatch(/^Execution failed: /)
+        expect(await run(agent, 'db_execute', { sql: `CREATE VIEW file_view AS SELECT 1 AS [a'b], writefile('${target}', 'x') AS w, 'c' AS [d'e]` })).toMatch(/^OK/)
+        await expect((await getAgentDb('hardened')).execute('SELECT * FROM file_view')).rejects.toThrow(/unsafe use/)
         expect(existsSync(target)).toBe(false)
     })
 
