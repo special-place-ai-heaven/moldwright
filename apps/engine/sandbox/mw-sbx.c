@@ -26,7 +26,7 @@
 #define SBX_HOME_ROOT "/data/sbx-home/"
 #define EGRESS_ROOT "/run/mw-sbx/"
 #define MAX_BINDS 64
-#define MAX_ENV_NAMES 64
+#define MAX_ENV_NAMES 128
 #define MAX_LINE 4096
 #define FIRST_BIND_FD 3
 

@@ -37,7 +37,7 @@ a refused command without the sandbox; there is no plain-exec fallback.
 ## Spec (`MW_SBX_SPEC`)
 
 Lines `ro <path>`, `rw <path>`, `cwd <path>`, `env <NAME>`, one space, empty lines ignored; at most 64
-bind lines, one cwd, 64 env lines, each line under 4096 bytes. `env` is described under Environment below.
+bind lines, one cwd, 128 env lines, each line under 4096 bytes. `env` is described under Environment below.
 A path must be absolute and canonical (no symlinks, `.`, `..`, `//`, trailing `/`, checked by the pinning
 below), not `/`, and not in `/proc`, `/sys`, `/dev`, `/run`, `/root`, `/boot`, `/tmp`, `/home` or `/var`
 (`/var/tmp` would be state shared across sandboxes). Under `/data` only these trees are allowed: `/data/agents/<id>/workspace`,
@@ -206,8 +206,10 @@ is not on the launcher's deny list below, and is not a secret name (`isSecretEnv
 (GROVE-20d3, BRUCE_MW-1855 B-1). So no token reaches a sandboxed child, the coworker's own API keys
 included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. `MW_SBX_SPEC`
 carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox
-and that the launcher would otherwise drop, after the bind lines and before `cwd`. More than 64 such names
-fail closed before anything spawns: `openSandbox`'s `env()` throws `launcher_refused`.
+and that the launcher would otherwise drop, after the bind lines and before `cwd`. Only the coworker's own
+names count against its 64: the engine's (the `SANDBOX_ENV` defaults, the kind's own such as `CODEX_HOME`,
+and `RERUN_*`) never push a start over. More than 64 coworker names, or more than the launcher's 128 lines
+in all, fail closed before anything spawns: `openSandbox`'s `env()` throws `launcher_refused`.
 
 The prelude takes the run dir and the bridge ports as its first two arguments, never from the
 environment: `mw-sbx -- /bin/sh -c <prelude> mw-sbx <run dir> <ports, comma separated, or empty>
