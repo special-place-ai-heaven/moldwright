@@ -1,6 +1,7 @@
 import { getAgent } from '../../agents/registry.js'
 import { mcpWriteRefusal, probeMcp } from '../../tools/mcp.js'
 import { agentMcpSpawn } from '../../tools/mcp-pool.js'
+import { MCP_STATUS_TIMEOUT_MS } from '../../tools/mcp-status.js'
 import { clearToken, deviceLogin } from '../../tools/mcp-auth.js'
 import { listAgentIdsOnDisk, loadAgentFromDisk, readAgentConfig } from '../../agents/loader.js'
 import { mergeMcpServers, writeAgentConfig } from '../../agents/config-write.js'
@@ -43,7 +44,7 @@ export async function mcpCommand(args: string[], readAll: () => Promise<string> 
             return
         }
         for (const server of agent.config.mcpServers) {
-            const probe = await probeMcp(agent, server, { spawn: agentMcpSpawn(agent) })
+            const probe = await probeMcp(agent, server, { spawn: agentMcpSpawn(agent), timeoutMs: MCP_STATUS_TIMEOUT_MS })
             const line = probe.ok
                 ? `ok\t${server.name}\t${probe.transport}\t${probe.toolNames.length} tools`
                 : `fail\t${server.name}\t${probe.transport}\t${probe.error}`

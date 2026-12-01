@@ -19,6 +19,7 @@ const URL_TO_SPACE_RE = /[a-z][a-z0-9+.-]*:\/\/\S*/gi
 const URL_START_RE = /^[a-z][a-z0-9+.-]*:\/\//i
 const PERCENT_ESCAPE_RE = /%[0-9a-f]{2}/i
 const SECRET_PARAM_NAME_RE = /token|key|secret|pass|pwd|auth|sig|credential/i
+const MAX_DECODE_ROUNDS = 4
 
 export const SANDBOX_ENV: Record<string, string> = {
     PATH: SANDBOX_PATH,
@@ -51,9 +52,23 @@ const decodedOnce = (value: string): string | null => {
 const textHoldsSecretValue = (text: string, secretValues: readonly string[]): boolean =>
     secretValues.some(secret => (secret.length < SECRET_MIN_LENGTH ? text === secret : text.includes(secret)))
 
+type PercentDecodings = { forms: string[]; end: 'stable' | 'malformed' | 'capped' }
+
+const percentDecodings = (value: string): PercentDecodings => {
+    const forms = [value]
+    for (let round = 0; round < MAX_DECODE_ROUNDS; round++) {
+        const last = forms[forms.length - 1]!
+        const decoded = decodedOnce(last)
+        if (decoded === null) return { forms, end: 'malformed' }
+        if (decoded === last) return { forms, end: 'stable' }
+        forms.push(decoded)
+    }
+    return { forms, end: 'capped' }
+}
+
 export const holdsSecretValue = (value: string, secretValues: readonly string[]): boolean => {
-    const decoded = decodedOnce(value)
-    return textHoldsSecretValue(value, secretValues) || (decoded !== null && textHoldsSecretValue(decoded, secretValues))
+    const { forms, end } = percentDecodings(value)
+    return end === 'capped' || forms.some(form => textHoldsSecretValue(form, secretValues))
 }
 
 export const launchSecretValues = (agent: SecretBearingAgent): string[] => [...agentSecretValues(agent), ...shortSecretValues(agent)]
@@ -75,8 +90,8 @@ const holdsUrlCredentials = (value: string, wholeIsUrl: boolean): boolean => {
 const carriesUrlCredentials = (value: string, wholeIsUrl: boolean): boolean => {
     if (holdsUrlCredentials(value, wholeIsUrl)) return true
     if (!PERCENT_ESCAPE_RE.test(value)) return false
-    const decoded = decodedOnce(value)
-    return decoded === null || holdsUrlCredentials(decoded, wholeIsUrl)
+    const { forms, end } = percentDecodings(value)
+    return end !== 'stable' || forms.slice(1).some(form => holdsUrlCredentials(form, wholeIsUrl))
 }
 
 const mayReachSandbox = (name: string, value: string): boolean =>

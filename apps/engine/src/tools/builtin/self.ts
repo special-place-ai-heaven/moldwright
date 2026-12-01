@@ -174,7 +174,7 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                     await saveToken(id, name, { ...token, origin: pending.origin })
                     await clearPending(id, name)
                     await reloadAgent(id)
-                    const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open) })
+                    const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open), timeoutMs: MCP_STATUS_TIMEOUT_MS })
                     return probe.ok
                         ? `Signed in to "${name}". ${probe.toolNames.length} tools now available: ${modelToolNames(name, probe.toolNames)}. Active from your next message onward.`
                         : `Signed in to "${name}", but the connection still failed: ${probe.error}`
@@ -196,7 +196,7 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                         if (state && state.status !== 'active') {
                             return `not connected yet ${server.name}: ${describeConnectorState(state, states)} is waiting for the user to connect it (suggest_service), every call to its tools fails until then`
                         }
-                        const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open) })
+                        const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open), timeoutMs: MCP_STATUS_TIMEOUT_MS })
                         if (probe.ok) return `connected ${server.name} (${probe.transport}): ${probe.toolNames.length} tools — ${modelToolNames(server.name, probe.toolNames)}`
                         if (server.url && isAuthError(probe.error) && !serverCarriesCredential(server)) {
                             return `needs sign-in ${server.name} (${probe.transport}): call request_mcp_sign_in with name "${server.name}" and end your turn`

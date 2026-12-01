@@ -1,15 +1,13 @@
 import { mkdirSync } from 'node:fs'
 import { agentDataDbPath, agentDataDir, sharedDbDir, sharedDbPath, workspaceDir } from '../config/paths.js'
 import type { LoadedAgent } from './types.js'
-import { readSharedEnvSync, SECRET_NAME } from './shared-env.js'
+import { readSharedEnvSync, SECRET_NAME, SHARED_NON_SECRET_KEYS } from './shared-env.js'
 
 export type AgentProcessEnv = { cwd: string; env: Record<string, string> }
 
 export function sharedProcessEnv(): Record<string, string> {
     return readSharedEnvSync()
 }
-
-const SHARED_NON_SECRET_KEYS = ['EVEROS_URL', 'EVEROS_USER_ID', 'EVEROS_APP', 'GIT_AUTHOR_NAME', 'GIT_COMMITTER_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL', 'GH_PROMPT_DISABLED', 'GH_NO_UPDATE_NOTIFIER'] as const
 
 function sharedNonSecretEnv(): Record<string, string> {
     const shared = readSharedEnvSync()
