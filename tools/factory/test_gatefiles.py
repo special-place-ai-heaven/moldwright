@@ -45,6 +45,16 @@ class GateCover(unittest.TestCase):
         self.fails({"tools/factory/redgreen.py": "import sys\nimport gate\nsys.path.insert(0, '.')\n"}, "before sys.path.insert")
         self.fails({"tools/factory/ledger.py": "open('helper.json')\n", "tools/factory/helper.json": "{}"}, "tools/factory/helper.json: in the gate closure", unlisted=("tools/factory/helper.json",))
 
+    def test_a_symlinked_gate_file_fails(self):
+        for rel in ("tools/factory/ledger.py", "scripts/strip-comments/strip-ts.mjs", "scripts/no-stubs"):
+            with tempfile.TemporaryDirectory() as td, self.subTest(rel):
+                tree(td, {})
+                real = os.path.join(td, "elsewhere")
+                os.rename(os.path.join(td, rel), real)
+                os.symlink(real, os.path.join(td, rel))
+                link = rel if rel != "scripts/no-stubs" else "scripts/no-stubs/check.py"
+                self.assertIn("%s: is a symlink; gate files must be regular files" % link, gatecover.check(td))
+
     def test_the_lists_are_consistent(self):
         self.fails({"tools/factory/gate.py": GATE_PY.replace("('w2.yml', 'w1.yml')", "('w2.yml',)")}, "GATEBASE_REQUIRED ['w2.yml'] != GATE_CHECKS workflows ['w1.yml', 'w2.yml']")
         self.fails({"tools/factory/gate.py": "GATE_CHECKS = ()\n"}, "unreadable")

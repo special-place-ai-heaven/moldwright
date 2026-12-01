@@ -31,6 +31,15 @@ PATH_FIRST = ("tools/factory/redgreen.py", "tools/factory/refactorcheck.py")
 JSON = re.compile(r"[\w.-]+\.json")
 
 
+def _linked(root, rel):
+    path = root
+    for part in rel.split("/"):
+        path = os.path.join(path, part)
+        if os.path.islink(path):
+            return True
+    return False
+
+
 def _local(root, rel):
     d = os.path.dirname(rel)
     return d, {f[:-3] for f in os.listdir(os.path.join(root, d)) if f.endswith(".py")}
@@ -72,6 +81,8 @@ def closure(root):
         seen.add(rel)
         files.add(rel)
         path = os.path.join(root, rel)
+        if _linked(root, rel):
+            continue
         if not os.path.isfile(path):
             problems.append("%s: missing" % rel)
             continue
@@ -118,6 +129,7 @@ def check(root):
     with open(os.path.join(root, "tools/factory/gatefiles.json"), encoding="utf-8") as fh:
         listed = set(json.load(fh)["files"])
     problems += ["%s: in the gate closure but not in gatefiles.json" % f for f in sorted(files - listed)]
+    problems += ["%s: is a symlink; gate files must be regular files" % f for f in sorted(files | listed) if _linked(root, f)]
     problems += ["%s: listed in gatefiles.json but missing" % f for f in sorted(listed) if not os.path.isfile(os.path.join(root, f))]
     return problems
 
