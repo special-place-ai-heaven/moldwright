@@ -271,7 +271,7 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(args[3]).toMatch(/exec "\$@"$/)
         expect(args[5]).toMatch(new RegExp(`^${runRoot}/s-[0-9a-f]{16}$`))
         const spec = specLines(env)
-        expect(spec.filter(line => !line.startsWith('env '))).toEqual([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `ro ${args[5]}`, `cwd ${workspace}`])
+        expect(spec.filter(line => !line.startsWith('env '))).toEqual([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `rw ${resolve(dataDir, 'agents', AGENT_ID, 'db')}`, `ro ${args[5]}`, `cwd ${workspace}`])
         expect(spec.filter(line => line.startsWith('env ')).map(line => line.slice(4)).sort()).toEqual(Object.keys(env).filter(name => !/^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|MW_SBX_SPEC)$/.test(name)).sort())
         expect(spec).not.toContain('env LINEAR_API_KEY')
         expect([env.LD_PRELOAD, env.TMPDIR, env.HOME, env.PATH, env.LINEAR_API_KEY, env.RERUN_WORKSPACE]).toEqual([undefined, '/tmp', '/tmp/home', SANDBOX_PATH, undefined, workspace])

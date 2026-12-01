@@ -10,7 +10,7 @@ const { mkdir, readFile, writeFile } = await import('node:fs/promises')
 const { DATA_DIR_MIGRATIONS } = await import('./migrations.js')
 
 const agentRoot = (id: string) => resolve(dataDir, 'agents', id)
-const step = () => DATA_DIR_MIGRATIONS.find(candidate => candidate.id === 'agent-db-folder')
+const step = () => DATA_DIR_MIGRATIONS.filter(candidate => candidate.id === 'agent-db-folder')[0]
 
 async function seed(id: string, files: Record<string, string>): Promise<void> {
     await mkdir(resolve(agentRoot(id), 'data'), { recursive: true })

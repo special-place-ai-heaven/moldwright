@@ -40,7 +40,7 @@ Lines `ro <path>`, `rw <path>`, `cwd <path>`, `env <NAME>`, one space, empty lin
 bind lines, one cwd, 128 env lines, each line under 4096 bytes. `env` is described under Environment below.
 A path must be absolute and canonical (no symlinks, `.`, `..`, `//`, trailing `/`, checked by the pinning
 below), not `/`, and not in `/proc`, `/sys`, `/dev`, `/run`, `/root`, `/boot`, `/tmp`, `/home` or `/var`
-(`/var/tmp` would be state shared across sandboxes). Under `/data` only these trees are allowed: `/data/agents/<id>/workspace`,
+(`/var/tmp` would be state shared across sandboxes). Under `/data` only these trees are allowed: `/data/agents/<id>/workspace`, `/data/agents/<id>/db`,
 `/data/mcp-cwd/<id>`, `/data/work/wt/<id>`, `/data/sbx-home/<id>`,
 `/data/mcp-packages`, `/data/shared`, `/data/tools/bin`, `/data/tools/everos-mcp`,
 `/data/tools/uv-python`. The `<id>` trees allow the segment and anything below it; the bare roots

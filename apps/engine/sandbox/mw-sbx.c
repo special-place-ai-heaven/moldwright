@@ -123,7 +123,7 @@ static int data_path_allowed(const char *path) {
         if (rest && (*rest == '\0' || *rest == '/')) return 1;
     }
     const char *rest = after_segment(path, "/data/agents/");
-    if (rest && is_under(rest, "/workspace")) return 1;
+    if (rest && (is_under(rest, "/workspace") || is_under(rest, "/db"))) return 1;
     return 0;
 }
 

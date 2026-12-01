@@ -23,6 +23,7 @@ const { agentsDir, configPath, dataVersionPath, sharedEnvPath, workspaceDir } = 
 const { raw } = await import('../db/client.js')
 const { computeSandboxStatus } = await import('../sandbox/status.js')
 const { prepareDataDir } = await import('./ladder.js')
+const { DATA_DIR_VERSION } = await import('./migrations.js')
 const { writePreparedRecord } = await import('./prepared-record.js')
 const { readDataVersion, writeDataVersion } = await import('./version.js')
 
@@ -98,7 +99,7 @@ async function liveStateSnapshot() {
 }
 
 async function expectLiveStateClosed() {
-    expect(readDataVersion()).toBe(PERMISSIONS_VERSION)
+    expect(readDataVersion()).toBe(DATA_DIR_VERSION)
     expect(JSON.parse(await readFile(recordPath, 'utf8'))).toMatchObject({ dataVersion: PERMISSIONS_VERSION })
     expect(await mode(workTree)).toBe(TRAVERSE_ONLY)
     expect(await mode(folder)).toBe(TRAVERSE_ONLY)

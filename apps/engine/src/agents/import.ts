@@ -18,6 +18,7 @@ import { clearScheduleModel, listSchedules, markFired } from '../schedules/loade
 import { clearTriggerModel, clearTriggerTrust, deleteTrigger, listTriggerSlugs, rotateTriggerToken } from '../triggers/loader.js'
 import { agentConfigSchema, type AgentConfig } from './types.js'
 import { activateAutomations } from './automations.js'
+import { moveAgentDbOutOfDataFolder } from '../db/agentDb.js'
 import { hasPendingSetup } from './setup.js'
 import { ARCHIVE_LIMITS, ARCHIVE_ROOTS, MANIFEST_PATH, mcpAuthServers, registryConnectorSlugs, requiredEnvKeys } from './archive.js'
 import { readRegistry } from '../services/registry.js'
@@ -29,7 +30,8 @@ import { writeAgentConfig } from './config-write.js'
 import { loadAgentFromDisk } from './loader.js'
 import { defaultSoul } from './soul.js'
 
-const FILE_ROOTS = new Set<string>([...ARCHIVE_ROOTS.filter(root => root.includes('.')), MANIFEST_PATH])
+const LEGACY_AGENT_DB_PATH = 'data/agent.db'
+const FILE_ROOTS = new Set<string>([...ARCHIVE_ROOTS.filter(root => root.includes('.')), LEGACY_AGENT_DB_PATH, MANIFEST_PATH])
 const DIR_ROOTS = ARCHIVE_ROOTS.filter(root => !FILE_ROOTS.has(root))
 
 const MAX_ENTRIES = 100_000
@@ -212,6 +214,7 @@ export async function importAgent(input: ImportAgentInput): Promise<AgentImportR
 
         await mkdir(agentsDir(), { recursive: true })
         await rename(staging, agentDir(id))
+        await moveAgentDbOutOfDataFolder(id)
 
         await mkdir(workspaceDir(id), { recursive: true })
         await mkdir(skillsDir(id), { recursive: true })

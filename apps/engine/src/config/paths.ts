@@ -86,7 +86,9 @@ export const agentDataDir = (id: string) => resolve(agentDir(id), 'data')
 
 export const browserProfileDir = (id: string) => resolve(agentDir(id), 'browser-profile')
 
-export const agentDataDbPath = (id: string) => resolve(agentDataDir(id), 'agent.db')
+export const agentDbDir = (id: string) => resolve(agentDir(id), 'db')
+
+export const agentDataDbPath = (id: string) => resolve(agentDbDir(id), 'agent.db')
 
 export const systemDbPath = (id: string) => resolve(agentDataDir(id), 'system.db')
 

@@ -413,7 +413,7 @@ describe('v9 to v10: data-dir-permissions', () => {
             expect(await mode(codexAuthPath('openai-1', generation))).toBe(0o600)
         }
         for (const path of [dataDir, agentsDir(), agentDir('alpha')]) expect(await mode(path), path).toBe(0o711)
-        for (const path of [agentEnvPath('alpha'), configPath('alpha'), soulPath('alpha'), agentDataDbPath('alpha'), systemDbPath('alpha'), resolve(mcpDir('alpha'), 'srv.json')]) expect(await mode(path), path).toBe(0o600)
+        for (const path of [agentEnvPath('alpha'), configPath('alpha'), soulPath('alpha'), systemDbPath('alpha'), resolve(mcpDir('alpha'), 'srv.json')]) expect(await mode(path), path).toBe(0o600)
         for (const path of [agentDataDir('alpha'), triggersDir('alpha'), schedulesDir('alpha'), mcpDir('alpha')]) expect(await mode(path), path).toBe(0o700)
         if (!aclTools) return
         for (const path of [sharedEnvPath(), engineKey]) {
@@ -536,6 +536,10 @@ describe('data-dir ladder', () => {
             [
               11,
               "job-scoped-sandbox-roots",
+            ],
+            [
+              12,
+              "agent-db-folder",
             ],
           ]
         `)
