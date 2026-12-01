@@ -11,7 +11,7 @@ import { TooltipDisabledReason } from '@/components/ui/tooltip'
 import { useAgentVariables } from '@/hooks/useAgentVariables'
 import { useCanManageAgent } from '@/hooks/useBoxAccess'
 import { useBoxManageReason } from '@/hooks/useBoxManageReason'
-import { argsHaveSecret, externalizeArgs, externalizePairs, externalizeUrl, sanitize, urlHasSecret } from '@/lib/engine/mcp-secrets'
+import { argsHaveSecret, externalizePairs, sanitize, urlHasSecret } from '@/lib/engine/mcp-secrets'
 import type { EngineMcpServer } from '@/lib/engine/types'
 import { MCP_SERVER_NAME_RE } from '@moldwright/contracts'
 import { useTranslations } from 'next-intl'
@@ -87,19 +87,24 @@ export function McpServerEditor({
             return
         }
         const isStdio = transport === 'stdio'
-        const stdioArgs = isStdio ? externalizeArgs(parseArgs(argsText), serverName) : null
-        const httpUrl = isStdio ? null : externalizeUrl(url.trim(), serverName)
+        const stdioArgs = isStdio ? parseArgs(argsText) : []
+        const httpUrl = isStdio ? '' : url.trim()
+        if (isStdio ? argsHaveSecret(stdioArgs) : urlHasSecret(httpUrl)) {
+            setSaving(false)
+            setError(isStdio ? t('argsSecretWarning') : t('urlSecretWarning'))
+            return
+        }
         const env = externalizePairs(parsePairs(envText))
         const headers = isStdio ? null : externalizePairs(parsePairs(headersText), `MCP_${sanitize(serverName)}_`)
-        const keysSet: Record<string, string> = { ...stdioArgs?.keys, ...httpUrl?.keys, ...env.keys, ...headers?.keys }
+        const keysSet: Record<string, string> = { ...env.keys, ...headers?.keys }
 
         const next: EngineMcpServer = {
             name: serverName,
             transport,
-            args: stdioArgs?.value ?? [],
+            args: stdioArgs,
             env: env.value,
             headers: headers?.value ?? (isStdio ? (server?.headers ?? {}) : {}),
-            ...(isStdio ? { command: command.trim() || undefined } : { url: httpUrl?.value || undefined }),
+            ...(isStdio ? { command: command.trim() || undefined } : { url: httpUrl || undefined }),
         }
 
         if (Object.keys(keysSet).length > 0) {
@@ -128,9 +133,8 @@ export function McpServerEditor({
     }, [onDelete, onDone, t, errorText])
 
     const canSave = name.trim() && (transport === 'stdio' ? command.trim() : url.trim())
-    const secretWarning = t('secretWarning', { token: VARIABLE_TOKEN })
-    const argsWarning = useMemo(() => (argsHaveSecret(parseArgs(argsText)) ? secretWarning : null), [argsText, secretWarning])
-    const urlWarning = useMemo(() => (urlHasSecret(url.trim()) ? secretWarning : null), [url, secretWarning])
+    const argsWarning = useMemo(() => (argsHaveSecret(parseArgs(argsText)) ? t('argsSecretWarning') : null), [argsText, t])
+    const urlWarning = useMemo(() => (urlHasSecret(url.trim()) ? t('urlSecretWarning') : null), [url, t])
 
     return (
         <PanelEditorShell>
