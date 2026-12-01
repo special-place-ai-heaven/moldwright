@@ -19,8 +19,6 @@
     "notch": {
         "browser": "Navigateur",
         "closeBrowser": "Fermer le navigateur",
-        "files": "Fichiers",
-        "terminal": "Terminal",
         "paste": "Coller",
         "done": "Terminé",
         "close": "Fermer"
