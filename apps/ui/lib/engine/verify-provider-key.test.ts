@@ -19,6 +19,7 @@ beforeEach(() => {
 
 afterEach(() => {
     globalThis.fetch = realFetch
+    vi.unstubAllEnvs()
 })
 
 describe('providerKeyProblem', () => {
@@ -32,6 +33,15 @@ describe('providerKeyProblem', () => {
         expect(await providerKeyProblem(provider, { [envKey]: ' bad-key ' })).toEqual({ code: 'providerKeyRejected', params: { provider: name } })
         expect(fetchMock.mock.calls[0][0]).toBe(url)
         expect(JSON.stringify(fetchMock.mock.calls[0][1].headers)).toContain('bad-key')
+    })
+
+    it('checks an OpenRouter key at OpenRouter, never at the operator router the app uses for its own calls', async () => {
+        vi.stubEnv('RERUN_OPENROUTER_BASE_URL', 'https://operator-router.example.com/api/v1')
+        answer(200)
+        expect(await providerKeyProblem('openrouter', { OPENROUTER_API_KEY: 'sk-or-user' })).toBeNull()
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(fetchMock.mock.calls[0][0]).toBe(`${OPENROUTER_DEFAULT_BASE_URL}/key`)
+        expect(fetchMock.mock.calls[0][0]).not.toContain('operator-router.example.com')
     })
 
     it('asks OpenCode about the key on its usage endpoint, the only one that checks it', async () => {

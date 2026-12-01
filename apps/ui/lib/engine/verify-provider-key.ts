@@ -1,7 +1,6 @@
 import 'server-only'
 
-import { ANTHROPIC_MODELS_URL, CONNECTION_TOKEN_KEY, GOOGLE_MODELS_URL, OPENAI_MODELS_URL, OPENCODE_USAGE_URL, type Provider } from '@moldwright/contracts'
-import { openrouterUrl } from '@/lib/ai/openrouter'
+import { ANTHROPIC_MODELS_URL, CONNECTION_TOKEN_KEY, GOOGLE_MODELS_URL, OPENAI_MODELS_URL, OPENCODE_USAGE_URL, OPENROUTER_DEFAULT_BASE_URL, type Provider } from '@moldwright/contracts'
 import type { ErrorCode, ErrorParams } from '@/lib/i18n/action-error'
 
 const VERIFY_TIMEOUT_MS = 5000
@@ -44,7 +43,7 @@ const KEY_CHECKS: Partial<Record<Provider, KeyCheck>> = {
     },
     openrouter: {
         name: 'OpenRouter',
-        request: key => [openrouterUrl('/key'), { headers: { Authorization: `Bearer ${key}` } }],
+        request: key => [`${OPENROUTER_DEFAULT_BASE_URL}/key`, { headers: { Authorization: `Bearer ${key}` } }],
         rejects: deniedAuth,
     },
 }
