@@ -123,6 +123,9 @@ it.
 - The image creates `/run/mw-sbx` as `rerun:rerun 0711`: the coworker can traverse it but not list it.
 - Per spawn the engine creates `<id>` with mode `0750`, group 10002, and the socket with mode `0660`,
   group 10002, then removes both after the spawn.
+- The engine holds `<id>` open (`O_DIRECTORY | O_NOFOLLOW`) for the spawn, sets its mode and group and binds each socket through
+  `/proc/self/fd/<fd>/<name>`, so the bound path stays under the 108-byte `sun_path` limit at any run root
+  depth and lands in the directory the engine created. It closes the fd after every relay has closed (F-370).
 - The engine must `lstat` `/run/mw-sbx` at boot (a directory, not a symlink, owned by rerun, mode
   `0711`) before using it: a tmpfs mounted on `/run` at run time would hide the image's directory.
 
@@ -507,8 +510,9 @@ spawned with a fourth pipe so fd 3 is open in the launcher and the probe proves 
   pid 1 is `bwrap`, only `lo`, no TCP to 127.0.0.1:3000, nested `unshare(CLONE_NEWUSER)` fails. Step B
   is spawned with `LD_PRELOAD=/nonexistent.so`; the probe checks `LD_PRELOAD` and every `LD_*` name are
   gone and `TMPDIR` is `/tmp`.
-- Socket (step C, after B passes): the engine creates `/run/mw-sbx/selftest-<pid>-<hex>` and a node
-  server on `egress.sock` in it that answers `k`, with the modes and group above, then runs
+- Socket (step C, after B passes): the engine creates `/run/mw-sbx/selftest-<pid>-<hex>`, holds it open,
+  and starts the production bridge relay on `egress.sock` in it, bound through `/proc/self/fd/<fd>` as
+  `openSandbox` binds, with the modes and group above, to a loopback server that answers `k`, then runs
   `mw-sbx -- mw-sbx-probe --connect <socket> 1` with `MW_SBX_SPEC=ro <dir>` (the last argument is the
   bind count, counted from the spec). The probe checks the label, that `MW_SBX_VERIFIED` is `1`, that it
   sees only fds 0-2 (bwrap closed the bind fd), connects, reads `k`, and fails to create a file beside the socket. The directory is removed afterwards. If `/run/mw-sbx`

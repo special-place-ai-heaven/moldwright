@@ -1,6 +1,6 @@
 import { execFile, type ExecFileOptions } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmod, chown, lstat, mkdir, rm } from 'node:fs/promises'
+import { chmod, chown, lstat, mkdir, open, rm, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { SANDBOX_UNAVAILABLE, type SandboxReason, type SandboxRefusal, type SandboxStatus } from '@moldwright/contracts'
@@ -9,7 +9,7 @@ import type { AgentConfig } from '../agents/types.js'
 import { env as engineEnv } from '../config/env.js'
 import { mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
-import { containsPath, prepareSandboxRoot } from '../datadir/permissions.js'
+import { containsPath, PINNED_DIR_FLAGS, pinnedPath, prepareSandboxRoot } from '../datadir/permissions.js'
 import { logger } from '../lib/logger.js'
 import type { RunLineage } from '../runtime/context.js'
 import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
@@ -146,17 +146,28 @@ async function bindLines(request: SandboxRequest): Promise<{ binds: string[]; cw
 
 type Closable = { close: () => Promise<void> }
 
-async function startRelays(dir: string, request: SandboxRequest, opened: Closable[], onEgress?: (decision: EgressDecision) => void): Promise<void> {
+async function openRunDir(dir: string): Promise<FileHandle> {
     await mkdir(dir, { mode: RUN_DIR_MODE })
-    await chmod(dir, RUN_DIR_MODE)
-    await chown(dir, KEEP_OWNER, COWORKER_GID)
-    opened.push(await startEgressProxy({ socketPath: join(dir, 'egress.sock'), sandbox: `${request.agent.id}:${request.kind}`, hubBaseUrl: engineEnv().RERUN_HUB_BASE_URL, pinnedOrigin: request.pinnedOrigin, group: COWORKER_GID, onDecision: onEgress }))
-    await Promise.all((request.bridgePorts ?? []).map(async port => opened.push(await startBridgeRelay({ socketPath: join(dir, `bridge-${port}.sock`), port, group: COWORKER_GID }))))
+    return open(dir, PINNED_DIR_FLAGS)
 }
 
-async function closeRelays(dir: string, opened: Closable[]): Promise<void> {
+async function startRelays(runDir: FileHandle, request: SandboxRequest, opened: Closable[], onEgress?: (decision: EgressDecision) => void): Promise<void> {
+    await chmod(pinnedPath(runDir), RUN_DIR_MODE)
+    await chown(pinnedPath(runDir), KEEP_OWNER, COWORKER_GID)
+    opened.push(await startEgressProxy({ socketPath: pinnedPath(runDir, 'egress.sock'), sandbox: `${request.agent.id}:${request.kind}`, hubBaseUrl: engineEnv().RERUN_HUB_BASE_URL, pinnedOrigin: request.pinnedOrigin, group: COWORKER_GID, onDecision: onEgress }))
+    const bridges = await Promise.allSettled((request.bridgePorts ?? []).map(port => startBridgeRelay({ socketPath: pinnedPath(runDir, `bridge-${port}.sock`), port, group: COWORKER_GID })))
+    for (const bridge of bridges) if (bridge.status === 'fulfilled') opened.push(bridge.value)
+    const failed = bridges.find(bridge => bridge.status === 'rejected')
+    if (failed) throw failed.reason
+}
+
+async function closeRelays(dir: string, opened: Closable[], dirHandle?: FileHandle): Promise<void> {
     await Promise.allSettled(opened.map(relay => relay.close()))
-    await rm(dir, { recursive: true, force: true })
+    try {
+        await dirHandle?.close()
+    } finally {
+        await rm(dir, { recursive: true, force: true })
+    }
 }
 
 export async function openSandbox(request: SandboxRequest, { status = sandboxStatus, launcher = LAUNCHER_PATH, runRoot = RUN_ROOT, onEgress }: SandboxDeps = {}): Promise<Sandbox> {
@@ -169,10 +180,12 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
     if (server && [server.command ?? '', ...server.args].some(part => holdsSecretValue(part, secretValues) || valueCarriesUrlCredentials(part))) throw new Error(`the MCP server "${server.name}" was not started: its command line holds a secret`)
     const dir = join(runRoot, `s-${randomBytes(RUN_ID_BYTES).toString('hex')}`)
     const opened: Closable[] = []
+    let dirHandle: FileHandle | undefined
     let closing: Promise<void> | undefined
-    const close = (): Promise<void> => (closing ??= closeRelays(dir, opened))
+    const close = (): Promise<void> => (closing ??= closeRelays(dir, opened, dirHandle))
     try {
-        await startRelays(dir, request, opened, onEgress)
+        dirHandle = await openRunDir(dir)
+        await startRelays(dirHandle, request, opened, onEgress)
     } catch (err) {
         await close()
         logger.warn({ agentId: request.agent.id, err: (err as Error).message }, 'sandbox: egress setup failed')

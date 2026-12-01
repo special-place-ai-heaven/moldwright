@@ -1,14 +1,16 @@
 import { spawn, type StdioOptions } from 'node:child_process'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { chmod, chown, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { createServer, type Server } from 'node:net'
+import { chmod, chown, mkdir, open, readdir, readFile, rm, stat, symlink, writeFile, type FileHandle } from 'node:fs/promises'
+import { createServer, type AddressInfo, type Server } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isSecretEnvName, SECRET_MIN_LENGTH } from '../agents/shared-env.js'
 import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, COWORKER_UID, engineUid } from '../datadir/coworker-user.js'
+import { PINNED_DIR_FLAGS, pinnedPath } from '../datadir/permissions.js'
 import { childProcessEnv, withEngineOwnedEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
+import { LOOPBACK, startBridgeRelay } from './egress-proxy.js'
 import { COMM_OP_PREFIX, commName, envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
 import { requestEnv } from './sandbox-env.js'
 
@@ -81,7 +83,6 @@ const PLANTED_SPAWN_ENV = {
 const PLANTED_PROBE_ENV = { ...PLANTED_SPAWN_ENV, ...PLANTED_MCP_ENV }
 const EGRESS_SOCKET_NAME = 'egress.sock'
 const EGRESS_DIR_MODE = 0o750
-const EGRESS_SOCKET_MODE = 0o660
 const SELFTEST_SUFFIX_BYTES = 8
 const WORK_ROOT = '/data/work'
 const WT_ROOT = join(WORK_ROOT, 'wt')
@@ -282,39 +283,44 @@ function setupFailed(reason: string, err: unknown): SelftestResult {
     return { passed: false, code: 'selftest_failed', reason: `${reason} (${errnoCode(err)})`, output: [] }
 }
 
-function listen(socketPath: string): Promise<Server> {
+function listenUpstream(): Promise<Server> {
     return new Promise((resolve, reject) => {
         const server = createServer(connection => {
             connection.once('error', () => connection.destroy())
             connection.end('k')
         })
         server.once('error', reject)
-        server.listen(socketPath, () => resolve(server))
+        server.listen(0, LOOPBACK, () => resolve(server))
     })
 }
 
 async function runSocketStep(): Promise<SelftestResult> {
     const dir = join(EGRESS_ROOT, `selftest-${process.pid}-${randomBytes(SELFTEST_SUFFIX_BYTES).toString('hex')}`)
-    const socketPath = join(dir, EGRESS_SOCKET_NAME)
-    let server: Server | undefined
+    let handle: FileHandle | undefined
+    let upstream: Server | undefined
+    let relay: { close: () => Promise<void> } | undefined
     try {
         try {
-            const uid = engineUid()
             await mkdir(dir, { mode: EGRESS_DIR_MODE })
-            await chmod(dir, EGRESS_DIR_MODE)
-            await chown(dir, uid, COWORKER_GID)
-            server = await listen(socketPath)
-            await chmod(socketPath, EGRESS_SOCKET_MODE)
-            await chown(socketPath, uid, COWORKER_GID)
+            handle = await open(dir, PINNED_DIR_FLAGS)
+            await chmod(pinnedPath(handle), EGRESS_DIR_MODE)
+            await chown(pinnedPath(handle), engineUid(), COWORKER_GID)
+            upstream = await listenUpstream()
+            relay = await startBridgeRelay({ socketPath: pinnedPath(handle, EGRESS_SOCKET_NAME), port: (upstream.address() as AddressInfo).port, group: COWORKER_GID })
         } catch (err) {
             return setupFailed('the egress socket dir is not usable', err)
         }
-        const step = socketStep(dir, socketPath)
+        const step = socketStep(dir, join(dir, EGRESS_SOCKET_NAME))
         const result = await runStep(step)
         return stepResult(step, result, outputOf(step, result))
     } finally {
-        server?.close()
-        await rm(dir, { recursive: true, force: true })
+        await relay?.close()
+        upstream?.close()
+        try {
+            await handle?.close()
+        } finally {
+            await rm(dir, { recursive: true, force: true })
+        }
     }
 }
 

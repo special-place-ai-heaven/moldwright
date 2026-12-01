@@ -19,7 +19,7 @@ const SETFACL_BATCH = 200
 const MODE_BITS = 0o7777
 const GROUP_OR_OTHER_WRITE = 0o022
 const O_PATH = 0o10000000
-const PINNED_DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
+export const PINNED_DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const PINNED_ENTRY_FLAGS = O_PATH | constants.O_NOFOLLOW
 const FIRST_CHILD_FD = 3
 const STRIP_COWORKER_ARGS = ['-x', `u:${COWORKER_UID},d:u:${COWORKER_UID}`]
@@ -150,7 +150,7 @@ type AccessBatch = { args: string[]; handles: FileHandle[] }
 
 type AccessWalk = { uid: number; scope: string; actionOf: (rel: string) => AccessAction; batches: Map<string, AccessBatch>; queued: number; hardlinks: number; run: PermissionRun }
 
-const pinnedPath = (handle: FileHandle, name?: string): string => (name === undefined ? `/proc/self/fd/${handle.fd}` : `/proc/self/fd/${handle.fd}/${name}`)
+export const pinnedPath = (handle: FileHandle, name?: string): string => (name === undefined ? `/proc/self/fd/${handle.fd}` : `/proc/self/fd/${handle.fd}/${name}`)
 
 const grantArgs = (uid: number, dir: boolean): string[] => ['-m', dir ? `u:${uid}:rwX,u:${COWORKER_UID}:rwX,d:u:${uid}:rwX,d:u:${COWORKER_UID}:rwX` : `u:${uid}:rwX,u:${COWORKER_UID}:rwX`]
 

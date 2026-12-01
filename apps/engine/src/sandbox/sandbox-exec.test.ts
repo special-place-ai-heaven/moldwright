@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { connect, createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, resolve } from 'node:path'
 import { execFile, spawnSync } from 'node:child_process'
@@ -12,6 +14,8 @@ const COWORKER_GID = 10002
 const KEEP_OWNER = -1
 const BRIDGE_PORT = 4100
 const PRELUDE_WAIT_MS = 10_000
+const SUN_PATH_MAX = 108
+const DEEP_SEGMENT = 120
 const dataDir = realpathSync(mkdtempSync(resolve(tmpdir(), 'rerun-sbx-exec-')))
 const workTree = resolve(dataDir, 'work', 'wt')
 process.env.RERUN_DATA_DIR = dataDir
@@ -53,8 +57,11 @@ vi.mock('node:fs/promises', async importOriginal => ({
     },
 }))
 
-const { beforeAll, beforeEach, describe, expect, it } = await import('vitest')
-const { lstat, stat } = await import('node:fs/promises')
+const { afterAll, beforeAll, beforeEach, describe, expect, it } = await import('vitest')
+
+afterAll(() => rmSync(runRoot, { recursive: true, force: true }))
+
+const { lstat, open, stat } = await import('node:fs/promises')
 const { SANDBOX_UNAVAILABLE } = await import('@moldwright/contracts')
 const { agentConfigSchema } = await import('../agents/types.js')
 const { mcpCwdDir, workspaceDir } = await import('../config/paths.js')
@@ -482,8 +489,42 @@ describe.skipIf(!aclTools)('egress dir', () => {
         expect(((await stat(dir!)).mode & MODE_BITS).toString(8)).toBe(RUN_DIR_MODE.toString(8))
         expect((await lstat(resolve(dir!, 'egress.sock'))).isSocket()).toBe(true)
         expect(ports).toBe(String(BRIDGE_PORT))
-        expect(owners.chown).toEqual(expect.arrayContaining([dir!, resolve(dir!, 'egress.sock'), resolve(dir!, `bridge-${BRIDGE_PORT}.sock`)].map(path => [path, KEEP_OWNER, COWORKER_GID])))
+        expect(owners.chown).toEqual(expect.arrayContaining([expect.stringMatching(/^\/proc\/self\/fd\/\d+$/), expect.stringMatching(/^\/proc\/self\/fd\/\d+\/egress\.sock$/), expect.stringMatching(new RegExp(`^/proc/self/fd/\\d+/bridge-${BRIDGE_PORT}\\.sock$`))].map(path => [path, KEEP_OWNER, COWORKER_GID])))
         await Promise.all([sandbox.close(), sandbox.close()])
         expect(existsSync(dir!)).toBe(false)
+    })
+
+    it('binds every relay socket under a run root too deep for a socket path, and the bridge reaches its port (F-370)', async () => {
+        const deepBase = mkdtempSync('/tmp/mw-sbx-deep-')
+        const deepRoot = resolve(deepBase, 'r'.repeat(DEEP_SEGMENT))
+        mkdirSync(deepRoot)
+        expect(deepRoot.length).toBeGreaterThan(SUN_PATH_MAX)
+        const echo = createServer(socket => socket.pipe(socket))
+        await new Promise<void>(done => echo.listen(0, '127.0.0.1', done))
+        const { port } = echo.address() as AddressInfo
+        try {
+            const sandbox = await openSandbox({ agent, kind: 'codex', bridgePorts: [port] }, { status: available, runRoot: deepRoot })
+            try {
+                expect((await lstat(resolve(sandbox.runDir, 'egress.sock'))).isSocket()).toBe(true)
+                expect((await lstat(resolve(sandbox.runDir, `bridge-${port}.sock`))).isSocket()).toBe(true)
+                const handle = await open(sandbox.runDir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+                try {
+                    const client = connect(`/proc/self/fd/${handle.fd}/bridge-${port}.sock`)
+                    await once(client, 'connect')
+                    client.write('ping')
+                    const [reply] = await once(client, 'data')
+                    client.destroy()
+                    expect(String(reply)).toBe('ping')
+                } finally {
+                    await handle.close()
+                }
+            } finally {
+                await sandbox.close()
+            }
+            expect(readdirSync(deepRoot)).toEqual([])
+        } finally {
+            echo.close()
+            rmSync(deepBase, { recursive: true, force: true })
+        }
     })
 })
