@@ -112,6 +112,12 @@ describe('connections API', () => {
         expect(Object.keys(await readEnvFile(connectionEnvPath(created.id)))).toEqual(['CLAUDE_CODE_OAUTH_TOKEN'])
     })
 
+    it('offers the default models of the provider when created with none, and keeps a list it was given', async () => {
+        const bare = (await (await post('/', { name: 'Bare', provider: 'claude', models: [], keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-secret' } })).json()) as Summary
+        expect(bare.models).toEqual(DEFAULT_CONNECTION_MODELS.claude)
+        expect((await createClaude()).models).toEqual(['opus', 'sonnet'])
+    })
+
     it('reports a connection with no credential as not connected', async () => {
         const res = await post('/', { name: 'Empty', provider: 'anthropic', models: ['claude-opus-4-8'] })
         expect(((await res.json()) as Summary).connected).toBe(false)
@@ -321,7 +327,9 @@ describe('box default model', () => {
     })
 
     it('does not adopt a connection offering no model', async () => {
-        await post('/', { name: 'Bare', provider: 'claude', models: [], keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-secret' } })
+        const created = (await (await post('/', { name: 'Bare', provider: 'claude', models: ['opus'] })).json()) as Summary
+        await patch(`/${created.id}`, { models: [] })
+        await patch(`/${created.id}/keys`, { set: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-secret' } })
         expect(await readBoxDefault()).toBeNull()
     })
 

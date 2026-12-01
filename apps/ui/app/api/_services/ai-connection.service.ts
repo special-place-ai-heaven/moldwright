@@ -53,7 +53,7 @@ import { OPENCODE_ENABLED } from '@/lib/features'
 import { AppError, type ErrorCode, type ErrorParams } from '@/lib/i18n/action-error'
 import { recipientLocale } from '@/lib/i18n/recipient-locale'
 import { translatorFor } from '@/lib/i18n/server-translator'
-import { CONNECTION_TOKEN_KEY, DEFAULT_CONNECTION_MODELS, RERUN_CONNECTION_ID, canonicalModelId, canonicalModelIds, claudeTokenIssue, replacementConnectionKeys, type AddableProvider, type AiConnectionView, type AiConnectionsView, type CustomProbeInput, type CustomProbeResult } from '@moldwright/contracts'
+import { CONNECTION_TOKEN_KEY, RERUN_CONNECTION_ID, canonicalModelId, canonicalModelIds, claudeTokenIssue, replacementConnectionKeys, type AddableProvider, type AiConnectionView, type AiConnectionsView, type CustomProbeInput, type CustomProbeResult } from '@moldwright/contracts'
 
 export class ConnectionInputError extends AppError {
     constructor(code: ErrorCode, params?: ErrorParams) {
@@ -144,7 +144,7 @@ export async function createAiConnection(workspaceId: number, params: CreateBoxC
     await assertProviderOffered(params.provider, conn)
     const keyProblem = await providerKeyProblem(params.provider, params.keys, params.baseUrl)
     if (keyProblem) throw new ConnectionInputError(keyProblem.code, keyProblem.params)
-    return engineCreateConnection(conn, { ...params, models: params.models.length ? params.models : DEFAULT_CONNECTION_MODELS[params.provider] })
+    return engineCreateConnection(conn, params)
 }
 
 export async function probeCustomEndpoint(workspaceId: number, input: CustomProbeInput): Promise<CustomProbeResult> {

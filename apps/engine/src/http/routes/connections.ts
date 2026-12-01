@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { RERUN_CONNECTION_ID, boxDefaultModelSchema, createConnectionSchema, customProbeInputSchema, updateConnectionKeysSchema, updateConnectionSchema } from '@moldwright/contracts'
+import { DEFAULT_CONNECTION_MODELS, RERUN_CONNECTION_ID, boxDefaultModelSchema, createConnectionSchema, customProbeInputSchema, updateConnectionKeysSchema, updateConnectionSchema } from '@moldwright/contracts'
 import { connectionExists, isConnected, toSummary } from '../../connections/loader.js'
 import { findConnection, getConnection, listConnections } from '../../connections/registry.js'
 import { assertConnectionDeletable, createConnection, deleteConnection, patchConnection, updateConnectionKeys } from '../../connections/store.js'
@@ -60,7 +60,7 @@ connectionRoutes.post('/probe', async c => {
 
 connectionRoutes.post('/', async c => {
     const body = createConnectionSchema.parse(await c.req.json())
-    const connection = await createConnection(body)
+    const connection = await createConnection(body.models.length ? body : { ...body, models: DEFAULT_CONNECTION_MODELS[body.provider] })
     await Promise.all([readCliModelsBeforeAdopting(connection), refreshProviderCatalog(connection)])
     await adoptBoxDefault(connection)
     announceConnected(connection)
