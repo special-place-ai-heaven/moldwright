@@ -5,7 +5,7 @@ secret probe), `openSandbox` (shell, tool_install, stdio MCP, Claude, vision and
 
 ## Launcher (`apps/engine/sandbox/mw-sbx.c`)
 
-Installed as `/usr/local/libexec/mw-sbx`, `root:rerun 0750`, file caps `cap_setuid,cap_setgid=ep`. Every
+Installed as `/usr/local/libexec/mw-sbx`, `root:rerun 0750`, file caps `cap_kill,cap_setuid,cap_setgid=ep`. Every
 constant (uid/gid 10002, bwrap and probe paths, `/data`) is compiled in; nothing comes from env or argv.
 Modes: `mw-sbx --selftest` or `mw-sbx -- <cmd> [args...]`. Sequence:
 
@@ -15,10 +15,19 @@ Modes: `mw-sbx --selftest` or `mw-sbx -- <cmd> [args...]`. Sequence:
 3. Run mode: parse and check the spec, and pin every source by fd (below), as rerun before the uid
    drop. Selftest mode: record the inodes of the six `/proc/self/ns/*` before the uid drop, so the
    probe can prove it got new ones.
-4. `setgroups([10002])`, `setresgid`, `setresuid` to 10002, then `capset` all-zero. The capset is
+4. Fork. The parent becomes the supervisor and keeps the engine's uid, so the engine can always signal
+   it: it closes stdin, stdout and every fd from 3, keeps only `CAP_KILL` (capset, then
+   `PR_SET_NO_NEW_PRIVS`), waits for the child and exits with its status (128+signal when the child was
+   signalled). `CAP_KILL` is what makes a stop work: the kernel sends a parent-death signal with the same
+   permission check as `kill()` (`kernel/exit.c` calls `group_send_sig_info`, which runs
+   `check_kill_permission` against the dying parent), so a supervisor without it, at another uid than
+   bwrap, could die without bwrap ever getting its `SIGKILL`. Killing the supervisor sends `SIGKILL` to
+   bwrap, whose `--die-with-parent` then takes down the whole sandbox. The child goes on below.
+5. `setgroups([10002])`, `setresgid`, `setresuid` to 10002, then `capset` all-zero. The capset is
    required: going from 1000 to 10002 never passes through uid 0, so the kernel keeps the file caps in
-   the permitted set. `PR_SET_NO_NEW_PRIVS` comes after the capset.
-5. Check the verifier binary (below), then assert the result (uids, gids, groups, empty caps, NNP=1,
+   the permitted set. `PR_SET_NO_NEW_PRIVS` comes after the capset. Then `PR_SET_PDEATHSIG(SIGKILL)`
+   (after the id switch, which would clear it) and a refusal if `getppid()` is no longer the supervisor.
+6. Check the verifier binary (below), then assert the result (uids, gids, groups, empty caps, NNP=1,
    fds 3 to 3+n-1 are exactly the n bind fds in spec order and inheritable, fd 3+n is closed), then
    `execve` bwrap with the scrubbed environment (below).
 
