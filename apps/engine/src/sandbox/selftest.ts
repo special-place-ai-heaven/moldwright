@@ -77,6 +77,10 @@ const STOP_SLEEP_SECONDS = 600
 const STOP_MARKER_RANGE = 1_000_000
 const STOP_GRACE_MS = 5000
 const STOP_POLL_MS = 100
+const CAP_KILL_ONLY = 0x20n
+const NO_CAPABILITIES = 0n
+const CAP_EFF_RE = /^CapEff:\s+([0-9a-f]+)$/im
+const HEX_RADIX = 16
 
 const OUTER_STEP: Step = {
     name: 'the outer probe',
@@ -420,6 +424,32 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs: number): Promis
     return check()
 }
 
+const effectiveCapabilities = (status: string): bigint | null => {
+    const hex = CAP_EFF_RE.exec(status)?.[1]
+    return hex === undefined ? null : BigInt(`0x${hex}`)
+}
+
+const capabilityText = (caps: bigint | null): string => (caps === null ? 'unreadable' : `0x${caps.toString(HEX_RADIX)}`)
+
+export function capabilityFault({ supervisor, sandboxed }: { supervisor: string; sandboxed: string }): string | null {
+    const supervisorCaps = effectiveCapabilities(supervisor)
+    if (supervisorCaps !== CAP_KILL_ONLY) return `the supervisor's effective capabilities are ${capabilityText(supervisorCaps)}, not exactly CAP_KILL`
+    const sandboxedCaps = effectiveCapabilities(sandboxed)
+    return sandboxedCaps === NO_CAPABILITIES ? null : `the sandboxed process's effective capabilities are ${capabilityText(sandboxedCaps)}, not none`
+}
+
+async function capabilityFaultOf(supervisorPid: number | undefined, sandboxedPid: number | undefined): Promise<string | null> {
+    const statusOf = async (pid: number | undefined): Promise<string> => {
+        try {
+            return pid === undefined ? '' : await readFile(`/proc/${pid}/status`, 'utf8')
+        } catch {
+            return ''
+        }
+    }
+    const [supervisor, sandboxed] = await Promise.all([statusOf(supervisorPid), statusOf(sandboxedPid)])
+    return capabilityFault({ supervisor, sandboxed })
+}
+
 async function runStopStep(): Promise<SelftestResult> {
     const marker = `${STOP_SLEEP_SECONDS}.${randomInt(STOP_MARKER_RANGE)}`
     const output: string[] = []
@@ -429,14 +459,16 @@ async function runStopStep(): Promise<SelftestResult> {
     const closed = new Promise<boolean>(resolve => child.once('close', () => resolve(true)))
     const holding = (entry: ProcessEntry) => entry.argv.some(arg => arg === marker || arg.includes(` ${marker}`))
     const survivors = async () => (await processes()).filter(holding)
-    const sandboxed = async () => (await processes()).some(entry => entry.uid === COWORKER_UID && entry.argv[0] === 'sleep' && entry.argv[1] === marker)
+    const isSandboxedSleep = (entry: ProcessEntry) => entry.uid === COWORKER_UID && entry.argv[0] === 'sleep' && entry.argv[1] === marker
+    const sandboxed = async () => (await processes()).some(isSandboxedSleep)
     if (!(await waitFor(sandboxed, STEP_TIMEOUT_MS))) {
         child.kill('SIGKILL')
         return { passed: false, code: 'selftest_failed', reason: 'the stop step never saw its sandboxed process start', output }
     }
+    const capsFault = await capabilityFaultOf(child.pid, (await processes()).find(isSandboxedSleep)?.pid)
     child.kill('SIGTERM')
     const stopped = await Promise.race([closed, delay(STOP_GRACE_MS, false)])
-    if (stopped && (await waitFor(async () => (await survivors()).length === 0, STOP_GRACE_MS))) return { passed: true, output }
+    if (stopped && (await waitFor(async () => (await survivors()).length === 0, STOP_GRACE_MS))) return capsFault ? { passed: false, code: 'selftest_failed', reason: capsFault, output } : { passed: true, output }
     const left = (await survivors()).map(entry => `${entry.pid} (uid ${entry.uid}) ${entry.argv[0]}`).join(', ')
     return { passed: false, code: 'selftest_failed', reason: `the stop step left the sandbox running: the launcher ${stopped ? 'exited' : 'did not exit'} after SIGTERM${left ? `, still running: ${left}` : ''}`, output }
 }

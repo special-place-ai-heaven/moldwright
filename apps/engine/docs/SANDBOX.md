@@ -447,6 +447,11 @@ spawned with a fourth pipe so fd 3 is open in the launcher and the probe proves 
   `GIT_CONFIG_PARAMETERS='core.fsmonitor=/bin/false'`: the probe checks the label, that
   `MW_SBX_VERIFIED` is `0`, and that no environment name starts with `GIT_CONFIG` (it never prints a
   value), then prints `mw-sbx-probe: PASS git-env`.
+- Stop (step G, after F passes): `mw-sbx -- /bin/sh -c 'sleep <marker> & exec sleep <marker>'`. Once a
+  `sleep <marker>` runs as 10002, the engine reads `CapEff` in `/proc/<pid>/status`: the supervisor (the
+  launcher's own pid) must hold exactly `CAP_KILL` (`0x20`) and that sandboxed `sleep` nothing (`0`).
+  Then it sends `SIGTERM` to the launcher, which must exit and leave no process holding the marker. A
+  wrong capability set fails the step (`selftest_failed`, the reason names the set) after the stop.
 
 `mw-sbx-test.c` runs during the image build (sandbox stage) and never reaches the runtime image; it
 needs no root, network or bwrap. It includes `mw-sbx.c` and `mw-sbx-verify.c` in one unit and replaces
