@@ -1,7 +1,7 @@
 "$schema" = "https://conductor.build/schemas/settings.repo.schema.json"
 
 [scripts]
-setup = "([ -e cloud/.git ] || git clone -q \"$(git remote get-url origin | sed -E 's#/rerun(\\.git)?$#/rerun-cloud.git#')\" cloud || echo 'WARNING: cloud/ was not cloned. Without access to rerun-cloud this is the open source build; with access, fix git auth and rerun the setup.' >&2) && ([ ! -f cloud/conductor/tailscale-up.sh ] || bash cloud/conductor/tailscale-up.sh setup) && pnpm install --force && pnpm build:contracts && (pnpm cloud db:link || true) && (pnpm cloud env:prod || true)"
+setup = "([ ! -f cloud/conductor/tailscale-up.sh ] || bash cloud/conductor/tailscale-up.sh setup) && pnpm install --force && pnpm build:contracts && (pnpm cloud db:link || true) && (pnpm cloud env:prod || true)"
 run_mode = "concurrent"
 
 [scripts.run.ui]

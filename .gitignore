@@ -15,7 +15,6 @@ build/
 .context/
 .claude/settings.local.json
 
-# The private cloud/ repository of Rerun Cloud, cloned inside the checkout by the team.
 /cloud/
 /.symforge/
 __pycache__/
