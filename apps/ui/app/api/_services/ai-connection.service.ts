@@ -38,6 +38,7 @@ import {
     getConnectionUsage as engineGetConnectionUsage,
     probeCustomEndpoint as engineProbeCustomEndpoint,
     supportsCustomProvider,
+    supportsDefaultModels,
     supportsOpencode,
     listConnections as engineListConnections,
     patchConnection as enginePatchConnection,
@@ -53,7 +54,7 @@ import { OPENCODE_ENABLED } from '@/lib/features'
 import { AppError, type ErrorCode, type ErrorParams } from '@/lib/i18n/action-error'
 import { recipientLocale } from '@/lib/i18n/recipient-locale'
 import { translatorFor } from '@/lib/i18n/server-translator'
-import { CONNECTION_TOKEN_KEY, DEFAULT_CONNECTION_MODELS, RERUN_CONNECTION_ID, canonicalModelId, canonicalModelIds, claudeTokenIssue, replacementConnectionKeys, type AddableProvider, type AiConnectionView, type AiConnectionsView, type CustomProbeInput, type CustomProbeResult } from '@moldwright/contracts'
+import { CONNECTION_TOKEN_KEY, RERUN_CONNECTION_ID, canonicalModelId, canonicalModelIds, claudeTokenIssue, replacementConnectionKeys, type AddableProvider, type AiConnectionView, type AiConnectionsView, type CustomProbeInput, type CustomProbeResult } from '@moldwright/contracts'
 
 export class ConnectionInputError extends AppError {
     constructor(code: ErrorCode, params?: ErrorParams) {
@@ -142,6 +143,7 @@ export async function createAiConnection(workspaceId: number, params: CreateBoxC
     await assertPublicBaseUrl(params.baseUrl)
     const conn = await connectionForCreate(workspaceId)
     await assertProviderOffered(params.provider, conn)
+    if (params.models === undefined && !(await supportsDefaultModels(conn))) throw new ConnectionInputError('defaultModelsNeedsUpdate')
     const keyProblem = await providerKeyProblem(params.provider, params.keys, params.baseUrl)
     if (keyProblem) throw new ConnectionInputError(keyProblem.code, keyProblem.params)
     return engineCreateConnection(conn, params)
@@ -201,7 +203,7 @@ export async function codexKeysWhenApproved(deviceAuthId: string, userCode: stri
 
 export async function addAiConnection(workspaceId: number, provider: AddableProvider, keys: Record<string, string>, options: { name?: string; baseUrl?: string; models?: string[] } = {}): Promise<string> {
     const name = options.name ?? suggestName(provider, await takenNames(workspaceId))
-    const created = await createAiConnection(workspaceId, { name, provider, models: options.models ?? DEFAULT_CONNECTION_MODELS[provider], extraModels: [], baseUrl: options.baseUrl, keys })
+    const created = await createAiConnection(workspaceId, { name, provider, ...(options.models && { models: options.models }), extraModels: [], baseUrl: options.baseUrl, keys })
     return created.id
 }
 

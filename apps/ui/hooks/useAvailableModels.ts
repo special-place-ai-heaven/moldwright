@@ -15,7 +15,7 @@ export type { ConnectionGroup } from '@/lib/engine/model-groups'
 
 export function useAvailableModels(agentId: string) {
     const { context, loaded } = useAgentContext(agentId)
-    const { connections, boxDefault, loading: connectionsLoading, refresh: refreshConnections } = useWorkspaceConnections()
+    const { connections, boxDefault, loading: connectionsLoading, failed: connectionsFailed, refresh: refreshConnections } = useWorkspaceConnections()
     const { workspace } = useSession()
     const tConnections = useTranslations('connections')
     const premiumAllowed = !workspace || isPremiumModelEntitled(workspace)
@@ -25,7 +25,7 @@ export function useAvailableModels(agentId: string) {
     const resolved = { connectionId: agentModel?.resolvedConnectionId ?? null, model: agentModel?.resolvedModel ?? null }
     const supportsBoxDefault = !!agentModel?.loaded && agentModel.resolvedModel !== null
 
-    const loading = !loaded || connectionsLoading || !agentModel?.loaded
+    const loading = connectionsLoading || (!connectionsFailed && (!loaded || !agentModel?.loaded))
 
     const availableGroups = useMemo(() => connectionGroups(connections, premiumAllowed, tConnections), [connections, premiumAllowed, tConnections])
     const connectionOf = useCallback(
@@ -69,6 +69,7 @@ export function useAvailableModels(agentId: string) {
         setDefault,
         followBoxDefault,
         refreshConnections,
+        connectionsFailed,
         loading,
     }
 }

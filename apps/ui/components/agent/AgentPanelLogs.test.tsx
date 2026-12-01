@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('@/app/api/_actions/agent.actions', () => ({ listRunsAction: mocks.listRunsAction, getRunStepsAction: mocks.getRunStepsAction, getRunToolsAction: mocks.getRunToolsAction }))
 vi.mock('@/app/api/_actions/factory.actions', () => ({ readFactorySnapshotAction: mocks.readFactorySnapshotAction }))
+vi.mock('@/hooks/useWorkspaceConnections', () => ({ useWorkspaceConnections: () => ({ connections: [] }) }))
 vi.mock('@/hooks/useVisibleInterval', async () => {
     const { useEffect } = await import('react')
     return { useVisibleInterval: (cb: () => void) => useEffect(() => { void cb() }, [cb]) }
