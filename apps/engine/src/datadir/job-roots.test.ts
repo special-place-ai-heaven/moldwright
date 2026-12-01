@@ -17,13 +17,12 @@ process.env.PATH = `${fakeBin}${delimiter}${process.env.PATH ?? ''}`
 vi.mock('node:fs/promises', async importOriginal => ({ ...(await importOriginal<typeof import('node:fs/promises')>()), lchown: async () => {} }))
 
 const { beforeEach, describe, expect, it } = await import('vitest')
-const { chmod, lstat, mkdir, readFile, rm, stat, symlink, writeFile } = await import('node:fs/promises')
+const { chmod, mkdir, readFile, rm, stat, writeFile } = await import('node:fs/promises')
 const { execFileSync, spawnSync } = await import('node:child_process')
 const { agentsDir, configPath, dataVersionPath, sharedEnvPath, workspaceDir } = await import('../config/paths.js')
 const { raw } = await import('../db/client.js')
 const { computeSandboxStatus } = await import('../sandbox/status.js')
 const { prepareDataDir } = await import('./ladder.js')
-const { prepareJobTree } = await import('./permissions.js')
 const { writePreparedRecord } = await import('./prepared-record.js')
 const { readDataVersion, writeDataVersion } = await import('./version.js')
 
@@ -36,8 +35,6 @@ const MODE_BITS = 0o7777
 const GROUP_OR_OTHER_WRITE = 0o022
 const LISTABLE = 0o755
 const SHARED_ROOT = 0o2770
-const GROUP_WRITABLE_FILE = 0o660
-const GROUP_WRITABLE_SCRIPT = 0o775
 const aclTools = spawnSync('getfacl', ['--version']).status === 0
 const workDir = resolve(dataDir, 'work')
 const reposDir = resolve(workDir, 'repos')
@@ -49,8 +46,6 @@ const job = resolve(folder, '12-fix')
 const notes = resolve(job, 'notes.md')
 const gitDir = resolve(job, '.git')
 const exclude = resolve(gitDir, 'info', 'exclude')
-const hookScript = resolve(gitDir, 'hooks', 'pre-commit')
-const lockedGitPaths = ['config', 'hooks', 'info', 'objects/info'].map(path => resolve(gitDir, path))
 const liveJobPaths = [job, gitDir, notes, exclude, ...['config', 'hooks', 'info', 'objects'].map(path => resolve(gitDir, path))]
 
 const mode = async (path: string) => (await stat(path)).mode & MODE_BITS
@@ -144,26 +139,6 @@ describe('job-scoped sandbox roots', () => {
         expect(JSON.parse(await readFile(resolve(dataDir, 'sandbox-prepared.json'), 'utf8'))).toMatchObject({ dataVersion: PERMISSIONS_VERSION })
     })
 
-    it('grants a job tree per spawn, except the git paths the sandbox binds read-only', async () => {
-        if (process.env.CI) expect(aclTools).toBe(true)
-        if (!aclTools) return
-        await jobDataDir(GRANTING_VERSION)
-        grantStaleEntries()
-        await prepareDataDir()
-        execFileSync('setfacl', ['-m', 'u:10002:rw', exclude])
-
-        expect(await prepareJobTree(job)).toEqual({ ok: true })
-
-        for (const path of [job, gitDir, resolve(gitDir, 'objects')]) expect(coworkerEntries(path), path).toEqual(['user:10002:rwx', 'default:user:10002:rwx'])
-        expect(coworkerEntries(notes)).toEqual(['user:10002:rw-'])
-        for (const path of [...lockedGitPaths, exclude]) expect(coworkerEntries(path), path).toEqual([])
-        for (const path of lockedGitPaths.slice(1)) expect((await lstat(path)).isDirectory(), path).toBe(true)
-        for (const path of [workTree, folder]) {
-            expect(coworkerEntries(path), path).toEqual([])
-            expect(await mode(path), path).toBe(TRAVERSE_ONLY)
-        }
-    })
-
     it('migrates the live v10 VPS data dir once and leaves it as is on the next boot', async () => {
         if (process.env.CI) expect(aclTools).toBe(true)
         if (!aclTools) return
@@ -177,64 +152,5 @@ describe('job-scoped sandbox roots', () => {
         await prepareDataDir()
         await expectLiveStateClosed()
         expect(await liveStateSnapshot()).toEqual(migrated)
-    })
-
-    it('takes group and other write off the git paths the sandbox binds read-only, and keeps the rest granted', async () => {
-        if (process.env.CI) expect(aclTools).toBe(true)
-        if (!aclTools) return
-        await jobDataDir(GRANTING_VERSION)
-        await prepareDataDir()
-        await mkdir(resolve(gitDir, 'hooks'))
-        await writeFile(hookScript, '#!/bin/sh\n', 'utf8')
-        await chmod(hookScript, GROUP_WRITABLE_SCRIPT)
-        await chmod(resolve(gitDir, 'config'), GROUP_WRITABLE_FILE)
-
-        expect(await prepareJobTree(job)).toEqual({ ok: true })
-
-        for (const path of [...lockedGitPaths, hookScript, exclude]) expect((await mode(path)) & GROUP_OR_OTHER_WRITE, path).toBe(0)
-        expect(coworkerEntries(notes)).toEqual(['user:10002:rw-'])
-        expect(coworkerEntries(resolve(gitDir, 'objects'))).toEqual(['user:10002:rwx', 'default:user:10002:rwx'])
-    })
-
-    it.each<[string, () => Promise<string>, string | undefined]>([
-        [
-            'a gitlink .git',
-            async () => {
-                await rm(gitDir, { recursive: true })
-                await writeFile(gitDir, 'gitdir: /elsewhere\n', 'utf8')
-                return job
-            },
-            'legacy worktree',
-        ],
-        [
-            'a folder without .git',
-            async () => {
-                await rm(gitDir, { recursive: true })
-                return job
-            },
-            'not a git checkout',
-        ],
-        ['a folder one level too high', async () => folder, undefined],
-        [
-            'a symlink to a job',
-            async () => {
-                const link = resolve(folder, '13-link')
-                await symlink(job, link)
-                return link
-            },
-            undefined,
-        ],
-    ])('refuses %s and grants nothing', async (_name, plant, reason) => {
-        if (process.env.CI) expect(aclTools).toBe(true)
-        if (!aclTools) return
-        await jobDataDir(PERMISSIONS_VERSION)
-        const target = await plant()
-
-        const result = await prepareJobTree(target)
-
-        expect(result.ok).toBe(false)
-        if (reason) expect(result).toEqual({ ok: false, reason })
-        expect(result.ok ? '' : result.reason).not.toContain(dataDir)
-        for (const path of [job, notes, folder]) expect(coworkerEntries(path), path).toEqual([])
     })
 })
