@@ -138,12 +138,18 @@ async function assertProviderOffered(provider: CreateBoxConnectionInput['provide
     if (!(await supportsOpencode(conn))) throw new ConnectionInputError('opencodeNeedsUpdate')
 }
 
+async function assertDefaultModelsOffered(conn: EngineConnection): Promise<void> {
+    const supported = await supportsDefaultModels(conn, { fresh: true })
+    if (supported === null) throw new ConnectionInputError('workspaceMachineUnreachable')
+    if (!supported) throw new ConnectionInputError('defaultModelsNeedsUpdate')
+}
+
 export async function createAiConnection(workspaceId: number, params: CreateBoxConnectionInput): Promise<BoxConnection> {
     assertValidClaudeToken(params.keys)
     await assertPublicBaseUrl(params.baseUrl)
     const conn = await connectionForCreate(workspaceId)
     await assertProviderOffered(params.provider, conn)
-    if (params.models === undefined && !(await supportsDefaultModels(conn))) throw new ConnectionInputError('defaultModelsNeedsUpdate')
+    if (params.models === undefined) await assertDefaultModelsOffered(conn)
     const keyProblem = await providerKeyProblem(params.provider, params.keys, params.baseUrl)
     if (keyProblem) throw new ConnectionInputError(keyProblem.code, keyProblem.params)
     return engineCreateConnection(conn, params)

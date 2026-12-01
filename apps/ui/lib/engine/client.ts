@@ -611,41 +611,45 @@ function parseEngineError(body: string): string | null {
 const CAPABILITIES_TTL_MS = 5 * 60 * 1000
 const capabilityCache = new Map<string, { caps: Set<string>; at: number }>()
 
-async function engineCapabilities(conn: EngineConnection): Promise<Set<string>> {
+async function engineCapabilities(conn: EngineConnection, { fresh = false }: { fresh?: boolean } = {}): Promise<Set<string> | null> {
     const cached = capabilityCache.get(conn.baseUrl)
-    if (cached && Date.now() - cached.at < CAPABILITIES_TTL_MS) return cached.caps
+    if (!fresh && cached && Date.now() - cached.at < CAPABILITIES_TTL_MS) return cached.caps
 
-    const caps = new Set(await getEngineHealth(conn).then(h => h.capabilities).catch(() => []))
-    capabilityCache.set(conn.baseUrl, { caps, at: Date.now() })
-    return caps
+    try {
+        const caps = new Set((await getEngineHealth(conn)).capabilities)
+        capabilityCache.set(conn.baseUrl, { caps, at: Date.now() })
+        return caps
+    } catch {
+        return null
+    }
 }
 
 export async function supportsStreamedUploads(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_FILES_STREAM)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_FILES_STREAM) ?? false
 }
 
 export async function supportsForemanFiles(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_FOREMAN_FILES)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_FOREMAN_FILES) ?? false
 }
 
 export async function supportsDesktop(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_DESKTOP)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_DESKTOP) ?? false
 }
 
 export async function supportsOpencode(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_OPENCODE)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_OPENCODE) ?? false
 }
 
 export async function supportsCustomProvider(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_CUSTOM)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_CUSTOM) ?? false
 }
 
-export async function supportsDefaultModels(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_DEFAULT_MODELS)
+export async function supportsDefaultModels(conn: EngineConnection, options: { fresh?: boolean } = {}): Promise<boolean | null> {
+    return (await engineCapabilities(conn, options))?.has(ENGINE_CAPABILITY_DEFAULT_MODELS) ?? null
 }
 
 export async function supportsScheduleRename(conn: EngineConnection): Promise<boolean> {
-    return (await engineCapabilities(conn)).has(ENGINE_CAPABILITY_SCHEDULE_RENAME)
+    return (await engineCapabilities(conn))?.has(ENGINE_CAPABILITY_SCHEDULE_RENAME) ?? false
 }
 
 const DESKTOP_TIMEOUT_MS = 45_000

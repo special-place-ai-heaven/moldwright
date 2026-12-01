@@ -265,6 +265,15 @@ describe('POST /api/v1/ai-connections', () => {
         expect(engine.createConnection.mock.calls[0][1]).toMatchObject({ models: [] })
     })
 
+    it('reads the capability fresh at create, and says the machine is not answering when that read fails', async () => {
+        engine.supportsDefaultModels.mockResolvedValue(null)
+        const error = (await (await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'sk-ant-oat01-token' })).json()).error
+        expect(error).toContain('Could not reach the machine')
+        expect(error).not.toContain('next update')
+        expect(engine.supportsDefaultModels).toHaveBeenCalledWith(conn, { fresh: true })
+        expect(engine.createConnection).not.toHaveBeenCalled()
+    })
+
     it('refuses the code Claude shows in place of a token, and a key its provider turns down', async () => {
         const code = await send(list.POST, 'POST', '', { provider: 'claude', apiKey: 'abc#def' })
         expect(code.status).toBe(400)
