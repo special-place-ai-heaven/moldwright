@@ -470,8 +470,8 @@ export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node =
     const result = await runStep(step)
     if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }
     const results = probeResults(result.stdout, targets.length)
-    const visible = targets.find((_, index) => !caseDenied(results[index]!))
-    if (visible === undefined) return { passed: true, output: [] }
-    logger.warn({ case: visible }, 'sandbox: a secret probe case was not refused')
+    const visible = targets.filter((_, index) => !caseDenied(results[index]!))
+    if (visible.length === 0) return { passed: true, output: [] }
+    for (const target of visible) logger.warn({ case: target }, 'sandbox: a secret probe case was not refused')
     return { passed: false, code: 'secrets_visible', reason: SECRETS_VISIBLE_REASON, output: [] }
 }

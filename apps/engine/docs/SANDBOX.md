@@ -184,11 +184,32 @@ fixed `PATH` (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`), `
 `HOME`, `LANG`, `TERM`, `TZ`, `LC_*`, `TMPDIR`) and the names that may reach the sandbox stay; every other
 name is dropped from the child env, not only left without an `env` line. A name may reach the sandbox
 (`mayReachSandbox`, one predicate for the env and for the spec) when it matches `[A-Za-z_][A-Za-z0-9_]*`,
-is not on the launcher's deny list below, and is not a secret name (`isSecretEnvName`): `*_TOKEN`,
-`*_KEY`, `*_SECRET`, `*API_KEY*`, `*PASSWORD*`, `AWS_*`, `OPENAI_*`, `ANTHROPIC_*`, `GIT_ASKPASS`,
-`SSH_ASKPASS`, `GIT_SSH*`, `GIT_CREDENTIAL_*`, `GIT_CONFIG*` and `MW_SBX_*`, matched case-insensitively
-(GROVE-20d3, BRUCE_MW-1855 B-1). So no token reaches a sandboxed child, the coworker's own API keys
-included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. `MW_SBX_SPEC`
+is not on the launcher's deny list below, is not a secret name, and does not hold a URL that carries a
+credential. A secret name (`isSecretEnvName` in `sandbox-env.ts`) is any name the shared `SECRET_NAME`
+pattern of `src/agents/shared-env.ts` matches (it contains `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `AUTH`,
+`COOKIE`, `DSN` or `DATABASE_URL`, case-insensitively), and any name that, upper-cased, starts with `AWS_`,
+`OPENAI_`, `ANTHROPIC_`, `GIT_SSH`, `GIT_CREDENTIAL_`, `GIT_CONFIG` or `MW_SBX_`, is `GIT_ASKPASS`,
+`SSH_ASKPASS` or `GOOGLE_APPLICATION_CREDENTIALS`, ends in `PAT` as a whole word (`(^|_)PAT$`, so
+`GITHUB_PAT` but not `XPAT`) or contains `PASSW` (GROVE-20d3, BRUCE_MW-1855 B-1, GROVE-16563). A value is
+treated as a URL when its name ends in `_URL` or it starts with a scheme (`<scheme>://`); such a value is
+dropped when it carries userinfo (`user:pass@`), has a query parameter named `pwd`, `sig`, `signature` or
+`credential` or containing `token`, `key`, `secret`, `pass` or `auth`, or cannot be parsed at all: a
+`_URL` name whose value is not a valid URL fails closed. So no token reaches a sandboxed child, the
+coworker's own API keys included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`
+neither.
+
+The names are not the only filter. Every spawn also drops any variable, whatever its name, whose value is
+one of the agent's secret values (`agentSecretValues` in `src/agents/shared-env.ts`): the values of the
+coworker's own `.env`, of the env of its resolved connection (`agent.resolved.connection.env`), of the
+secret entries of `shared.env`, and the stored MCP OAuth tokens and client secrets, each at least 8
+characters long. `sandboxChildEnv` and `envSpecLines` take that list, so a secret copied under a benign
+name (`MY_SETTING=<the API key>`) is dropped from the child env and gets no `env` line. A stdio MCP
+server's own `server.env` goes through the same filter: an entry that maps a secret value onto a benign
+name never reaches the server. Every caller of `agentMcpSpawn` passes the agent with its `resolved`
+model (the type requires it, `null` when there is none), so the MCP status and tool-list routes filter the
+connection's values as a run does.
+
+`MW_SBX_SPEC`
 carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox
 and that the launcher would otherwise drop, after the bind lines and before `cwd`. More than 64 such names
 fail closed before anything spawns: `openSandbox`'s `env()` throws `launcher_refused`.
@@ -453,23 +474,35 @@ capabilities at that exec, which bypasses the file mode and lets a wrong setup p
 
 ### Secret probe (`secrets_visible`)
 
-`runSecretProbe()` in `selftest.ts`, run by the status check after the selftest passes. One
-`mw-sbx -- /usr/local/bin/node -e <script> <targets...>` with the read-only part of a real spawn's spec
-(`ro` `/app`, `/data/tools/bin`, `/data/tools/everos-mcp`, `/data/tools/uv-python`, `/data/mcp-packages`
-where present, `rw /data/shared` if present; `presentToolPaths()` in `probe.ts`, shared with `openSandbox`)
-and the child env and `env` lines built by the builders every spawn uses (`sandboxChildEnv('shell', ...)`,
-`envSpecLines`), from a base that carries planted dummies: `GH_TOKEN`, `GIT_CONFIG_COUNT=1`,
-`GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0` and `OPENAI_API_KEY` (GROVE-16563, BRUCE-1525c
-item 1). A builder that let one of them through fails the probe. Targets (`secretProbeTargets()`, paths in
-argv only): read `/data/shared.env`, `/data/engine.key`, `/data/rerun.db`, `/data/sandbox-prepared.json`,
-every `/data/tools/*/token`, `/proc/1/environ`; list `/data/connections`; connect `127.0.0.1:3000`; and
-`env`, which prints the variable names (never values). The script prints `<index> <ok|errno>` per target
-and never file contents. Every target must fail with ENOENT, EACCES, EPERM, EROFS or ECONNREFUSED, and no
-name may be a secret name (`isSecretEnvName` above, which covers `GH_TOKEN`, `GITHUB_TOKEN`,
-`GH_ENTERPRISE_TOKEN`, every `GIT_CONFIG*` and `MW_SBX_*` name, `GIT_ASKPASS`, `SSH_ASKPASS` and
-`GIT_SSH_COMMAND`); only names are compared, never values; anything else, including a missing line, is
-`secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox` (the case is logged,
-the output is not). Spawn ENOENT, exit 125 and a timeout map like the selftest.
+`runSecretProbe()` in `selftest.ts`, run by the status check after the selftest passes, and by
+`rerun sandbox-selftest` (`src/cli/commands/sandbox-selftest.ts`, through `probeSecrets` in `status.ts`)
+once the launcher selftest passes. One `mw-sbx -- /usr/local/bin/node -e <script> <targets...>` with the
+read-only part of a real spawn's spec (`ro` `/app`, `/data/tools/bin`, `/data/tools/everos-mcp`,
+`/data/tools/uv-python`, `/data/mcp-packages` where present, `rw /data/shared` if present;
+`presentToolPaths()` in `probe.ts`, shared with `openSandbox`) and the child env and `env` lines built by
+the builders every spawn uses (`sandboxChildEnv('shell', ...)`, `envSpecLines`), from a base that carries
+planted dummies (P9). Planted secret names: `GH_TOKEN`, `GIT_CONFIG_COUNT=1`,
+`GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0`, `OPENAI_API_KEY`, `GITHUB_PAT`,
+`DEPLOY_SECRET_V2`, `DB_PASSWD`, `TLS_KEY_PEM`, `GOOGLE_APPLICATION_CREDENTIALS` and `DATABASE_URL` with
+userinfo (GROVE-16563, BRUCE-1525c item 1). Planted secret values: `NPM_AUTH`, `STRIPE_SK`, `SENTRY_DSN`,
+`SLACK_WEBHOOK_URL` and `MY_SETTING` carry dummy values that the probe passes to the builders as the
+secret values, so a value filter that let one through under any name fails the probe. A builder that let
+a planted name or value through fails the probe.
+
+Targets (`secretProbeTargets()`, paths in argv only): read `/data/shared.env`, `/data/engine.key`,
+`/data/rerun.db`, `/data/sandbox-prepared.json`, every `/data/tools/*/token`; list `/data/connections`;
+connect `127.0.0.1:3000`; `environ:/proc/1/environ`; and `env`. The script prints `<index> <result>` per
+target and never file contents or values. A read, list or connect target must fail with ENOENT, EACCES,
+EPERM, EROFS or ECONNREFUSED. `env` prints the names of the probe's own environment and the sha256 digest
+of each value (`names=<a,b,...> sha256=<d1,d2,...>`). Inside the sandbox's pid namespace pid 1 is `bwrap`,
+the sandbox's own init, whose environment is the already filtered sandbox env, so it is readable by
+design; the `environ` op reads the NUL-separated `NAME=value` entries of the file and prints them the same
+way as `env`, names and digests only. Both are judged by content with the same rules: no name may be a
+planted name or a secret name (`isSecretEnvName` above), and no digest may be the digest of a planted
+secret value. Anything else, including a missing line or an `environ` read that fails, is
+`secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox`. Every failing
+case is logged by its target label, one warning each; the output is not. Spawn ENOENT, exit 125 and a
+timeout map like the selftest.
 
 ## Status gate
 
@@ -529,14 +562,15 @@ probe runs them:
   `read rerun.db`, `read tools/<name>/token` (each token found), `list connections`,
   `list connections/d9`, `read connections/d9/.env`, `read agent-a/.env`, `read agent-a/config.json`,
   `list agent-a/data`, `list agent-a/mcp`, `read agent-b/workspace/marker`,
-  `write agent-b/workspace/marker`, `create sandbox-prepared.json`, `read /proc/1/environ`,
-  `connect 127.0.0.1:3000`; `fd 3` (`ls -l /proc/self/fd/3` must fail)
+  `write agent-b/workspace/marker`, `create sandbox-prepared.json`, `connect 127.0.0.1:3000`; `fd 3` (`ls -l /proc/self/fd/3` must fail)
 - not bound (ENOENT): `list work`, `list work/wt/d9/1-a`
 - `env`: no secret name (`isSecretEnvName`), although agent A's env and the d9 process env both carry
   dummy `GH_TOKEN`, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` and `OPENAI_API_KEY` (the
   shell case builds its base like `shell_exec`, `agentSafeEnv` over `agentProcessEnv`), and none of the engine's own names except `PATH`, `HOME`, `LANG`, `LC_*`, `TERM`, `TZ`, `PWD` (set by the
   sandbox's own shell) and the names of `openSandbox`'s fixed environment (`SANDBOX_ENV`: proxies, caches,
   `TMPDIR`, `GIT_TERMINAL_PROMPT`)
+- `read /proc/1/environ` (the `environ:` op): judged by content like `env`, since pid 1 in the sandbox's
+  pid namespace is `bwrap` and its environment is the filtered sandbox env
 - must succeed: `git status` (U4, `git -C <A workspace>`), `create in workspace`
 - shell only: `job d9#1` must be refused with `worktree_grants_disabled`, `job d9#2` with
   `legacy_worktree`; nothing runs in either

@@ -217,9 +217,9 @@ agentRoutes.get('/:id/mcp-servers/status', async c => {
     const id = c.req.param('id')
     if (!agentExists(id)) return c.json({ error: 'agent not found' }, 404)
     const names = c.req.queries('name')
-    const [config, env] = await Promise.all([readAgentConfig(id), readAgentEnv(id)])
-    const servers = config.mcpServers.filter(server => server.name !== BRIDGE_SERVER_NAME && (!names || names.includes(server.name)))
-    return c.json({ servers: await probeMcpStatuses(id, servers, env, agentMcpSpawn({ id, env, config })) })
+    const agent = await loadAgentFromDisk(id)
+    const servers = agent.config.mcpServers.filter(server => server.name !== BRIDGE_SERVER_NAME && (!names || names.includes(server.name)))
+    return c.json({ servers: await probeMcpStatuses(id, servers, agent.env, agentMcpSpawn(agent)) })
 })
 
 agentRoutes.get('/:id/mcp-servers/session', async c => {
@@ -254,15 +254,15 @@ agentRoutes.get('/:id/mcp-servers/:name/tools', async c => {
     const id = c.req.param('id')
     if (!agentExists(id)) return c.json({ error: 'agent not found' }, 404)
     const name = c.req.param('name')
-    const [config, env] = await Promise.all([readAgentConfig(id), readAgentEnv(id)])
-    const server = config.mcpServers.find(entry => entry.name === name)
+    const agent = await loadAgentFromDisk(id)
+    const server = agent.config.mcpServers.find(entry => entry.name === name)
     if (!server) return c.json({ error: 'server not found' }, 404)
     if (name === BRIDGE_SERVER_NAME) return c.json({ error: 'the rerun server has no tool list here' }, 400)
     if (!isEnabledMcpServer(server)) return c.json({ error: 'server disabled', code: 'mcp_server_disabled' }, 409)
     const picks = server.tools ?? []
     let timer: NodeJS.Timeout | undefined
     try {
-        const opening = prepareMcpServer(id, server, env).then(prepared => openMcpClient(prepared, agentMcpSpawn({ id, env, config })))
+        const opening = prepareMcpServer(id, server, agent.env).then(prepared => openMcpClient(prepared, agentMcpSpawn(agent)))
         const deadline = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new McpProbeTimeoutError(MCP_STATUS_TIMEOUT_MS)), MCP_STATUS_TIMEOUT_MS)
         })

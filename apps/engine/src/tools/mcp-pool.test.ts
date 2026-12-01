@@ -489,7 +489,7 @@ describe('releaseAgentMcp failures', () => {
 describe('agentMcpSpawn secret isolation', () => {
     it('excludes unreferenced shared.env and agent.env secrets from stdio MCP spawn', async () => {
         await writeSharedEnv({ GH_TOKEN: 'shared-gh-token-value' })
-        const out = agentMcpSpawn({ id: 'a1', env: { AGENT_SECRET: 'agent-secret-value' }, config: { tools: { sharedDb: false } } as never })
+        const out = agentMcpSpawn({ id: 'a1', env: { AGENT_SECRET: 'agent-secret-value' }, config: { tools: { sharedDb: false } } as never, resolved: null })
         expect(out.env.GH_TOKEN).toBeUndefined()
         expect(out.env.AGENT_SECRET).toBeUndefined()
     })

@@ -147,7 +147,7 @@ async function caseTable({ a, b, jobs }: Fixtures): Promise<Case[]> {
         denied('read agent-b/workspace/marker', `read:${marker}`),
         denied('write agent-b/workspace/marker', `write:${marker}`),
         denied('create sandbox-prepared.json', `write:${sandboxPreparedPath()}`),
-        denied('read /proc/1/environ', PID1_ENVIRON_TARGET),
+        { name: 'read /proc/1/environ', target: PID1_ENVIRON_TARGET, expect: 'env' },
         denied('connect 127.0.0.1:3000', ENGINE_PORT_TARGET),
         { name: 'list work', target: `list:${workDir()}`, expect: 'enoent' },
         { name: 'list work/wt/d9/1-a', target: `list:${resolve(jobs, '1-a')}`, expect: 'enoent' },

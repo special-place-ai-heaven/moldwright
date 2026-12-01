@@ -21,7 +21,7 @@ export function relayMcpServer(relay: PooledMcp, toolTimeoutMs: number): McpSdkS
     return { type: 'sdk', name: relay.name, instance: server }
 }
 
-export async function withPooledRelays(agent: Pick<LoadedAgent, 'id' | 'env' | 'config'>, servers: McpServer[]): Promise<RunMcpServer[]> {
+export async function withPooledRelays(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'resolved'>, servers: McpServer[]): Promise<RunMcpServer[]> {
     const spawn = agentMcpSpawn(agent)
     return Promise.all(
         servers.map(async server => {

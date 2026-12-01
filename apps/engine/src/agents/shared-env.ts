@@ -41,7 +41,7 @@ function storedMcpSecrets(agentId: string): string[] {
     return values
 }
 
-export type SecretBearingAgent = Pick<LoadedAgent, 'id' | 'env'> & { resolved?: { connection?: { env?: Record<string, string> } | null } }
+export type SecretBearingAgent = Pick<LoadedAgent, 'id' | 'env'> & { resolved?: { connection?: { env?: Record<string, string> } | null } | null }
 
 export function agentSecretValues(agent: SecretBearingAgent): string[] {
     const values = [...Object.values(agent.env), ...Object.values(agent.resolved?.connection?.env ?? {}), ...secretValuesOf(readSharedEnvSync()), ...storedMcpSecrets(agent.id)]

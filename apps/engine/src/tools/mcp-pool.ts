@@ -165,7 +165,7 @@ function everosOrigin(): string | undefined {
     }
 }
 
-export function agentMcpSpawn(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'>, open: OpenSandbox = openSandbox): McpSpawn {
+export function agentMcpSpawn(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'> & { resolved: LoadedAgent['resolved'] | null }, open: OpenSandbox = openSandbox): McpSpawn {
     const { env } = agentProcessEnv(agent)
     const cwd = mcpCwdDir(agent.id)
     mkdirSync(cwd, { recursive: true })

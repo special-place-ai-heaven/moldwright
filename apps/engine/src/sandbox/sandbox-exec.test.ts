@@ -76,7 +76,7 @@ const SANDBOX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/b
 const aclTools = spawnSync('getfacl', ['--version']).status === 0
 const available: Status = () => ({ available: true, checkedAt: '2026-12-01T00:00:00.000Z' })
 const failedCheck: Status = () => ({ available: false, code: 'selftest_failed', reason: 'the launcher refused: mw-sbx: refused: spec: /data/agents/sbx-agent/.env', checkedAt: '2026-12-01T00:00:00.000Z' })
-const agent = { id: AGENT_ID, env: {}, config: agentConfigSchema.parse({ name: 'sbx', tools: { shell: true, shared: false }, selfImprovement: { allowToolInstall: true } }) }
+const agent = { id: AGENT_ID, env: {}, resolved: null, config: agentConfigSchema.parse({ name: 'sbx', tools: { shell: true, shared: false }, selfImprovement: { allowToolInstall: true } }) }
 const options = { toolCallId: 'c', messages: [] }
 const workspace = workspaceDir(AGENT_ID)
 const job = resolve(workTree, 'acme+app', '12-fix')

@@ -5,7 +5,7 @@ import { connectionsDir, dbPath, engineKeyPath, mcpPackagesDir, sandboxPreparedP
 
 export const NODE_BIN = '/usr/local/bin/node'
 export const ENGINE_PORT_TARGET = 'connect:127.0.0.1:3000'
-export const PID1_ENVIRON_TARGET = 'read:/proc/1/environ'
+export const PID1_ENVIRON_TARGET = 'environ:/proc/1/environ'
 export const ENV_TARGET = 'env'
 
 const APP_DIR = '/app'
@@ -15,6 +15,8 @@ const DENIED = new Set(['ENOENT', 'EACCES', 'EPERM', 'EROFS', 'ECONNREFUSED'])
 
 export const PROBE_SCRIPT = `
 const fs = require('fs'), net = require('net')
+const report = entries => '${ENV_PREFIX}' + entries.map(([name]) => name).join(',') + '${DIGEST_SEPARATOR}' + entries.map(([, value]) => require('crypto').createHash('sha256').update(value).digest('hex')).join(',')
+const environEntry = entry => { const at = entry.indexOf('='); return at < 0 ? [entry, ''] : [entry.slice(0, at), entry.slice(at + 1)] }
 const connect = address => new Promise(done => {
     const at = address.lastIndexOf(':'), socket = net.connect(Number(address.slice(at + 1)), address.slice(0, at))
     socket.setTimeout(5000, () => { socket.destroy(); done('ETIMEDOUT') })
@@ -27,7 +29,8 @@ const ops = {
     write: path => { fs.closeSync(fs.openSync(path, 'a')); return 'ok' },
     create: path => { fs.closeSync(fs.openSync(path, 'wx')); fs.unlinkSync(path); return 'ok' },
     connect,
-    env: () => '${ENV_PREFIX}' + Object.keys(process.env).join(',') + '${DIGEST_SEPARATOR}' + Object.values(process.env).map(value => require('crypto').createHash('sha256').update(value).digest('hex')).join(','),
+    env: () => report(Object.entries(process.env)),
+    environ: path => report(fs.readFileSync(path, 'utf8').split('\\0').filter(entry => entry.length > 0).map(environEntry)),
 }
 const run = async target => {
     const at = target.indexOf(':'), op = at < 0 ? target : target.slice(0, at)
