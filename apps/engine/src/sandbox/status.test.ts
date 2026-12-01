@@ -20,6 +20,7 @@ const { chmod, mkdir, rm, symlink, writeFile } = await import('node:fs/promises'
 const { execFileSync, spawnSync } = await import('node:child_process')
 const { sandboxRefusalSchema, sandboxReasonSchema, sandboxStatusSchema } = await import('@moldwright/contracts')
 const { runSecretProbe } = await import('./selftest.js')
+const { logger } = await import('../lib/logger.js')
 const { secretProbeTargets } = await import('./probe.js')
 
 type StatusModule = typeof import('./status.js')
@@ -293,6 +294,17 @@ describe('computeSandboxStatus', () => {
             const leaky = () => ({ PATH: '/usr/bin:/bin', [name]: 'x' })
             const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
+        it('names the tripped rule in the failing-case warning without logging a value', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as never)
+            const leaky = () => ({ PATH: '/usr/bin:/bin', GH_TOKEN: 'do-not-log-gh-0001' })
+            const result = await runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            const calls = warn.mock.calls
+            warn.mockRestore()
+            expect(result).toMatchObject({ passed: false, code: 'secrets_visible' })
+            expect(calls).toEqual([[{ case: 'env', plantedNames: ['GH_TOKEN'], flaggedNames: ['GH_TOKEN'], plantedDigestCount: 0, digestsMissing: false }, 'sandbox: a secret probe case was not refused']])
+            expect(JSON.stringify(calls)).not.toContain('do-not-log-gh-0001')
         })
 
         it('passes with the default child env builder: no planted secret name or value reaches the probe env (P9)', async () => {
