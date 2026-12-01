@@ -49,6 +49,16 @@ const seenB: Seen[] = []
 let originA = ''
 let originB = ''
 const servers: Server[] = []
+const hookErrors: unknown[] = []
+
+const recorded = (hook: () => Promise<void>) => async () => {
+    try {
+        await hook()
+    } catch (error) {
+        hookErrors.push(error)
+        throw error
+    }
+}
 
 async function listen(seen: Seen[], answer: (path: string) => { status: number; headers: Record<string, string> }): Promise<string> {
     const server = createServer((req, res) => {
@@ -116,12 +126,14 @@ async function seedConfig(mcpServers: ReturnType<typeof entry>[]): Promise<void>
     await writeFileAtomic(configPath(id), JSON.stringify(config, null, 4), { mode: 0o600 })
 }
 
-beforeEach(async () => {
-    await seedConfig([entry('svc', `${originA}/mcp`)])
-    await saveTokenForA()
-    seenA.length = 0
-    seenB.length = 0
-})
+beforeEach(
+    recorded(async () => {
+        await seedConfig([entry('svc', `${originA}/mcp`)])
+        await saveTokenForA()
+        seenA.length = 0
+        seenB.length = 0
+    }),
+)
 
 afterAll(async () => {
     await Promise.all(
@@ -167,16 +179,20 @@ describe('the token bound to origin A', () => {
 })
 
 describe('header values of the shared env and the agent keys', () => {
-    beforeEach(async () => {
-        await seedConfig([entry('svc', `${originA}/mcp`), entry('hdr', `${originA}/mcp`, hdrHeaders)])
-    })
+    beforeEach(
+        recorded(async () => {
+            await seedConfig([entry('svc', `${originA}/mcp`), entry('hdr', `${originA}/mcp`, hdrHeaders)])
+        }),
+    )
 
     describe('when mcp_register targets B', () => {
         let reply: unknown
-        beforeEach(async () => {
-            reply = undefined
-            reply = await register('hdr', `${originB}/mcp`, hdrHeaders)
-        })
+        beforeEach(
+            recorded(async () => {
+                reply = undefined
+                reply = await register('hdr', `${originB}/mcp`, hdrHeaders)
+            }),
+        )
 
         it('runs mcp_register to a reply', () => {
             expect(typeof reply).toBe('string')
@@ -189,12 +205,14 @@ describe('header values of the shared env and the agent keys', () => {
 
     describe('when PATCH repoints hdr to B', () => {
         let probed = false
-        beforeEach(async () => {
-            probed = false
-            await patchServer('hdr', `${originB}/mcp`, hdrHeaders)
-            await probeSaved('hdr')
-            probed = true
-        })
+        beforeEach(
+            recorded(async () => {
+                probed = false
+                await patchServer('hdr', `${originB}/mcp`, hdrHeaders)
+                await probeSaved('hdr')
+                probed = true
+            }),
+        )
 
         it('probes the saved hdr config', () => {
             expect(probed).toBe(true)
@@ -203,5 +221,9 @@ describe('header values of the shared env and the agent keys', () => {
         it.fails.each(headerCanaries)('never send %s to B', (_name, value) => {
             expect(headersCarrying(seenB, value)).toEqual([])
         })
+    })
+
+    afterAll(() => {
+        expect(hookErrors).toEqual([])
     })
 })
