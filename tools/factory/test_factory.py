@@ -220,10 +220,12 @@ class WtDoneCleans(FactoryCase):
         real_run = F.run
 
         def fake_api(path, *a, **k):
+            if "/git/ref/heads/" in path:
+                return {"object": {"type": "commit", "sha": "b" * 40}}
             return [] if path.endswith("/files?per_page=100") else {"default_branch": "main"} if path == "repos/" + FULL else pr
 
         def fake_run(cmd, *a, **k):
-            if cmd[-3].endswith("gate.py"):
+            if cmd[1].endswith("gate.py"):
                 return subprocess.CompletedProcess(cmd, 0, "GATE PASS", "")
             if cmd[0] != F.GH:
                 return real_run(cmd, *a, **k)
