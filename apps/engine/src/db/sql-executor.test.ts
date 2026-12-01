@@ -412,6 +412,45 @@ describe('SQL process lifetime', () => {
             if (sqlPid && isRunning(sqlPid)) process.kill(sqlPid, 'SIGKILL')
         }
     }, 60_000)
+
+    it('the SQL process runs under its memory limits', async () => {
+        const BUSY_CPU_TICKS = 20
+        const ADDRESS_SPACE_BYTES = String(2_097_152 * 1024)
+        const BLOB_BYTES = 4_000_000
+        const BLOB_COLUMNS = 48
+        await getAgentDb('memory-limits')
+        const file = agentDataDbPath('memory-limits')
+        const { runQuery } = await import('./sql-executor.js')
+        const earlier = new Set(sqlChildPids())
+        let firstPid = 0
+        try {
+            process.env.RERUN_SQL_TIME_LIMIT_MS = '60000'
+            const stopped = expect(runQuery(file, { sql: ENDLESS_QUERY, params: [], limit: 1 })).rejects.toMatchObject({ status: 500, message: expect.stringMatching(/stopped before it answered/) })
+            await vi.waitFor(
+                () => {
+                    firstPid = sqlChildPids().find(pid => !earlier.has(pid)) ?? 0
+                    expect(cpuTicks(firstPid)).toBeGreaterThanOrEqual(BUSY_CPU_TICKS)
+                },
+                { timeout: 30_000, interval: 50 }
+            )
+            process.kill(firstPid, 'SIGKILL')
+            await stopped
+
+            const columns = Array.from({ length: BLOB_COLUMNS }, (_, i) => `randomblob(${BLOB_BYTES}) AS b${i}`)
+            const wide = await runQuery(file, { sql: `SELECT ${columns.join(', ')}`, params: [], limit: 1 })
+            expect(Object.values(wide.rows[0]!)).toEqual(Array(BLOB_COLUMNS).fill(`<blob ${BLOB_BYTES} bytes>`))
+
+            const fresh = sqlChildPids().filter(pid => !earlier.has(pid))
+            expect(fresh).toHaveLength(1)
+            expect(fresh[0]).not.toBe(firstPid)
+            const limits = readFileSync(`/proc/${fresh[0]}/limits`, 'utf8').match(/^Max address space\s+(\S+)\s+(\S+)\s+bytes/m)
+            expect(limits?.slice(1)).toEqual([ADDRESS_SPACE_BYTES, ADDRESS_SPACE_BYTES])
+            expect(readFileSync(`/proc/${fresh[0]}/cmdline`, 'utf8').split('\0')).toContain('--max-old-space-size=128')
+        } finally {
+            delete process.env.RERUN_SQL_TIME_LIMIT_MS
+            if (firstPid && isRunning(firstPid)) process.kill(firstPid, 'SIGKILL')
+        }
+    }, 60_000)
 })
 
 describe('shared table ownership on the restricted connection', () => {
