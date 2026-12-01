@@ -41,4 +41,11 @@ jobs:
           /usr/bin/bwrap --unshare-all --die-with-parent --cap-drop ALL --ro-bind / / -- /bin/true
       - name: Unit tests
         working-directory: tools/factory
-        run: python3 -I -m unittest discover -s . -p "test_*.py" -v
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -I -m unittest discover -s . -p "test_*.py" -v 2>&1 | tee "$RUNNER_TEMP/ut.log"
+          if grep -Eq '^(OK|FAILED) \(.*skipped=[0-9]+' "$RUNNER_TEMP/ut.log"; then
+            echo '::error::unit tests skipped'
+            exit 1
+          fi
