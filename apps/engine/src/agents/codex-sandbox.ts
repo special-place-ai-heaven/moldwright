@@ -159,6 +159,7 @@ const isSdkMcpServer = (server: unknown): server is SdkMcpServer => typeof (serv
 
 async function startAppServer(agent: LoadedAgent, modelId: string, settings: CodexAppServerSettings, base: Record<string, string>, open: OpenSandbox, lineage?: RunLineage): Promise<Spawned> {
     const local: Array<[string, LocalMcpServer]> = []
+    let spawn: CodexSpawn | undefined
     const stopLocal = async (): Promise<void> => {
         await Promise.all(local.map(([, server]) => server.stop()))
     }
@@ -166,17 +167,19 @@ async function startAppServer(agent: LoadedAgent, modelId: string, settings: Cod
         for (const [key, server] of Object.entries(settings.mcpServers ?? {})) {
             if (isSdkMcpServer(server)) local.push([key, await createLocalMcpServer({ name: server.name, tools: server.tools })])
         }
-        const spawn = await openCodexSpawn(agent, base, local.map(([, server]) => server.port), open, lineage)
+        const opened = await openCodexSpawn(agent, base, local.map(([, server]) => server.port), open, lineage)
+        spawn = opened
         const mcpServers = { ...settings.mcpServers, ...Object.fromEntries(local.map(([key, server]) => [key, server.config])) }
-        const provider = createCodexAppServer({ defaultSettings: { ...settings, ...spawn.settings, mcpServers } })
+        const provider = createCodexAppServer({ defaultSettings: { ...settings, ...opened.settings, mcpServers } })
         const close = async (): Promise<void> => {
             await provider.close()
             await stopLocal()
-            await spawn.close()
+            await opened.close()
         }
         return { model: provider(modelId), close }
     } catch (err) {
         await stopLocal()
+        await spawn?.close()
         throw err
     }
 }
