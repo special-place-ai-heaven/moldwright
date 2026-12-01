@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { envSpecLines, sandboxChildEnv } from './sandbox-env.js'
 
 describe('sandboxChildEnv secret deny classes', () => {
@@ -72,5 +72,65 @@ describe('sandboxChildEnv agent secret values, aligned name classes and URL valu
 
     it('emits no spec line for an agent secret value handed straight to envSpecLines', () => {
         expect(envSpecLines({ MY_SETTING: 'p9-dummy-ghtok-0001', PLAIN: 'ok' }, secretValues)).toEqual(['env PLAIN'])
+    })
+})
+
+describe('sandboxChildEnv containment, URL credentials in any value, kept names and engine settings', () => {
+    const secretValues = ['p9-dummy-ghtok-0001']
+    const base = {
+        HEADER_LINE: 'Bearer p9-dummy-ghtok-0001',
+        PADDED_SETTING: 'p9-dummy-ghtok-0001 ',
+        JSON_SETTING: '{"headers":{"x":"p9-dummy-ghtok-0001"}}',
+        REDIS_URL: 'user:pw@host:6379',
+        DB_LINK: 'jdbc:postgresql://u:pw@db.example/x',
+        SPACED_LINK: '  https://u:pw@db.example/x',
+        TOKEN_ONLY_LINK: 'https://tok@db.example/x',
+        S3_LINK: 'https://bucket.example/o?X-Amz-Signature=abc',
+        S3_CRED_LINK: 'https://bucket.example/o?X-Amz-Credential=abc',
+        GCS_LINK: 'https://storage.example/o?X-Goog-Signature=abc',
+        CALLBACK_LINK: 'https://app.example/cb#access_token=abc',
+        LC_API_TOKEN: 'plain-value',
+        LC_DB_URL: 'postgres://u:pw@db.example/x',
+        STATUS_URL: 'https://api.example/v1',
+        PLAIN: 'ok',
+    }
+    const denied = ['HEADER_LINE', 'PADDED_SETTING', 'JSON_SETTING', 'REDIS_URL', 'DB_LINK', 'SPACED_LINK', 'TOKEN_ONLY_LINK', 'S3_LINK', 'S3_CRED_LINK', 'GCS_LINK', 'CALLBACK_LINK', 'LC_API_TOKEN', 'LC_DB_URL']
+
+    it.each(denied)('keeps %s out of the env and the spec lines', name => {
+        const env = sandboxChildEnv('shell', base, secretValues)
+        expect(name in env).toBe(false)
+        expect(envSpecLines({ [name]: base[name as keyof typeof base] }, secretValues)).toEqual([])
+    })
+
+    it('keeps a URL without credentials and a plain value', () => {
+        const env = sandboxChildEnv('shell', base, secretValues)
+        expect(env).toMatchObject({ STATUS_URL: 'https://api.example/v1', PLAIN: 'ok' })
+        expect(envSpecLines(env, secretValues)).toEqual(expect.arrayContaining(['env STATUS_URL', 'env PLAIN']))
+    })
+
+    it('keeps the engine networking settings when an agent secret value collides with them', () => {
+        const colliding = ['127.0.0.1,localhost', 'http://127.0.0.1:3128']
+        const env = sandboxChildEnv('shell', { PLAIN: 'ok' }, colliding)
+        expect(env).toMatchObject({ NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', HTTP_PROXY: 'http://127.0.0.1:3128', HTTPS_PROXY: 'http://127.0.0.1:3128' })
+        expect(envSpecLines(env, colliding)).toEqual(expect.arrayContaining(['env NO_PROXY', 'env no_proxy', 'env HTTP_PROXY', 'env HTTPS_PROXY']))
+    })
+
+    it('keeps the engine locale, PATH, HOME and TMPDIR when an agent secret value collides with them', () => {
+        vi.stubEnv('LANG', 'en_US.UTF-8')
+        try {
+            const env = sandboxChildEnv('shell', { PLAIN: 'ok' }, ['en_US.UTF-8', '/tmp/home', '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'])
+            expect(env).toMatchObject({ LANG: 'en_US.UTF-8', HOME: '/tmp/home', TMPDIR: '/tmp', PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' })
+        } finally {
+            vi.unstubAllEnvs()
+        }
+    })
+
+    it('drops an engine LC_ name that is a secret name', () => {
+        vi.stubEnv('LC_API_TOKEN', 'plain-value')
+        try {
+            expect('LC_API_TOKEN' in sandboxChildEnv('shell', {}, [])).toBe(false)
+        } finally {
+            vi.unstubAllEnvs()
+        }
     })
 })

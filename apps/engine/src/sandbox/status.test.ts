@@ -329,6 +329,13 @@ describe('computeSandboxStatus', () => {
             expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
         })
 
+        it('reports secrets_visible when the child env builder lets the planted DATABASE_URL value through under a benign name (P9)', async () => {
+            await writeRecord(validRecord())
+            const leaky = () => ({ PATH: '/usr/bin:/bin', HARMLESS_NAME: 'postgres://probe:dummy@db.invalid/x' })
+            const probe: Selftest = () => runSecretProbe({ targets: ['env'], launcher: passthroughLauncher, node: process.execPath, childEnv: leaky })
+            expect(checked(await status.computeSandboxStatus({ dataRoot, egressDir, selftest: passing, probe }))).toMatchObject({ code: 'secrets_visible', reason: SECRETS_REASON })
+        })
+
         it('passes the pid-1 environ case when the read environ holds no planted secret name or value (P9)', async () => {
             expect(await runSecretProbe({ targets: ['environ:/proc/self/environ'], launcher: passthroughLauncher, node: process.execPath })).toEqual({ passed: true, output: [] })
         })

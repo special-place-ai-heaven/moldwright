@@ -314,6 +314,15 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(readdirSync(runRoot)).toEqual([])
     })
 
+    it('refuses a stdio MCP server whose command line holds an agent secret value, naming the server only (F-033)', async () => {
+        const tokenAgent = { ...agent, env: { GH_TOKEN: 'p9-dummy-ghtok-0001' } }
+        const server = { name: 'gh', command: '/bin/sh', args: ['-c', 'exit 0', '--token=p9-dummy-ghtok-0001'], env: {}, headers: {} }
+        const refusal = opener({ status: available, launcher: passthroughLauncher })({ agent: tokenAgent, kind: 'mcp', mcpServer: server })
+        await expect(refusal).rejects.toThrow(/server "gh"/)
+        await expect(refusal).rejects.not.toThrow(/p9-dummy-ghtok-0001/)
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
     it('refuses before spawning when more than 64 names would need an env line', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const many = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
