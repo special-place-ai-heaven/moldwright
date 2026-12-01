@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { agentDataDbPath, agentDbDir, workspaceDir } from '../config/paths.js'
+import { agentDataDbPath, agentDataDir, workspaceDir } from '../config/paths.js'
 import type { LoadedAgent } from './types.js'
 import { readSharedEnvSync } from './shared-env.js'
 
@@ -21,6 +21,6 @@ function sharedNonSecretEnv(): Record<string, string> {
 export function agentProcessEnv(agent: Pick<LoadedAgent, 'id' | 'env' | 'config'>, labels?: Record<string, string>): AgentProcessEnv {
     const cwd = workspaceDir(agent.id)
     mkdirSync(cwd, { recursive: true })
-    mkdirSync(agentDbDir(agent.id), { recursive: true })
+    mkdirSync(agentDataDir(agent.id), { recursive: true })
     return { cwd, env: { ...sharedNonSecretEnv(), ...agent.env, ...labels, RERUN_AGENT_DB: agentDataDbPath(agent.id), RERUN_WORKSPACE: cwd } }
 }

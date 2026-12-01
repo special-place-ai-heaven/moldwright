@@ -27,7 +27,7 @@ import { buildCommit } from '../runtime/build-info.js'
 import { badRequest } from '../lib/errors.js'
 import { readRegistry, type RegistryEntry, type ServiceRegistry } from '../services/registry.js'
 
-export const ARCHIVE_ROOTS = ['SOUL.md', 'INSTALL.md', 'config.json', '.env', 'skills', 'schedules', 'triggers', 'workspace', 'memory', 'db/agent.db'] as const
+export const ARCHIVE_ROOTS = ['SOUL.md', 'INSTALL.md', 'config.json', '.env', 'skills', 'schedules', 'triggers', 'workspace', 'memory', 'data/agent.db'] as const
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv', '.next', 'dist', '.cache', '.pytest_cache', '.turbo'])
 
@@ -38,7 +38,7 @@ const CONFIG_PATH = 'config.json'
 const INSTALL_PATH = 'INSTALL.md'
 const TRIGGERS_PREFIX = 'triggers/'
 const REGISTRY_PATH = 'workspace/.rerun/services.json'
-const AGENT_DB_PATH = 'db/agent.db'
+const AGENT_DB_PATH = 'data/agent.db'
 export const MANIFEST_PATH = '.rerun-capture.json'
 
 const ENGINE_MANAGED_KEYS = new Set<string>([...CONNECTION_ENV_KEYS, 'RERUN_API_KEY', 'RERUN_HUB_BASE_URL'])

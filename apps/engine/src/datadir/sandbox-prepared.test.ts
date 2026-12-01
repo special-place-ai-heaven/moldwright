@@ -112,16 +112,16 @@ describe('the sandbox-prepared record', () => {
         expect(existsSync(recordPath)).toBe(false)
     })
 
-    it('is earned again at boot by a data-dir already at the latest version without one, with no version bump', async () => {
+    it('is earned again at boot by a data-dir already at v11 without one, with no version bump', async () => {
         if (process.env.CI) expect(aclTools).toBe(true)
         if (!aclTools) return
-        await smallDataDir(DATA_DIR_VERSION)
+        await smallDataDir(PERMISSIONS_VERSION)
 
         await prepareDataDir()
 
-        expect(readDataVersion()).toBe(DATA_DIR_VERSION)
+        expect(readDataVersion()).toBe(PERMISSIONS_VERSION)
         expect(existsSync(recordPath)).toBe(true)
-        expect(JSON.parse(await readFile(recordPath, 'utf8'))).toMatchObject({ schema: 1, dataVersion: DATA_DIR_VERSION, engineUid: uid, coworkerUid: COWORKER_UID })
+        expect(JSON.parse(await readFile(recordPath, 'utf8'))).toMatchObject({ schema: 1, dataVersion: PERMISSIONS_VERSION, engineUid: uid, coworkerUid: COWORKER_UID })
     })
 
     it('is removed by a v11 run that ends unclean', async () => {

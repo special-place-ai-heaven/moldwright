@@ -6,7 +6,6 @@ process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-agentdb-'))
 process.env.RERUN_API_KEY = ''
 
 const { describe, expect, it } = await import('vitest')
-const { mkdirSync, symlinkSync } = await import('node:fs')
 const { agentDbExists, checkpointAgentDb, closeAgentDb, getAgentDb, listAgentDbTables, readAgentDbSchema } = await import('./agentDb.js')
 const { agentDataDbPath, agentDataDir } = await import('../config/paths.js')
 
@@ -59,14 +58,5 @@ describe('agent db with a file', () => {
         const client = await getAgentDb('closed')
         client.close()
         await expect(checkpointAgentDb('closed')).resolves.toBeUndefined()
-    })
-})
-
-describe('agent db folder shared with the sandbox', () => {
-    it('refuses to open the database when a journal file in its folder is a link', async () => {
-        const folder = resolve(process.env.RERUN_DATA_DIR!, 'agents', 'linked', 'db')
-        mkdirSync(folder, { recursive: true })
-        symlinkSync(resolve(process.env.RERUN_DATA_DIR!, 'elsewhere.db'), resolve(folder, 'agent.db-wal'))
-        await expect(getAgentDb('linked')).rejects.toThrow(/not a regular file/)
     })
 })

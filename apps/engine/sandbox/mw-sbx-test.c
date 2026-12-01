@@ -146,8 +146,6 @@ static const char *const ACCEPTED[] = {
     "rw /data/work/wt/a\nrw /data/work/wt/ab\nrw /data/work/wt/ab/c",
     "ro /usr",
     "env FOO\nenv _x9\nrw /data/work/wt/a",
-    "rw /data/agents/a/workspace",
-    "rw /data/agents/a/db",
 };
 
 static const char *const SHADOWED[] = {
@@ -192,11 +190,6 @@ static const char *const REFUSED[] = {
     "cwd /tmp/x",
     "rw /data/sharedx",
     "ro /data/sharedx",
-    "rw /data/agents/a",
-    "rw /data/agents/a/data",
-    "ro /data/agents/a/data/system.db",
-    "rw /data/agents/a/dbx",
-    "rw /data/agents/a/workspacex",
 };
 
 struct expected_refusal {

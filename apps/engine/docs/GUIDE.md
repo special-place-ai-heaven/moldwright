@@ -74,7 +74,7 @@ data/
 
 Two filesystems coexist: each agent's private `workspace/` (the `filesystem` / `fs_*` tools), and the global `shared/` space (the `shared` / `shared_*` tools) that every agent can read and write to hand files to each other.
 
-Two SQL databases coexist the same way: each agent's private `db/agent.db` (the `db` / `db_*` tools), and the engine-wide `shared-db/shared.db` (the `sharedDb` / `shared_db_*` tools) that every agent reads and writes. The shared file sits outside `shared/` on purpose, so no file tool can truncate it. A script reaches the private one through `RERUN_AGENT_DB`; the shared one is reached only through the `shared_db_*` tools, so the engine's per-table rules in `db/sharedDb.ts` always apply.
+Two SQL databases coexist the same way: each agent's private `data/agent.db` (the `db` / `db_*` tools), and the engine-wide `shared-db/shared.db` (the `sharedDb` / `shared_db_*` tools) that every agent reads and writes. The shared file sits outside `shared/` on purpose, so no file tool can truncate it. A script reaches the private one through `RERUN_AGENT_DB`; the shared one is reached only through the `shared_db_*` tools, so the engine's per-table rules in `db/sharedDb.ts` always apply.
 
 ### What is in the database (and why)
 

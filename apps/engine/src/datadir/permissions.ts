@@ -3,7 +3,7 @@ import { constants, type Stats } from 'node:fs'
 import { chmod, type FileHandle, lchown, lstat, mkdir, open, readdir, realpath } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { agentDataDir, agentDir, agentEnvPath, agentsDir, codexAuthPath, codexGenerationsDir, codexHomeDir, configPath, connectionConfigPath, connectionDir, connectionEnvPath, connectionsDir, dataDir, dbPath, engineKeyPath, isPathSegment, mcpDir, reposDir, sbxHomeRoot, schedulesDir, sharedDir, sharedEnvPath, soulPath, systemDbPath, toolsDir, triggersDir, workDir, workspaceDir } from '../config/paths.js'
+import { agentDataDbPath, agentDataDir, agentDir, agentEnvPath, agentsDir, codexAuthPath, codexGenerationsDir, codexHomeDir, configPath, connectionConfigPath, connectionDir, connectionEnvPath, connectionsDir, dataDir, dbPath, engineKeyPath, isPathSegment, mcpDir, reposDir, sbxHomeRoot, schedulesDir, sharedDir, sharedEnvPath, soulPath, systemDbPath, toolsDir, triggersDir, workDir, workspaceDir } from '../config/paths.js'
 import { logger } from '../lib/logger.js'
 import { configuredExtraRoots } from '../tools/builtin/filesystem.js'
 import { COWORKER_GID, COWORKER_UID, engineUid, imageCoworkerPresent } from './coworker-user.js'
@@ -103,7 +103,7 @@ async function connectionDenyList(run: PermissionRun): Promise<DenyEntry[]> {
 
 async function agentDenyList(id: string, run: PermissionRun): Promise<DenyEntry[]> {
     const entries = [...[agentEnvPath(id), configPath(id), soulPath(id)].map(secretFile), ...[agentDataDir(id), triggersDir(id), schedulesDir(id), mcpDir(id)].map(privateDir)]
-    if (await isRealDir(agentDataDir(id))) entries.push(secretFile(systemDbPath(id)))
+    if (await isRealDir(agentDataDir(id))) entries.push(secretFile(agentDataDbPath(id)), secretFile(systemDbPath(id)))
     if (await isRealDir(mcpDir(id))) {
         for (const name of await listDirOrEmpty(mcpDir(id), run)) {
             if (name.endsWith('.json')) entries.push(secretFile(resolve(mcpDir(id), name)))

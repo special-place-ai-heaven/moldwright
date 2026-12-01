@@ -51,7 +51,6 @@ beforeAll(async () => {
     await mkdir(resolve(root, 'mcp'), { recursive: true })
     await mkdir(resolve(root, 'memory/archive'), { recursive: true })
     await mkdir(resolve(root, 'data'), { recursive: true })
-    await mkdir(resolve(root, 'db'), { recursive: true })
 
     await writeFile(resolve(root, 'config.json'), JSON.stringify(config, null, 2))
     await writeFile(resolve(root, 'SOUL.md'), 'You are the source agent.')
@@ -68,7 +67,7 @@ beforeAll(async () => {
     await writeFile(resolve(root, 'memory/archive/mem0.md'), '---\nid: mem0\nkind: note\ntags: []\ncreatedAt: 2025-01-01T00:00:00.000Z\n---\n\nRetired.')
     await writeFile(resolve(root, 'workspace/.rerun/services.json'), JSON.stringify({ services: { fal: { status: 'active', envKeys: ['RERUN_SVC_FAL_FAL_KEY'], mcpServers: ['fal'] } } }))
     await writeFile(resolve(root, 'data/system.db'), 'transcripts and telemetry')
-    await writeFile(resolve(root, 'db/agent.db'), 'the agent tables')
+    await writeFile(resolve(root, 'data/agent.db'), 'the agent tables')
 })
 
 describe('duplicateAgent', () => {
@@ -82,7 +81,7 @@ describe('duplicateAgent', () => {
         expect(await readFile(resolve(agentDir(result.id), 'INSTALL.md'), 'utf8')).toContain('Connect the fal connector')
         expect(await readFile(resolve(agentDir(result.id), 'skills/research/SKILL.md'), 'utf8')).toContain('Do research.')
         expect(await readFile(resolve(agentDir(result.id), 'workspace/brief.md'), 'utf8')).toBe('A reference brief.')
-        expect(await readFile(resolve(agentDir(result.id), 'db/agent.db'), 'utf8')).toBe('the agent tables')
+        expect(await readFile(resolve(agentDir(result.id), 'data/agent.db'), 'utf8')).toBe('the agent tables')
         expect((await listAgentIndex()).some(row => row.id === result.id && row.name === 'source_2')).toBe(true)
     })
 

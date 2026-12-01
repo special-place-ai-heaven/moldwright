@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { SANDBOX_UNAVAILABLE, type SandboxReason, type SandboxRefusal, type SandboxStatus } from '@moldwright/contracts'
 import type { AgentConfig, McpServer } from '../agents/types.js'
 import { env as engineEnv } from '../config/env.js'
-import { agentDbDir, mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
+import { mcpCwdDir, sbxHomeRoot, sharedDir, workspaceDir } from '../config/paths.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
 import { containsPath, prepareSandboxRoot } from '../datadir/permissions.js'
 import { logger } from '../lib/logger.js'
@@ -127,10 +127,7 @@ async function bindLines(request: SandboxRequest): Promise<{ binds: string[]; cw
     await refuseJobWorktree(request)
     const workspace = workspaceDir(agent.id)
     const mcpCwd = kind === 'mcp' ? mcpCwdDir(agent.id) : undefined
-    const privateDb = agentDbDir(agent.id)
-    await mkdir(privateDb, { recursive: true })
     await prepareOrRefuse(workspace)
-    await prepareOrRefuse(privateDb)
     if (mcpCwd) await prepareOrRefuse(mcpCwd)
     const shared = agent.config.tools.shared ? sharedDir() : undefined
     if (shared) {
@@ -139,7 +136,7 @@ async function bindLines(request: SandboxRequest): Promise<{ binds: string[]; cw
     }
     if (codexHome && !(await isCanonical(codexHome))) throw new Error('the codex home is not a real folder')
     const present = await presentToolPaths()
-    const writable = [workspace, privateDb, mcpCwd, shared].filter(path => path !== undefined)
+    const writable = [workspace, mcpCwd, shared].filter(path => path !== undefined)
     return {
         binds: [...present.map(path => `ro ${path}`), ...writable.map(path => `rw ${path}`), ...(codexHome ? [`rw ${codexHome}`] : [])],
         cwd: mcpCwd ?? workspace,

@@ -7,7 +7,6 @@ import { latestVersion } from '../db/ladder.js'
 import { foldAgentKeysIntoConnections } from '../connections/migrate.js'
 import { EVEROS_ALLOWLIST_DDL } from '../agents/everos-allowlist.js'
 import { ensureBusTables } from '../bus/ddl.js'
-import { moveAgentDbOutOfDataFolder } from '../db/agentDb.js'
 import { boxPlanPath, codexAuthPath, codexGenerationsDir, codexHomeDir, configPath, connectionConfigPath, connectionDir, connectionEnvPath, mcpDir, mcpPackagesDir } from '../config/paths.js'
 import { raw } from '../db/client.js'
 import { logger } from '../lib/logger.js'
@@ -191,13 +190,6 @@ export const DATA_DIR_MIGRATIONS: DataDirMigration[] = [
         id: 'job-scoped-sandbox-roots',
         up: async () => {
             await prepareDataDirPermissions(11)
-        },
-    },
-    {
-        version: 12,
-        id: 'agent-db-folder',
-        up: async () => {
-            for (const id of await listAgentFolders()) await moveAgentDbOutOfDataFolder(id)
         },
     },
 ]

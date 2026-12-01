@@ -46,7 +46,6 @@ beforeAll(async () => {
     await mkdir(resolve(root, 'triggers'), { recursive: true })
     await mkdir(resolve(root, 'mcp'), { recursive: true })
     await mkdir(resolve(root, 'data'), { recursive: true })
-    await mkdir(resolve(root, 'db'), { recursive: true })
     await mkdir(resolve(root, 'memory/archive'), { recursive: true })
     await mkdir(resolve(root, 'workspace/.rerun/paid-data'), { recursive: true })
     await mkdir(resolve(root, 'workspace/.rerun/pages/acme.com'), { recursive: true })
@@ -57,7 +56,7 @@ beforeAll(async () => {
     await writeFile(resolve(root, '.env'), 'RERUN_SVC_FAL_FAL_KEY=fal-AAAAAAAAAAAAAAAAAAAA\nCLAUDE_CODE_OAUTH_TOKEN=sk-ant-CCCCCCCCCCCCCCCCCCCCCC\nOPENCODE_API_KEY=oc_sk_DDDDDDDDDDDDDDDDDDDD\n')
     await writeFile(resolve(root, 'mcp/fal.json'), JSON.stringify({ accessToken: 'secret-token' }))
     await writeFile(resolve(root, 'mcp/fal.pending.json'), JSON.stringify({ startedAt: 0 }))
-    await writeFile(resolve(root, 'db/agent.db'), 'the agent own tables')
+    await writeFile(resolve(root, 'data/agent.db'), 'the agent own tables')
     await writeFile(resolve(root, 'data/system.db'), 'binary transcripts')
     await writeFile(resolve(root, 'data/system.db-wal'), 'more transcripts')
     await writeFile(resolve(root, 'memory/mem1.md'), 'A learned memory about the client.')
@@ -106,7 +105,7 @@ describe('listArchivablePaths', () => {
         expect(paths).toContain('workspace/brief.md')
         expect(paths).toContain('workspace/.rerun/services.json')
         expect(paths).toContain('memory/mem1.md')
-        expect(paths).toContain('db/agent.db')
+        expect(paths).toContain('data/agent.db')
     })
 
     it('never carries the data the workspace bought', async () => {
@@ -236,7 +235,7 @@ describe('planArchive', () => {
 
     it('notes unscanned binary database and oversized files in planArchive', async () => {
         const plan = await planArchive(AGENT_ID)
-        const dbEntry = plan.files.find(f => f.path === 'db/agent.db')
+        const dbEntry = plan.files.find(f => f.path === 'data/agent.db')
         expect(dbEntry?.note).toMatch(/not scanned/i)
     })
 })
@@ -259,7 +258,7 @@ describe('buildArchive', () => {
         const found = await entries()
         expect(found).toContain('SOUL.md')
         expect(found).toContain('.env')
-        expect(found).toContain('db/agent.db')
+        expect(found).toContain('data/agent.db')
         expect(found).toContain('workspace/.rerun/services.json')
         expect(found).toContain('.rerun-capture.json')
         expect(found.some(p => p.startsWith('mcp/') || p.startsWith('data/system.db') || p.includes('node_modules'))).toBe(false)

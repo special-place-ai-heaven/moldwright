@@ -250,16 +250,6 @@ describe.skipIf(!aclTools)('spec', () => {
 })
 
 describe.skipIf(!aclTools)('environment', () => {
-    it('mounts the coworker private database folder read-write, never its data folder or another coworker folder', async () => {
-        const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
-        await shell(opener({ status: available, launcher: passthroughLauncher }), 'true', run)
-        const spec = specLines(run.mock.calls[0]![2].env as Record<string, string>)
-        const agentRoot = resolve(dataDir, 'agents', AGENT_ID)
-        expect(spec).toContain(`rw ${resolve(agentRoot, 'db')}`)
-        expect(spec.filter(line => line.includes(resolve(agentRoot, 'data')))).toEqual([])
-        expect(spec.filter(line => line.includes(resolve(dataDir, 'agents')) && !line.includes(`${agentRoot}/`))).toEqual([])
-    })
-
     it('drops loader, display and agent-set sandbox names and points every proxy variable at the local relay', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const ctx = { ...ctxWith(), agent: { ...agent, env: { MW_SBX_SPEC: 'rw /', LD_PRELOAD: '/evil.so', TMPDIR: '/evil', HOME: '/evil', PATH: '/evil', LINEAR_API_KEY: 'lin' } } } as never
@@ -271,7 +261,7 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(args[3]).toMatch(/exec "\$@"$/)
         expect(args[5]).toMatch(new RegExp(`^${runRoot}/s-[0-9a-f]{16}$`))
         const spec = specLines(env)
-        expect(spec.filter(line => !line.startsWith('env '))).toEqual([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `rw ${resolve(dataDir, 'agents', AGENT_ID, 'db')}`, `ro ${args[5]}`, `cwd ${workspace}`])
+        expect(spec.filter(line => !line.startsWith('env '))).toEqual([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `ro ${args[5]}`, `cwd ${workspace}`])
         expect(spec.filter(line => line.startsWith('env ')).map(line => line.slice(4)).sort()).toEqual(Object.keys(env).filter(name => !/^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|MW_SBX_SPEC)$/.test(name)).sort())
         expect(spec).not.toContain('env LINEAR_API_KEY')
         expect([env.LD_PRELOAD, env.TMPDIR, env.HOME, env.PATH, env.LINEAR_API_KEY, env.RERUN_WORKSPACE]).toEqual([undefined, '/tmp', '/tmp/home', SANDBOX_PATH, undefined, workspace])
