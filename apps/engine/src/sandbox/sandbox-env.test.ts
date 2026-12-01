@@ -174,6 +174,21 @@ describe('sandboxChildEnv URL value shapes and webhook names', () => {
         expect(envSpecLines({ [name]: base[name as keyof typeof base] }, [])).toEqual([`env ${name}`])
     })
 
+    it('drops a URL whose secret parameter comes after a comma, under a plain name and under a _URL name', () => {
+        const comma = 'https://mcp.example/mcp?ids=1,2&access_token=t0k-0001'
+        const env = sandboxChildEnv('shell', { SETTING: comma, SERVICE_URL: comma }, [])
+        expect('SETTING' in env).toBe(false)
+        expect('SERVICE_URL' in env).toBe(false)
+        expect(envSpecLines({ SETTING: comma, SERVICE_URL: comma }, [])).toEqual([])
+    })
+
+    it('drops a percent-encoded agent secret value under a plain name', () => {
+        const punctuated = 'p9+dummy/ghtok=0003'
+        const encoded = encodeURIComponent(punctuated)
+        expect('PLAIN_SETTING' in sandboxChildEnv('shell', { PLAIN_SETTING: encoded }, [punctuated])).toBe(false)
+        expect(envSpecLines({ PLAIN_SETTING: encoded }, [punctuated])).toEqual([])
+    })
+
     it('keeps the engine proxy settings', () => {
         const env = sandboxChildEnv('shell', {}, [])
         expect(envSpecLines(env, [])).toEqual(expect.arrayContaining(['env HTTP_PROXY', 'env HTTPS_PROXY', 'env ALL_PROXY', 'env npm_config_proxy', 'env NO_PROXY']))

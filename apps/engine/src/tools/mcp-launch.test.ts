@@ -51,6 +51,66 @@ describe('probeMcp launch check', () => {
     })
 })
 
+describe('status of a server refused for a secret, per field', () => {
+    const cases: Array<[string, Server]> = [
+        ['command', { name: 'by-command', command: `/opt/${SECRET}/bin/mcp` }],
+        ['arg 1', { name: 'by-arg', command: '/bin/echo', args: ['--token', SECRET] }],
+        ['url', { name: 'by-url', url: `https://mcp.example/mcp?q=${SECRET}` }],
+        ['name', { name: `srv-${SECRET}`, command: '/bin/echo' }],
+        ['tool 1', { name: 'by-tool', command: '/bin/echo', tools: ['ok', `t-${SECRET}`] }],
+    ]
+
+    it.each(cases)('reports config_error and launch_refused_secret for the %s field without the secret value', async (field, fields) => {
+        const opened: string[] = []
+        const agent = agentWith({ GH_TOKEN: SECRET })
+        const probe = await probeMcp(agent, server(fields), { spawn: agentMcpSpawn(agent, recordingOpen(opened)) })
+        const status = classifyProbe('reported', probe)
+
+        expect(opened).toEqual([])
+        expect(status).toMatchObject({ status: 'config_error', code: 'launch_refused_secret' })
+        expect(status.error).toContain(field === 'name' ? 'its name holds a secret' : `its ${field} holds a secret`)
+        expect(status.error).not.toContain(SECRET)
+    })
+})
+
+describe('URL credentials past punctuation (B1)', () => {
+    const urls = ['https://mcp.example/mcp?ids=1,2&access_token=t0k-0001', 'https://mcp.example/mcp?f[a]=1&api_key=t0k-0001', 'https://mcp.example/a|b?api_key=t0k-0001', 'https://mcp.example/(x)#token=t0k-0001']
+
+    it.each(urls)('refuses %s as the url field', url => {
+        expect(() => mcpLaunchCheck([], server({ name: 'remote', url }))).toThrow(expect.objectContaining({ field: 'url' }))
+    })
+
+    it.each(urls)('refuses %s as a command argument', url => {
+        expect(() => mcpLaunchCheck([], server({ name: 'local', command: '/bin/echo', args: ['--endpoint', url] }))).toThrow(expect.objectContaining({ field: 'arg 1' }))
+    })
+
+    it('refuses a url field parsed whole when a space comes before the secret parameter', () => {
+        expect(() => mcpLaunchCheck([], server({ name: 'remote', url: 'https://mcp.example/mcp?ids=1 &access_token=t0k-0001' }))).toThrow(expect.objectContaining({ field: 'url' }))
+    })
+
+    it('still starts a plain url and plain arguments', () => {
+        expect(mcpLaunchCheck([], server({ name: 'remote', url: 'https://mcp.example/mcp?ids=1,2&page=3' })).url).toBe('https://mcp.example/mcp?ids=1,2&page=3')
+        expect(mcpLaunchCheck([], server({ name: 'local', command: '/bin/echo', args: ['https://mcp.example/a|b?page=2'] })).args).toEqual(['https://mcp.example/a|b?page=2'])
+    })
+})
+
+describe('percent-encoded stored secret (B2)', () => {
+    const PUNCTUATED = 'p9+dummy/ghtok=0003'
+    const ENCODED = encodeURIComponent(PUNCTUATED)
+
+    it('refuses the encoded secret in a url query value', () => {
+        expect(() => mcpLaunchCheck([PUNCTUATED], server({ name: 'remote', url: `https://mcp.example/mcp?q=${ENCODED}` }))).toThrow(expect.objectContaining({ field: 'url' }))
+    })
+
+    it('refuses the encoded secret in an argument', () => {
+        expect(() => mcpLaunchCheck([PUNCTUATED], server({ name: 'local', command: '/bin/echo', args: [`q=${ENCODED}`] }))).toThrow(expect.objectContaining({ field: 'arg 0' }))
+    })
+
+    it('drops the encoded secret from the env', () => {
+        expect(mcpLaunchCheck([PUNCTUATED], server({ name: 'local', command: '/bin/echo', env: { PLAIN_SETTING: ENCODED, KEEP: 'ok' } })).env).toEqual({ KEEP: 'ok' })
+    })
+})
+
 describe('prepareMcpServer launch check', () => {
     it('refuses an http url holding an agent secret value in a query parameter whose name looks benign', async () => {
         const agent = agentWith({ GH_TOKEN: SECRET })
