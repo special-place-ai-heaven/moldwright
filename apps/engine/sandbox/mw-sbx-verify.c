@@ -14,6 +14,11 @@
 
 #define VERIFY_MAX_BINDS 64
 #define VERIFY_DETAIL_MAX 4352
+#define VERIFIED_ENV "MW_SBX_VERIFIED"
+
+#ifndef MW_SBX_OPENAT2
+#define MW_SBX_OPENAT2(path, how) syscall(SYS_openat2, AT_FDCWD, (path), (how), sizeof *(how))
+#endif
 
 struct verify_expect {
     int read_only;
@@ -104,9 +109,10 @@ static const char *verify_bind(const struct verify_expect *bind) {
     memset(&how, 0, sizeof how);
     how.flags = O_PATH | O_NOFOLLOW | O_CLOEXEC;
     how.resolve = RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS;
-    int fd = (int)syscall(SYS_openat2, AT_FDCWD, bind->dest, &how, sizeof how);
+    int fd = (int)MW_SBX_OPENAT2(bind->dest, &how);
     if (fd < 0) {
-        if (errno == ENOSYS) return "openat2 is not available";
+        if (errno == ENOSYS) return "openat2 is not available or blocked (ENOSYS)";
+        if (errno == EPERM) return "openat2 is not available or blocked (EPERM)";
         if (errno == ELOOP) return "dest has a symlink component";
         return "dest does not resolve";
     }
@@ -127,6 +133,9 @@ int main(int argc, char **argv) {
             verify_refuse(detail);
         }
     }
+    char verified[24];
+    snprintf(verified, sizeof verified, "%zu", args.count);
+    if (setenv(VERIFIED_ENV, verified, 1) != 0) verify_refuse("could not set " VERIFIED_ENV);
     execvp(args.command[0], args.command);
     const char *name = strerrorname_np(errno);
     fprintf(stderr, "mw-sbx-verify: exec failed: %s\n", name ? name : "unknown errno");

@@ -370,7 +370,6 @@
         "signalfd4",
         "sigprocmask",
         "sigreturn",
-        "socketcall",
         "splice",
         "stat",
         "stat64",

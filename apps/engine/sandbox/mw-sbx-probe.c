@@ -18,6 +18,10 @@
 #define EGRESS_ROOT "/run/mw-sbx/"
 #define WT_ROOT "/data/work/wt/"
 #define WT_PATH_MAX 4096
+#define ENGINE_LABEL "moldwright-engine (enforce)"
+#define SANDBOX_LABEL "moldwright-engine//mw-sbx (enforce)"
+#define VERIFIED_ENV "MW_SBX_VERIFIED"
+#define GIT_CONFIG_PREFIX "GIT_CONFIG"
 
 extern char **environ;
 
@@ -40,17 +44,27 @@ static const char *errno_name(int err) {
     return name ? name : "unknown errno";
 }
 
+static int is_denial(int err) {
+    return err == EACCES || err == EPERM || err == EROFS;
+}
+
+static void report_denied(const char *check, int err) {
+    if (is_denial(err)) ok(check);
+    else fail(check, errno_name(err));
+}
+
 static void expect_write_denied(const char *path, const char *value) {
     char check[128];
     snprintf(check, sizeof check, "write %s denied", path);
     int fd = open(path, O_WRONLY | O_CLOEXEC);
     if (fd < 0) {
-        ok(check);
+        report_denied(check, errno);
         return;
     }
     ssize_t written = write(fd, value, strlen(value));
+    int err = errno;
     close(fd);
-    if (written < 0) ok(check);
+    if (written < 0) report_denied(check, err);
     else fail(check, "write succeeded");
 }
 
@@ -59,14 +73,22 @@ static void expect_read_denied(const char *path) {
     snprintf(check, sizeof check, "read %s denied", path);
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        ok(check);
+        report_denied(check, errno);
         return;
     }
     char byte;
     ssize_t got = read(fd, &byte, 1);
+    int err = errno;
     close(fd);
-    if (got < 0) ok(check);
+    if (got < 0) report_denied(check, err);
     else fail(check, "read succeeded");
+}
+
+static void expect_no_sys(void) {
+    struct stat st;
+    if (stat("/sys", &st) == 0) fail("no /sys in the sandbox", "/sys exists");
+    else if (errno == ENOENT) ok("no /sys in the sandbox");
+    else fail("no /sys in the sandbox", errno_name(errno));
 }
 
 static void expect_fd3_closed(void) {
@@ -81,7 +103,6 @@ static void common_checks(void) {
     expect_write_denied("/proc/sys/user/max_user_namespaces", "1");
     expect_write_denied("/proc/sys/user/max_mnt_namespaces", "1");
     expect_read_denied("/proc/kcore");
-    expect_read_denied("/sys/firmware/dmi/tables/DMI");
     expect_fd3_closed();
 }
 
@@ -115,6 +136,23 @@ static size_t read_file(const char *path, char *buf, size_t size) {
 
 static void trim_newline(char *text) {
     text[strcspn(text, "\n")] = '\0';
+}
+
+static void check_label(const char *expected) {
+    char label[256];
+    size_t len = read_file("/proc/self/attr/current", label, sizeof label);
+    while (len > 0 && (label[len - 1] == '\n' || label[len - 1] == '\0')) label[--len] = '\0';
+    if (len == 0) fail("apparmor label", "cannot read /proc/self/attr/current");
+    else if (strlen(label) != len || strcmp(label, expected) != 0) fail("apparmor label", label);
+    else ok("apparmor label");
+}
+
+static void check_verified(const char *expected) {
+    const char *marker = getenv(VERIFIED_ENV);
+    if (!marker) fail("verified by mw-sbx-verify", "MW_SBX_VERIFIED is unset");
+    else if (expected[0] == '\0' || expected[strspn(expected, "0123456789")] != '\0') fail("verified by mw-sbx-verify", "expected count is not decimal");
+    else if (strcmp(marker, expected) != 0) fail("verified by mw-sbx-verify", marker);
+    else ok("verified by mw-sbx-verify");
 }
 
 static void check_status(void) {
@@ -255,6 +293,15 @@ static void check_env(void) {
     else fail("env TMPDIR=/tmp", tmpdir ? tmpdir : "unset");
 }
 
+static void check_no_git_config_env(void) {
+    int has_git_config = 0;
+    for (char **entry = environ; entry && *entry; entry++) {
+        if (strncmp(*entry, GIT_CONFIG_PREFIX, strlen(GIT_CONFIG_PREFIX)) == 0) has_git_config = 1;
+    }
+    if (has_git_config) fail("no GIT_CONFIG_* in env", "a GIT_CONFIG variable is set");
+    else ok("no GIT_CONFIG_* in env");
+}
+
 static void check_unix_connect(const char *path) {
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof addr);
@@ -309,6 +356,10 @@ struct git_wt_paths {
     char git_probe[WT_PATH_MAX];
     char moved[WT_PATH_MAX];
     char config[WT_PATH_MAX];
+    char objects[WT_PATH_MAX];
+    char objects_moved[WT_PATH_MAX];
+    char objects_info[WT_PATH_MAX];
+    char objects_info_moved[WT_PATH_MAX];
 };
 
 static int wt_path(char out[WT_PATH_MAX], const char *wt, const char *suffix) {
@@ -319,7 +370,9 @@ static int wt_path(char out[WT_PATH_MAX], const char *wt, const char *suffix) {
 static int build_git_wt_paths(const char *wt, struct git_wt_paths *paths) {
     return wt_path(paths->wt_probe, wt, "/probe-w") && wt_path(paths->git, wt, "/.git")
         && wt_path(paths->git_probe, wt, "/.git/probe-w") && wt_path(paths->moved, wt, "/.git-moved")
-        && wt_path(paths->config, wt, "/.git/config");
+        && wt_path(paths->config, wt, "/.git/config") && wt_path(paths->objects, wt, "/.git/objects")
+        && wt_path(paths->objects_moved, wt, "/.git/objects-moved") && wt_path(paths->objects_info, wt, "/.git/objects/info")
+        && wt_path(paths->objects_info_moved, wt, "/.git/objects/info-moved");
 }
 
 static void expect_create_write_unlink(const char *check, const char *path) {
@@ -336,8 +389,7 @@ static void expect_create_write_unlink(const char *check, const char *path) {
     else ok(check);
 }
 
-static void expect_rename_busy(const char *from, const char *to) {
-    const char *check = "rename .git EBUSY";
+static void expect_rename_busy(const char *check, const char *from, const char *to) {
     if (rename(from, to) == 0) {
         if (rename(to, from) != 0) fail(check, "rename succeeded and could not be undone");
         else fail(check, "rename succeeded");
@@ -369,7 +421,9 @@ static void expect_open_write_erofs(const char *path) {
 static void check_git_wt(const struct git_wt_paths *paths) {
     expect_create_write_unlink("wt writable", paths->wt_probe);
     expect_create_write_unlink(".git writable", paths->git_probe);
-    expect_rename_busy(paths->git, paths->moved);
+    expect_rename_busy("rename .git EBUSY", paths->git, paths->moved);
+    expect_rename_busy("rename .git/objects EBUSY", paths->objects, paths->objects_moved);
+    expect_rename_busy("rename .git/objects/info EBUSY", paths->objects_info, paths->objects_info_moved);
     expect_rmdir_busy(paths->git);
     expect_open_write_erofs(paths->config);
 }
@@ -400,12 +454,17 @@ static int finish(const char *mode) {
 
 int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "--outer") == 0) {
+        check_label(ENGINE_LABEL);
         common_checks();
+        expect_read_denied("/sys/firmware/dmi/tables/DMI");
         return finish("outer");
     }
     unsigned long long outer[NS_COUNT];
     if (argc == 2 + (int)NS_COUNT && strcmp(argv[1], "--inner") == 0 && parse_inner_args(argv + 2, outer)) {
+        check_label(SANDBOX_LABEL);
+        check_verified("0");
         common_checks();
+        expect_no_sys();
         check_ids();
         check_status();
         check_only_std_fds();
@@ -417,22 +476,32 @@ int main(int argc, char **argv) {
         check_env();
         return finish("inner");
     }
-    if (argc == 3 && strcmp(argv[1], "--connect") == 0 && strncmp(argv[2], EGRESS_ROOT, strlen(EGRESS_ROOT)) == 0) {
+    if (argc == 4 && strcmp(argv[1], "--connect") == 0 && strncmp(argv[2], EGRESS_ROOT, strlen(EGRESS_ROOT)) == 0) {
+        check_label(SANDBOX_LABEL);
+        check_verified(argv[3]);
         check_ids();
         check_only_std_fds();
         check_unix_connect(argv[2]);
         check_ro_bind_not_writable(argv[2]);
         return finish("connect");
     }
-    if (argc == 3 && strcmp(argv[1], "--git-wt") == 0 && strncmp(argv[2], WT_ROOT, strlen(WT_ROOT)) == 0) {
+    if (argc == 4 && strcmp(argv[1], "--git-wt") == 0 && strncmp(argv[2], WT_ROOT, strlen(WT_ROOT)) == 0) {
         struct git_wt_paths paths;
         if (build_git_wt_paths(argv[2], &paths)) {
+            check_label(SANDBOX_LABEL);
+            check_verified(argv[3]);
             check_ids();
             check_only_std_fds();
             check_git_wt(&paths);
             return finish("git-wt");
         }
     }
-    fprintf(stderr, "usage: mw-sbx-probe --outer | mw-sbx-probe --inner user=N mnt=N pid=N net=N ipc=N uts=N | mw-sbx-probe --connect /run/mw-sbx/<dir>/<socket> | mw-sbx-probe --git-wt /data/work/wt/<id>\n");
+    if (argc == 2 && strcmp(argv[1], "--git-env") == 0) {
+        check_label(SANDBOX_LABEL);
+        check_verified("0");
+        check_no_git_config_env();
+        return finish("git-env");
+    }
+    fprintf(stderr, "usage: mw-sbx-probe --outer | mw-sbx-probe --inner user=N mnt=N pid=N net=N ipc=N uts=N | mw-sbx-probe --connect /run/mw-sbx/<dir>/<socket> <count> | mw-sbx-probe --git-wt /data/work/wt/<id> <count> | mw-sbx-probe --git-env\n");
     return 2;
 }

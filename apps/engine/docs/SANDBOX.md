@@ -26,23 +26,39 @@ a refused command without the sandbox; there is no plain-exec fallback.
 
 ## Spec (`MW_SBX_SPEC`)
 
-Lines `ro <path>`, `rw <path>`, `cwd <path>`, one space, empty lines ignored; at most 64 bind lines, one
-cwd, each line under 4096 bytes. A path must be absolute and canonical (no symlinks, `.`, `..`, `//`,
-trailing `/`, checked by the pinning below), not `/`, and not in `/proc`, `/sys`, `/dev`, `/run`, `/root`, `/boot`, `/tmp`
-or `/home`. Under `/data` only these trees are allowed: `/data/agents/<id>/workspace`,
-`/data/mcp-cwd/<id>`, `/data/work/wt/<id>`, `/data/work/repos/<id>`, `/data/sbx-home/<id>`,
+Lines `ro <path>`, `rw <path>`, `cwd <path>`, `env <NAME>`, one space, empty lines ignored; at most 64
+bind lines, one cwd, 64 env lines, each line under 4096 bytes. `env` is described under Environment below.
+A path must be absolute and canonical (no symlinks, `.`, `..`, `//`, trailing `/`, checked by the pinning
+below), not `/`, and not in `/proc`, `/sys`, `/dev`, `/run`, `/root`, `/boot`, `/tmp`, `/home` or `/var`
+(`/var/tmp` would be state shared across sandboxes). Under `/data` only these trees are allowed: `/data/agents/<id>/workspace`,
+`/data/mcp-cwd/<id>`, `/data/work/wt/<id>`, `/data/sbx-home/<id>`,
 `/data/mcp-packages`, `/data/shared`, `/data/tools/bin`, `/data/tools/everos-mcp`,
 `/data/tools/uv-python`. The `<id>` trees allow the segment and anything below it; the bare roots
-(`/data/work`, `/data/work/wt`, `/data/work/repos`, `/data/sbx-home`) stay refused. The roots are
-constants at the top of `mw-sbx.c`. Agent folders, `.env` files, connections and the databases stay out.
+(`/data/work`, `/data/work/wt`, `/data/sbx-home`) stay refused. The roots are
+constants at the top of `mw-sbx.c`. `/data/work/repos` is engine-only (BRUCE callermap item 2): the
+root and everything below it is refused for `ro`, `rw` and `cwd` with `path is engine-only`, checked
+before the `/data` allow-list. The shared clones there hold factory git and every job's history; jobs
+use standalone clones under `/data/work/wt`, so no coworker shape needs them. Agent folders, `.env` files, connections and the databases stay out.
 
 Bind order matters: bwrap applies the binds in spec order, so a later bind hides whatever an earlier
 one put at or below its path. A nested line must therefore come after its parent; a bind that sits at
 or below a later bind (including an exact duplicate) is refused as
 `mw-sbx: refused: spec: bind is shadowed by a later bind: <path>`.
 
-`rw` is refused under `/app`, `/data/tools`, `/data/mcp-packages`, `/usr/local` and `/etc` (`RO_ONLY`):
-the coworker may read the engine, the tools and the config, never change them.
+A nested bind (one that sits below an earlier bind) is refused unless its immediate parent directory, the
+path up to its last `/`, is exactly the path of an earlier bind:
+`mw-sbx: refused: spec: nested bind's parent is not a bind: <path>`. A bind below no other bind is
+exempt. The reason (BRUCE triage F2): the kernel refuses to rename a mountpoint (EBUSY) but not an
+ancestor of one. With `rw <wt>` then `ro <wt>/.git/objects/info`, the coworker can rename `.git/objects`
+away on the host tree, the ro mount goes with it, and a fresh `objects/info` takes its place, which an
+engine git outside the sandbox would then read. When the parent is itself a bind it is a mountpoint too,
+and by the same rule so is its parent, up to a top-level bind: no directory of the host tree between a
+nested bind and its top-level bind can be renamed. What sits above a top-level bind is bwrap's private
+root, not the host tree.
+
+`rw` is refused under `/app`, `/data/tools`, `/data/mcp-packages`, `/usr` and `/etc` (`RO_ONLY`): the
+coworker may read the engine, the tools, the system and the config, never change them. `/usr` covers
+`/usr/local` and the verifier in `/usr/local/libexec`.
 
 ### Source pinning (BRUCE ruling A on #1848 N1)
 
@@ -52,8 +68,8 @@ for a symlink between them and redirect the bind into another job's tree. `pin_s
 
 - refuses a relative path;
 - opens it with `openat2(AT_FDCWD, path, O_PATH|O_NOFOLLOW, RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS)`,
-  with no `O_CLOEXEC` because bwrap needs the fd. ENOSYS refuses (`openat2 is not available`), ELOOP
-  refuses (`path has a symlink component`), any other error refuses (`path does not resolve (<errno>)`).
+  with no `O_CLOEXEC` because bwrap needs the fd. ENOSYS or EPERM refuses (`openat2 is not available or
+  blocked (<errno>)`: EPERM is what a seccomp profile without `openat2` returns, LINUS N4), ELOOP refuses (`path has a symlink component`), any other error refuses (`path does not resolve (<errno>)`).
   There is no `realpath` and no fallback of any kind;
 - reads `/proc/self/fd/N` back and requires it to equal the spec path byte for byte (a buffer of
   `PATH_MAX + 1` that comes back full is a mismatch), else `path is not canonical`. `..` and `.` are
@@ -62,6 +78,10 @@ for a symlink between them and redirect the bind into another job's tree. `pin_s
   directory (the socket lives inside it, see below), every other `ro`/`rw` bind a directory or a regular
   file, a `cwd` path a directory. A trailing symlink is opened as the link itself by `O_NOFOLLOW` and is
   refused here, like a fifo, a device or a socket (`path type does not match the bind kind`);
+- for the egress kind only, refuses a directory owned by uid 10002 (`egress dir is owned by the sandbox
+  uid`) or with a group or other write bit (`egress dir is writable by group or others`): the engine
+  creates it `0750`, and a directory the coworker could write would let it plant a second socket (BRUCE
+  H-1 on #1849);
 - keeps the fd and its `st_dev`/`st_ino`. A `cwd` path (other than the literal `/tmp`) is pinned the same
   way and its fd is closed at once.
 
@@ -103,20 +123,38 @@ The engine binds a worktree `<wt>` under `/data/work/wt/` with this pattern, in 
 1. `rw <wt>`
 2. `rw <wt>/.git`: a bind on top of the first makes `.git` a mountpoint, so the coworker cannot rename
    or remove it (`rename` and `rmdir` fail with EBUSY) while it can still write inside it.
-3. `ro` for `<wt>/.git/config`, `<wt>/.git/hooks`, `<wt>/.git/info` and
-   `<wt>/.git/objects/info/alternates`: writes there fail with EROFS.
+3. `ro` for `<wt>/.git/config`, `<wt>/.git/hooks` and `<wt>/.git/info`: writes there fail with EROFS,
+   and their parent `.git` is a bind, so none of them can be renamed away.
+4. `rw <wt>/.git/objects`, then `ro <wt>/.git/objects/info` (a directory bind): git still writes objects,
+   `objects` cannot be renamed (EBUSY) and `objects/info`, which holds `alternates`, cannot be written,
+   renamed or replaced. The earlier `ro` file bind on `objects/info/alternates` is gone: its parent
+   `objects/info` was not a bind, so renaming it moved the ro file away (BRUCE triage F2), and the
+   parent rule above now refuses that line.
 
-A bind needs a source, so the engine pre-creates an empty `objects/info/alternates` file before the
-spawn. A gitlink `.git` (a file pointing elsewhere, not a directory) is refused by the engine. The C12.1
-selftest step (below) proves the EBUSY and EROFS results on the real kernel.
+A bind needs a source, so the engine makes sure `objects` and `objects/info` exist before the spawn. A
+gitlink `.git` (a file pointing elsewhere, not a directory) is refused by the engine. The C12.1 selftest
+step (below) proves the EBUSY and EROFS results on the real kernel.
 
 ## Environment
 
-The launcher builds a new environment for bwrap instead of passing its own: entries without `=` are
-dropped, so are names starting with `LD_` or `MALLOC_` and the names `GCONV_PATH`, `GLIBC_TUNABLES`,
-`LOCPATH`, `HOSTALIASES`, `RES_OPTIONS`, `LOCALDOMAIN`, `NLSPATH`, `TMPDIR`, `GETCONF_DIR`, `NIS_PATH`,
-`RESOLV_HOST_CONF` and `TZDIR`; then exactly one
-`TMPDIR=/tmp` is added. Matching is on the name (the bytes before the first `=`), so `XLD_PRELOAD` stays.
+The launcher builds a new environment for bwrap instead of passing its own. It keeps only `PATH`, `HOME`,
+`LANG`, `TERM`, `TZ`, names starting with `LC_`, and each name given by an `env <NAME>` spec line;
+everything else is dropped, so a secret in the engine's environment never reaches the sandbox unless the
+spec names it (BRUCE triage F3). Entries without `=` are dropped too. The deny list stays as a second
+filter on top of the keep list and as the refusal list for `env` lines: names starting with `LD_`,
+`MALLOC_`, `MW_SBX_` or `GIT_CONFIG`, and `GCONV_PATH`, `GLIBC_TUNABLES`, `LOCPATH`, `HOSTALIASES`, `RES_OPTIONS`,
+`LOCALDOMAIN`, `NLSPATH`, `TMPDIR`, `GETCONF_DIR`, `NIS_PATH`, `RESOLV_HOST_CONF`, `TZDIR` and
+`MW_SBX_VERIFIED`. Then exactly one `TMPDIR=/tmp` is added. Matching is on the whole name (the bytes
+before the first `=`), so `PATHX` and `XLD_PRELOAD` are dropped unless an `env` line names them.
+
+`env <NAME>`: NAME matches `[A-Za-z_][A-Za-z0-9_]*` (else `env name is not [A-Za-z_][A-Za-z0-9_]*`, which
+also refuses `env A B` and `env A=B`), appears once (else `env name is given twice`), is not on the deny
+list above (else `env name is not allowed`), and there are at most 64 such lines. The `MW_SBX_` prefix
+covers `MW_SBX_SPEC` and the verifier's marker, so neither can be passed in from outside. The
+`GIT_CONFIG` prefix (BRUCE callermap item 1, defence in depth) covers `GIT_CONFIG`, `GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`,
+`GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`: git config injected through the environment (such as a
+credential helper) never reaches the sandbox, even when an `env` line asks for it.
 bwrap here is not setuid, so glibc's secure-exec cleanup does not run for it or for the command; the
 scrub does not rely on the launcher's own startup cleanup either. `TMPDIR` is set explicitly because
 glibc's secure-exec strips it from the launcher (it has file caps), so the command would otherwise run
@@ -138,7 +176,8 @@ somewhere else. The verifier checks, inside the finished mount namespace and bef
 that every dest is the mount the launcher meant.
 
 Installed as `/usr/local/libexec/mw-sbx-verify`, a static binary, `root:root 0755`. The sandbox reaches it
-through the fixed `--ro-bind /usr /usr`; no spec line can bind `rw` over `/usr/local` (`RO_ONLY`). Before
+through the fixed `--ro-bind /usr /usr`; no spec line can bind `rw` at or below `/usr` (`RO_ONLY`), and a
+`ro` line there leaves it read-only. Before
 the exec of bwrap the launcher opens it `O_PATH|O_CLOEXEC|O_NOFOLLOW` and refuses (step `verify`) unless
 it is a regular file owned by `0:0` with no group or other write bit.
 
@@ -151,7 +190,8 @@ overflow), dest is absolute, then a literal `--` and at least one command word.
 For every bind, parent `rw` ones included, in order:
 
 1. open dest with `openat2(O_PATH|O_NOFOLLOW|O_CLOEXEC, RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS)`, so a
-   symlink in any component refuses (ENOSYS refuses too);
+   symlink in any component refuses (ENOSYS or EPERM refuses as `openat2 is not available or blocked
+   (<errno>)`);
 2. `statx(dest, AT_SYMLINK_NOFOLLOW)` and `statx(fd, "", AT_EMPTY_PATH)`: neither may be a symlink, and
    both must give `makedev(stx_dev_major, stx_dev_minor)` and `stx_ino` equal to the pinned source (a
    bind mount shares the source's superblock, so the host dev and inode are the in-sandbox ones);
@@ -161,10 +201,17 @@ For every bind, parent `rw` ones included, in order:
 5. close the fd.
 
 Any failure prints `mw-sbx: refused: verify: <detail>: <dest>` and exits 125 without running anything.
-Only after every bind passes does it `execvp` the command with the inherited environment; if that exec
+Only after every bind passes does it set `MW_SBX_VERIFIED=<count>` (the parsed count in canonical
+decimal, overwriting any value; a failing `setenv` refuses) and `execvp` the command with that
+environment; if that exec
 fails it prints `mw-sbx-verify: exec failed: <errno>` and exits 127, never 0. It leaves no fd of its own
 open. Either way a swap is caught before the command: bwrap dies with exit 1 when the fd and the dest it
 mounted differ, and the verifier exits 125 when the dest path no longer leads to that mount.
+
+The marker exists so the selftest can prove the launcher put the verifier in front of the command
+(LINUS N1): the launcher drops any incoming `MW_SBX_VERIFIED` (keep list, and the `MW_SBX_` deny prefix
+so `env` cannot name it), and the probe's `--inner`, `--connect`, `--git-wt` and `--git-env` modes fail unless it
+equals the expected bind count. A launcher that skipped the verifier fails every one of those steps.
 
 ## Selftest
 
@@ -174,26 +221,42 @@ verifier with count 0; the verifier execs, so the probe keeps its pid and pid 1 
 spawned with a fourth pipe so fd 3 is open in the launcher and the probe proves `close_range` worked.
 
 - Both: writes to `/proc/sysrq-trigger`, `/proc/sys/kernel/hostname`,
-  `/proc/sys/user/max_{user,mnt}_namespaces` fail; reads of `/proc/kcore` and the DMI table fail; fd 3 is
-  closed.
+  `/proc/sys/user/max_{user,mnt}_namespaces` fail; a read of `/proc/kcore` fails; fd 3 is closed. A
+  denial counts only when open, write or read fails with EACCES, EPERM or EROFS; any other errno (ENOENT
+  included) fails the check with its name, so a missing path can no longer pass as "denied" (BRUCE
+  triage F8).
+- AppArmor label: every probe mode reads `/proc/self/attr/current` (trailing newline or NUL trimmed) and
+  requires exactly `moldwright-engine (enforce)` in `--outer` and `moldwright-engine//mw-sbx (enforce)`
+  in `--inner`, `--connect`, `--git-wt` and `--git-env`. Without the engine profile (the docker-default CI control)
+  step A fails, so the selftest reports `sandbox: unavailable: the outer probe failed: apparmor label:
+  docker-default (enforce)`; a host that never moved the launcher into the child profile fails step B.
+- Outer only: a read of `/sys/firmware/dmi/tables/DMI` fails with a denial. A host with no DMI table
+  gets ENOENT and the selftest reports unavailable, fail closed.
+- Inner only: `/sys` does not exist (bwrap mounts none; stat must give ENOENT), and `MW_SBX_VERIFIED` is
+  `0`.
 - Inner: ids are 10002, all cap sets zero, NoNewPrivs 1, Seccomp 2, only fds 0-2, six new namespaces,
   pid 1 is `bwrap`, only `lo`, no TCP to 127.0.0.1:3000, nested `unshare(CLONE_NEWUSER)` fails. Step B
   is spawned with `LD_PRELOAD=/nonexistent.so`; the probe checks `LD_PRELOAD` and every `LD_*` name are
   gone and `TMPDIR` is `/tmp`.
 - Socket (step C, after B passes): the engine creates `/run/mw-sbx/selftest-<pid>-<hex>` and a node
   server on `egress.sock` in it that answers `k`, with the modes and group above, then runs
-  `mw-sbx -- mw-sbx-probe --connect <socket>` with `MW_SBX_SPEC=ro <dir>`. The probe checks it sees only
-  fds 0-2 (bwrap closed the bind fd), connects, reads `k`, and fails to create a file beside the socket. The directory is removed afterwards. If `/run/mw-sbx`
+  `mw-sbx -- mw-sbx-probe --connect <socket> 1` with `MW_SBX_SPEC=ro <dir>` (the last argument is the
+  bind count, counted from the spec). The probe checks the label, that `MW_SBX_VERIFIED` is `1`, that it
+  sees only fds 0-2 (bwrap closed the bind fd), connects, reads `k`, and fails to create a file beside the socket. The directory is removed afterwards. If `/run/mw-sbx`
   is missing or unusable the sandbox is unavailable (`selftest_failed`, the reason names the errno code).
 - Git worktree (step D, C12.1, after C passes): the engine creates `/data/work` and `/data/work/wt` if
   missing (`0750`, group 10002; existing ones are left as they are), then
-  `/data/work/wt/selftest-<pid>-<hex>` and its `.git` (`0770`, group 10002) and `.git/config` (`0660`,
-  group 10002), and runs `mw-sbx -- mw-sbx-probe --git-wt <wt>` with
-  `MW_SBX_SPEC=rw <wt>, rw <wt>/.git, ro <wt>/.git/config, cwd <wt>` (one per line). The probe checks it
-  sees only fds 0-2, creates
-  and removes a file in `<wt>` and in `.git`, then expects `rename` and `rmdir` of `.git` to fail with
-  EBUSY and opening `.git/config` for writing to fail with EROFS. The worktree is removed afterwards;
-  the parents stay.
+  `/data/work/wt/selftest-<pid>-<hex>`, its `.git`, `.git/objects` and `.git/objects/info` (`0770`, group
+  10002) and `.git/config` (`0660`, group 10002), and runs `mw-sbx -- mw-sbx-probe --git-wt <wt> 5` with
+  `MW_SBX_SPEC=rw <wt>, rw <wt>/.git, ro <wt>/.git/config, rw <wt>/.git/objects, ro
+  <wt>/.git/objects/info, cwd <wt>` (one per line; 5 is the bind count, counted from the spec). The probe
+  checks the label, that `MW_SBX_VERIFIED` is `5`, that it sees only fds 0-2, creates and removes a file
+  in `<wt>` and in `.git`, then expects `rename` of `.git`, `.git/objects` and `.git/objects/info` to a
+  sibling name and `rmdir` of `.git` to fail with EBUSY (any other result fails), and opening
+  `.git/config` for writing to fail with EROFS. Then, on the same worktree, `mw-sbx -- /bin/echo
+  MW-NESTED-RAN` with `MW_SBX_SPEC=rw <wt>, ro <wt>/.git/objects/info` must exit 125 with a
+  `mw-sbx: refused: spec: nested bind's parent is not a bind:` line and never print the marker. The
+  worktree is removed afterwards; the parents stay.
 - Swapped dest (step E, B2, after D passes): the engine creates `/data/work/wt/selftest-<pid>-<hex>`
   (`<seg>`) with a directory `real` and a symlink `link -> real`, reads the dev and inode of `<seg>` and
   `real` on the host, and runs `mw-sbx -- mw-sbx-verify 1 <flag> <dev>:<ino> <dest> -- /bin/echo <marker>`
@@ -206,20 +269,35 @@ spawned with a fourth pipe so fd 3 is open in the launcher and the probe proves 
   verifier exactly the expectations a swap would violate and proves it refuses them on the real kernel
   and mounts. It is an ordinary user command and can only make the verifier refuse itself. The control
   proves the refusals are not the outer verifier failing. The directory is removed afterwards.
+- Engine-only repos and git env (step F, after E passes): `mw-sbx -- /bin/echo MW-REPOS-RAN` with
+  `MW_SBX_SPEC=ro /data/work/repos/selftest-<pid>-<hex>`, then the same with `rw`, must each exit 125
+  with a `mw-sbx: refused: spec: path is engine-only:` line and never print the marker. Nothing is
+  created under `/data/work/repos`: the string policy refuses before the path is pinned. Then
+  `mw-sbx -- mw-sbx-probe --git-env` with an empty spec, spawned with `GIT_CONFIG_COUNT=1`,
+  `GIT_CONFIG_KEY_0=core.fsmonitor`, `GIT_CONFIG_VALUE_0=/bin/false` and
+  `GIT_CONFIG_PARAMETERS='core.fsmonitor=/bin/false'`: the probe checks the label, that
+  `MW_SBX_VERIFIED` is `0`, and that no environment name starts with `GIT_CONFIG` (it never prints a
+  value), then prints `mw-sbx-probe: PASS git-env`.
 
 `mw-sbx-test.c` runs during the image build (sandbox stage) and never reaches the runtime image; it
 needs no root, network or bwrap. It includes `mw-sbx.c` and `mw-sbx-verify.c` in one unit and replaces
 the `MW_SBX_OPENAT2` macro and `readlink`: paths under its own `mkdtemp` tree go to the real syscalls;
 the fake `/data`, `/run`, `/app` paths of the spec cases open a real placeholder there (a directory, or a
 regular file, fifo or socket when the last component is `file`, `fifo` or `sock`) and read back the
-lexically canonical form of the spec path, a component named `link` gives ELOOP and one named `enosys`
-gives ENOSYS. Each spec runs in a forked child: the accepted ones exit 0, the refused ones exit 125
+lexically canonical form of the spec path, a component named `link` gives ELOOP, one named `enosys`
+gives ENOSYS and one named `eperm` gives EPERM; `/` and its own tree use the real syscall, and the
+verifier goes through the same macro. Each spec runs in a forked child: the accepted ones exit 0, the refused ones exit 125
 with the refusal line. It also pins real paths on the real kernel (symlink component, trailing symlink,
-`//`, `/./`, trailing `/`, fifo, socket, a file for the egress and cwd kinds: refused; a directory and a
-file: accepted with matching dev:ino and an inheritable fd), runs the verifier's argv parser on valid and
-malformed argv, runs the verifier's per-bind check on the real tree (`/` accepted as a mount root; a
-plain directory, a symlink, a symlink component and a wrong inode refused), and checks the environment
-scrub against a fixed list.
+`//`, `/./`, trailing `/`, fifo, socket, a file for the egress and cwd kinds, a `0770` egress directory:
+refused; a directory and a file: accepted with matching dev:ino and an inheritable fd), runs the
+verifier's argv parser on valid and malformed argv, runs the verifier's per-bind check on the real tree
+(`/` accepted as a mount root; a plain directory, a symlink, a symlink component, a wrong inode, ENOSYS
+and EPERM refused), runs the verifier's `main` in a child twice (count 0 then `/bin/sh` checks
+`MW_SBX_VERIFIED` is `0` over a preset junk value; a wrong inode on `/` refuses with 125 and an `atexit`
+hook proves the marker was never set), and checks the environment scrub against fixed lists: the keep
+list alone, then with `env FOO` and `env XLD_PRELOAD` parsed from a spec and `LD_PRELOAD` forced into
+the name list to prove the deny list still drops it, and once more with `GIT_CONFIG_COUNT` forced in;
+every `GIT_CONFIG*` entry of the input is dropped in all three.
 
 It runs from a child of the engine, never as a `docker exec` command: runc still holds its own
 capabilities at that exec, which bypasses the file mode and lets a wrong setup pass.
@@ -231,11 +309,28 @@ capabilities at that exec, which bypasses the file mode and lets a wrong setup p
 
 ## AppArmor (`deploy/vps/apparmor/moldwright-engine`)
 
-docker-default with `deny mount` replaced by `mount`, `pivot_root` and `userns`. `abi <abi/4.0>` is
-required: without it the profile compiles in compat mode and `userns,` is not mediated at all. Beyond
-docker-default, only `/proc/sys/user/max_user_namespaces` is writable (bwrap `--disable-userns` writes it).
+One file, two profiles (BRUCE triage F4):
+
+- `moldwright-engine`, the container's profile: docker-default's `network`, `capability`, `file`, signal,
+  ptrace and deny rules, with no `mount`, `umount`, `pivot_root` or `userns`. node, git and every other
+  engine process run here and cannot mount or create a user namespace.
+- `moldwright-engine//mw-sbx`, a child profile nested in it, entered by
+  `/usr/local/libexec/mw-sbx cx -> mw-sbx,` (the exact path rule wins over `file,` for that one exec).
+  It adds `mount`, `umount`, `pivot_root` and `userns`. bwrap, the verifier and the user command are
+  exec'd from the launcher and stay in it through `file,` (inherit). It carries the same deny block.
+- Signals: the engine may send to the child, the child receives from the engine, from the runtimes like
+  the parent does, and from itself. ptrace: the engine may read and trace the child, the child may be
+  read and traced by the engine and by itself.
+
+`abi <abi/4.0>` is required: without it the profile compiles in compat mode and `userns,` is not mediated
+at all. Beyond docker-default, only `/proc/sys/user/max_user_namespaces` is writable (bwrap
+`--disable-userns` writes it). The `/proc/sys/kernel` write deny is `{[^s],s[^h],sh[^m]}**`: every name
+not starting with `shm` (docker-default's `{?,??,[^s][^h][^m]**}` let through names like `sched_*` or
+`threads-max`, BRUCE triage F7). The probe checks both labels (Selftest above).
 
 ## Seccomp (`deploy/vps/seccomp/moldwright-engine.json`)
 
 The moby default plus `mount`, `umount2`, `pivot_root`, and `clone`/`unshare` with namespace flags except
 `CLONE_NEWCGROUP` (and `CLONE_NEWTIME` for unshare). `clone3` stays ENOSYS so glibc falls back to `clone`.
+`socketcall` is removed (BRUCE triage F6): the 32-bit multiplexer would bypass the socket-family filter;
+nothing in the image is 32-bit.

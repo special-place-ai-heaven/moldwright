@@ -9,6 +9,10 @@ seccomp profile (`deploy/vps/seccomp/moldwright-engine.json`) and an AppArmor pr
 
 Nothing in the engine uses the sandbox yet. Enabling it now only makes the selftest pass.
 
+Recommendation (BRUCE triage F4): keep `deploy/vps/sandbox.yml` out of `COMPOSE_FILE` on the VPS until
+the engine wiring (PR-2) ships. While nothing calls the launcher, the profiles only widen what the
+container can do, for no benefit.
+
 ## One-time host step
 
 Load the AppArmor profile BEFORE adding the compose file, or the engine container will not start:
@@ -20,6 +24,22 @@ sudo aa-status | grep moldwright-engine
 ```
 
 Installing it under `/etc/apparmor.d` keeps it loaded after a reboot.
+
+## Deploying a changed profile
+
+The file holds two profiles: `moldwright-engine` for the container, and `moldwright-engine//mw-sbx`, which
+only the launcher enters and which alone may mount and create user namespaces. After pulling a change to
+`deploy/vps/apparmor/moldwright-engine`:
+
+```
+sudo install -m 0644 deploy/vps/apparmor/moldwright-engine /etc/apparmor.d/moldwright-engine
+sudo apparmor_parser -r /etc/apparmor.d/moldwright-engine
+sudo aa-status | grep moldwright-engine
+```
+
+`aa-status` must list both `moldwright-engine` and `moldwright-engine//mw-sbx` under the profiles in
+enforce mode. Then, if `sandbox.yml` is deployed, run the check below. It must print `sandbox: available`; the probe now fails unless it runs as `moldwright-engine (enforce)` and,
+inside the sandbox, as `moldwright-engine//mw-sbx (enforce)`.
 
 ## Compose
 
