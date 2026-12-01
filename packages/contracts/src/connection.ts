@@ -95,7 +95,7 @@ export type ConnectionsList = z.infer<typeof connectionsListSchema>
 export const createConnectionSchema = z.object({
     name: z.string().min(1),
     provider: providerSchema,
-    models: z.array(z.string()).default([]),
+    models: z.array(z.string()).optional(),
     baseUrl: connectionBaseUrlSchema.optional(),
     extraModels: z.array(z.string()).default([]),
     contextWindow: z.number().int().positive().nullable().optional(),

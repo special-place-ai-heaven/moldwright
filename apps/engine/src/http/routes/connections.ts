@@ -60,7 +60,7 @@ connectionRoutes.post('/probe', async c => {
 
 connectionRoutes.post('/', async c => {
     const body = createConnectionSchema.parse(await c.req.json())
-    const connection = await createConnection(body.models.length ? body : { ...body, models: DEFAULT_CONNECTION_MODELS[body.provider] })
+    const connection = await createConnection({ ...body, models: body.models ?? DEFAULT_CONNECTION_MODELS[body.provider] })
     await Promise.all([readCliModelsBeforeAdopting(connection), refreshProviderCatalog(connection)])
     await adoptBoxDefault(connection)
     announceConnected(connection)

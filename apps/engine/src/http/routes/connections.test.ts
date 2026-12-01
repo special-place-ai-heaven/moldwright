@@ -112,10 +112,14 @@ describe('connections API', () => {
         expect(Object.keys(await readEnvFile(connectionEnvPath(created.id)))).toEqual(['CLAUDE_CODE_OAUTH_TOKEN'])
     })
 
-    it('offers the default models of the provider when created with none, and keeps a list it was given', async () => {
-        const bare = (await (await post('/', { name: 'Bare', provider: 'claude', models: [], keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-secret' } })).json()) as Summary
-        expect(bare.models).toEqual(DEFAULT_CONNECTION_MODELS.claude)
-        expect((await createClaude()).models).toEqual(['opus', 'sonnet'])
+    it('stores the provider defaults when models is absent, an explicit empty list as empty, and clears on a PATCH with none', async () => {
+        const absent = (await (await post('/', { name: 'Absent', provider: 'claude', keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-secret' } })).json()) as Summary
+        expect(absent.models).toEqual(DEFAULT_CONNECTION_MODELS.claude)
+        const custom = (await (await post('/', { name: 'Local', provider: 'custom', baseUrl: 'http://127.0.0.1:9/v1' })).json()) as Summary
+        expect(custom.models).toEqual([])
+        const empty = (await (await post('/', { name: 'Empty', provider: 'claude', models: [], keys: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-secret' } })).json()) as Summary
+        expect(empty.models).toEqual([])
+        expect(((await (await patch(`/${absent.id}`, { models: [] })).json()) as Summary).models).toEqual([])
     })
 
     it('reports a connection with no credential as not connected', async () => {
