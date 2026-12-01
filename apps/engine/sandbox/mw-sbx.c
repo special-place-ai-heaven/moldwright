@@ -24,6 +24,7 @@
 #define SBX_HOME_ROOT "/data/sbx-home/"
 #define EGRESS_ROOT "/run/mw-sbx/"
 #define MAX_BINDS 64
+#define MAX_ENV_NAMES 64
 #define MAX_LINE 4096
 #define FIRST_BIND_FD 3
 
@@ -50,12 +51,14 @@ static const char *const FIXED_ARGS[] = {
 };
 #define FIXED_COUNT (sizeof FIXED_ARGS / sizeof FIXED_ARGS[0])
 
-static const char *const FORBIDDEN_TREES[] = { "/proc", "/sys", "/dev", "/run", "/root", "/boot", "/tmp", "/home" };
-static const char *const RO_ONLY[] = { "/app", "/data/tools", "/data/mcp-packages", "/usr/local", "/etc" };
+static const char *const FORBIDDEN_TREES[] = { "/proc", "/sys", "/dev", "/run", "/root", "/boot", "/tmp", "/home", "/var" };
+static const char *const RO_ONLY[] = { "/app", "/data/tools", "/data/mcp-packages", "/usr", "/etc" };
 static const char *const DATA_ALLOWED[] = { "/data/mcp-packages", "/data/shared", "/data/tools/bin", "/data/tools/everos-mcp", "/data/tools/uv-python" };
 static const char *const DATA_SEGMENT_ROOTS[] = { "/data/mcp-cwd/", WT_ROOT, REPOS_ROOT, SBX_HOME_ROOT };
-static const char *const ENV_DROPPED_PREFIXES[] = { "LD_", "MALLOC_" };
-static const char *const ENV_DROPPED_NAMES[] = { "GCONV_PATH", "GLIBC_TUNABLES", "LOCPATH", "HOSTALIASES", "RES_OPTIONS", "LOCALDOMAIN", "NLSPATH", "TMPDIR", "GETCONF_DIR", "NIS_PATH", "RESOLV_HOST_CONF", "TZDIR" };
+static const char *const ENV_DROPPED_PREFIXES[] = { "LD_", "MALLOC_", "MW_SBX_" };
+static const char *const ENV_DROPPED_NAMES[] = { "GCONV_PATH", "GLIBC_TUNABLES", "LOCPATH", "HOSTALIASES", "RES_OPTIONS", "LOCALDOMAIN", "NLSPATH", "TMPDIR", "GETCONF_DIR", "NIS_PATH", "RESOLV_HOST_CONF", "TZDIR", "MW_SBX_VERIFIED" };
+static const char *const ENV_KEPT_NAMES[] = { "PATH", "HOME", "LANG", "TERM", "TZ" };
+#define ENV_KEPT_PREFIX "LC_"
 static char SBX_TMPDIR_ENTRY[] = "TMPDIR=/tmp";
 static const char *const NAMESPACES[] = { "user", "mnt", "pid", "net", "ipc", "uts" };
 #define NS_COUNT (sizeof NAMESPACES / sizeof NAMESPACES[0])
@@ -68,6 +71,11 @@ struct bind {
     int fd;
     dev_t dev;
     ino_t ino;
+};
+
+struct env_names {
+    size_t count;
+    const char *names[MAX_ENV_NAMES];
 };
 
 static __attribute__((noreturn)) void refuse(const char *step, const char *detail) {
@@ -156,7 +164,7 @@ static int pin_source(const char *path, enum pin_kind kind, struct stat *st) {
     int fd = (int)MW_SBX_OPENAT2(path, &how);
     if (fd < 0) {
         int err = errno;
-        if (err == ENOSYS) refuse_path("openat2 is not available", path);
+        if (err == ENOSYS || err == EPERM) refuse_path_errno("openat2 is not available or blocked", path, err);
         if (err == ELOOP) refuse_path("path has a symlink component", path);
         refuse_path_errno("path does not resolve", path, err);
     }
@@ -170,10 +178,61 @@ static int pin_source(const char *path, enum pin_kind kind, struct stat *st) {
     if (strcmp(target, path) != 0) refuse_path("path is not canonical", path);
     if (fstat(fd, st) != 0) refuse_path_errno("path fd does not stat", path, errno);
     if (!type_matches(st->st_mode, kind)) refuse_path("path type does not match the bind kind", path);
+    if (kind == PIN_EGRESS && st->st_uid == SBX_UID) refuse_path("egress dir is owned by the sandbox uid", path);
+    if (kind == PIN_EGRESS && (st->st_mode & 022)) refuse_path("egress dir is writable by group or others", path);
     return fd;
 }
 
-static size_t parse_spec(char *spec, struct bind *binds, const char **cwd) {
+static int env_name_denied(const char *name, size_t name_len) {
+    for (size_t i = 0; i < sizeof ENV_DROPPED_PREFIXES / sizeof ENV_DROPPED_PREFIXES[0]; i++) {
+        size_t len = strlen(ENV_DROPPED_PREFIXES[i]);
+        if (name_len >= len && memcmp(name, ENV_DROPPED_PREFIXES[i], len) == 0) return 1;
+    }
+    for (size_t i = 0; i < sizeof ENV_DROPPED_NAMES / sizeof ENV_DROPPED_NAMES[0]; i++) {
+        if (name_len == strlen(ENV_DROPPED_NAMES[i]) && memcmp(name, ENV_DROPPED_NAMES[i], name_len) == 0) return 1;
+    }
+    return 0;
+}
+
+static int is_name_char(char c, int first) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || (!first && c >= '0' && c <= '9');
+}
+
+static void add_env_name(const char *name, struct env_names *env) {
+    for (const char *c = name; c == name || *c != '\0'; c++) {
+        if (!is_name_char(*c, c == name)) refuse_path("env name is not [A-Za-z_][A-Za-z0-9_]*", name);
+    }
+    if (env_name_denied(name, strlen(name))) refuse_path("env name is not allowed", name);
+    for (size_t i = 0; i < env->count; i++) {
+        if (strcmp(env->names[i], name) == 0) refuse_path("env name is given twice", name);
+    }
+    if (env->count == MAX_ENV_NAMES) refuse("spec", "too many env lines");
+    env->names[env->count++] = name;
+}
+
+static int parent_is_bound(const struct bind *binds, size_t index) {
+    const char *path = binds[index].path;
+    size_t parent_len = (size_t)(strrchr(path, '/') - path);
+    for (size_t j = 0; j < index; j++) {
+        if (strlen(binds[j].path) == parent_len && strncmp(binds[j].path, path, parent_len) == 0) return 1;
+    }
+    return 0;
+}
+
+static void check_nesting(const struct bind *binds, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        for (size_t j = i + 1; j < count; j++) {
+            if (is_under(binds[i].path, binds[j].path)) refuse_path("bind is shadowed by a later bind", binds[i].path);
+        }
+    }
+    for (size_t i = 0; i < count; i++) {
+        int nested = 0;
+        for (size_t j = 0; j < i && !nested; j++) nested = is_under(binds[i].path, binds[j].path);
+        if (nested && !parent_is_bound(binds, i)) refuse_path("nested bind's parent is not a bind", binds[i].path);
+    }
+}
+
+static size_t parse_spec(char *spec, struct bind *binds, const char **cwd, struct env_names *env) {
     size_t count = 0;
     int has_cwd = 0;
     char *line = spec;
@@ -202,17 +261,15 @@ static size_t parse_spec(char *spec, struct bind *binds, const char **cwd) {
                 }
                 *cwd = line + 4;
                 has_cwd = 1;
+            } else if (strncmp(line, "env ", 4) == 0) {
+                add_env_name(line + 4, env);
             } else {
-                refuse("spec", "line is not ro, rw or cwd followed by one path");
+                refuse("spec", "line is not ro, rw or cwd followed by one path, or env followed by one name");
             }
         }
         line = next;
     }
-    for (size_t i = 0; i < count; i++) {
-        for (size_t j = i + 1; j < count; j++) {
-            if (is_under(binds[i].path, binds[j].path)) refuse_path("bind is shadowed by a later bind", binds[i].path);
-        }
-    }
+    check_nesting(binds, count);
     if (strcmp(*cwd, "/tmp") != 0) {
         int bound = 0;
         for (size_t i = 0; i < count && !bound; i++) bound = is_under(*cwd, binds[i].path);
@@ -221,28 +278,32 @@ static size_t parse_spec(char *spec, struct bind *binds, const char **cwd) {
     return count;
 }
 
-static int env_entry_dropped(const char *entry) {
-    const char *eq = strchr(entry, '=');
-    if (!eq) return 1;
-    size_t name_len = (size_t)(eq - entry);
-    for (size_t i = 0; i < sizeof ENV_DROPPED_PREFIXES / sizeof ENV_DROPPED_PREFIXES[0]; i++) {
-        size_t len = strlen(ENV_DROPPED_PREFIXES[i]);
-        if (name_len >= len && memcmp(entry, ENV_DROPPED_PREFIXES[i], len) == 0) return 1;
+static int env_name_kept(const char *name, size_t name_len, const struct env_names *extra) {
+    if (name_len >= strlen(ENV_KEPT_PREFIX) && memcmp(name, ENV_KEPT_PREFIX, strlen(ENV_KEPT_PREFIX)) == 0) return 1;
+    for (size_t i = 0; i < sizeof ENV_KEPT_NAMES / sizeof ENV_KEPT_NAMES[0]; i++) {
+        if (name_len == strlen(ENV_KEPT_NAMES[i]) && memcmp(name, ENV_KEPT_NAMES[i], name_len) == 0) return 1;
     }
-    for (size_t i = 0; i < sizeof ENV_DROPPED_NAMES / sizeof ENV_DROPPED_NAMES[0]; i++) {
-        if (name_len == strlen(ENV_DROPPED_NAMES[i]) && memcmp(entry, ENV_DROPPED_NAMES[i], name_len) == 0) return 1;
+    for (size_t i = 0; i < extra->count; i++) {
+        if (name_len == strlen(extra->names[i]) && memcmp(name, extra->names[i], name_len) == 0) return 1;
     }
     return 0;
 }
 
-static char **scrubbed_environ(char *const *env) {
+static int env_entry_dropped(const char *entry, const struct env_names *extra) {
+    const char *eq = strchr(entry, '=');
+    if (!eq) return 1;
+    size_t name_len = (size_t)(eq - entry);
+    return !env_name_kept(entry, name_len, extra) || env_name_denied(entry, name_len);
+}
+
+static char **scrubbed_environ(char *const *env, const struct env_names *extra) {
     size_t count = 0;
     while (env && env[count]) count++;
     char **scrubbed = calloc(count + 2, sizeof *scrubbed);
     if (!scrubbed) refuse_errno("env");
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
-        if (!env_entry_dropped(env[i])) scrubbed[n++] = env[i];
+        if (!env_entry_dropped(env[i], extra)) scrubbed[n++] = env[i];
     }
     scrubbed[n] = SBX_TMPDIR_ENTRY;
     return scrubbed;
@@ -319,7 +380,8 @@ int main(int argc, char **argv) {
     struct bind binds[MAX_BINDS];
     size_t bind_count = 0;
     const char *cwd = "/tmp";
-    if (run) bind_count = parse_spec(spec, binds, &cwd);
+    struct env_names kept = { 0, { NULL } };
+    if (run) bind_count = parse_spec(spec, binds, &cwd, &kept);
 
     char ns_args[NS_COUNT][64];
     if (selftest) {
@@ -372,6 +434,6 @@ int main(int argc, char **argv) {
     }
     args[n] = NULL;
 
-    execve(BWRAP, (char *const *)args, scrubbed_environ(environ));
+    execve(BWRAP, (char *const *)args, scrubbed_environ(environ, &kept));
     refuse_errno("exec_bwrap");
 }

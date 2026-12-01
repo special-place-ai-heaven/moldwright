@@ -24,6 +24,7 @@ ssize_t readlink(const char *restrict path, char *restrict buf, size_t size);
 
 static char fixture_root[FIXTURE_PATH_MAX];
 static char fixture_dir[FIXTURE_PATH_MAX];
+static char fixture_group_writable[FIXTURE_PATH_MAX];
 static char fixture_sub[FIXTURE_PATH_MAX];
 static char fixture_file[FIXTURE_PATH_MAX];
 static char fixture_fifo[FIXTURE_PATH_MAX];
@@ -80,7 +81,7 @@ static void forget_fake(long fd) {
 }
 
 static long mw_test_openat2(const char *path, struct open_how *how) {
-    if (is_under(path, fixture_root)) {
+    if (is_under(path, fixture_root) || strcmp(path, "/") == 0) {
         long fd = syscall(SYS_openat2, AT_FDCWD, path, how, sizeof *how);
         forget_fake(fd);
         return fd;
@@ -91,6 +92,10 @@ static long mw_test_openat2(const char *path, struct open_how *how) {
     }
     if (has_component(path, "enosys")) {
         errno = ENOSYS;
+        return -1;
+    }
+    if (has_component(path, "eperm")) {
+        errno = EPERM;
         return -1;
     }
     long fd = syscall(SYS_openat2, AT_FDCWD, placeholder_for(path), how, sizeof *how);
@@ -138,6 +143,10 @@ static const char *const ACCEPTED[] = {
     "rw /data/work/wt/a\nrw /data/work/wt/ab",
     "rw /data/work/wt/ab\nrw /data/work/wt/a",
     "ro /data/work/wt/a\nrw /data/work/wt/a/.git",
+    "rw /data/work/wt/a\nrw /data/work/wt/a/.git\nro /data/work/wt/a/.git/config\nro /data/work/wt/a/.git/hooks\nro /data/work/wt/a/.git/info\nrw /data/work/wt/a/.git/objects\nro /data/work/wt/a/.git/objects/info\ncwd /data/work/wt/a",
+    "rw /data/work/wt/a\nrw /data/work/wt/ab\nrw /data/work/wt/ab/c",
+    "ro /usr",
+    "env FOO\nenv _x9\nrw /data/work/wt/a",
 };
 
 static const char *const SHADOWED[] = {
@@ -165,6 +174,11 @@ static const char *const REFUSED[] = {
     "rw /etc",
     "rw /usr/local",
     "rw /usr/local/bin",
+    "rw /usr",
+    "rw /usr/bin",
+    "rw /var",
+    "ro /var",
+    "ro /var/tmp",
     "rw /data/tools/bin",
     "rw /data/mcp-packages",
     "rw /data/work/wt",
@@ -195,8 +209,30 @@ static const struct expected_refusal PIN_REFUSED[] = {
     { "ro /run/mw-sbx/sock", "path type does not match the bind kind" },
     { "rw /data/work/wt/fifo", "path type does not match the bind kind" },
     { "ro /data/work/wt/a/sock", "path type does not match the bind kind" },
-    { "rw /data/work/wt/enosys", "openat2 is not available" },
+    { "rw /data/work/wt/enosys", "openat2 is not available or blocked (ENOSYS)" },
+    { "rw /data/work/wt/eperm", "openat2 is not available or blocked (EPERM)" },
     { "rw /data/work/wt/a\ncwd /data/work/wt/a/file", "path type does not match the bind kind" },
+};
+
+#define NESTED_REFUSAL "nested bind's parent is not a bind"
+#define ENV_NAME_REFUSAL "env name is not [A-Za-z_][A-Za-z0-9_]*"
+#define ENV_DENIED_REFUSAL "env name is not allowed"
+
+static const struct expected_refusal RULE_REFUSED[] = {
+    { "rw /data/work/wt/a\nro /data/work/wt/a/.git/objects/info", NESTED_REFUSAL },
+    { "rw /data/work/wt/a\nro /data/work/wt/a/.git/config", NESTED_REFUSAL },
+    { "rw /data/work/wt/a\nrw /data/work/wt/a/.git\nro /data/work/wt/a/.git/objects/info", NESTED_REFUSAL },
+    { "ro /etc\nro /etc/a/b", NESTED_REFUSAL },
+    { "env LD_PRELOAD", ENV_DENIED_REFUSAL },
+    { "env MALLOC_CHECK_", ENV_DENIED_REFUSAL },
+    { "env TMPDIR", ENV_DENIED_REFUSAL },
+    { "env MW_SBX_VERIFIED", ENV_DENIED_REFUSAL },
+    { "env MW_SBX_SPEC", ENV_DENIED_REFUSAL },
+    { "env 1BAD", ENV_NAME_REFUSAL },
+    { "env A B", ENV_NAME_REFUSAL },
+    { "env A=B", ENV_NAME_REFUSAL },
+    { "env ", ENV_NAME_REFUSAL },
+    { "env FOO\nenv FOO", "env name is given twice" },
 };
 
 static int failed;
@@ -281,7 +317,8 @@ static void parse_child(const void *arg) {
     struct bind binds[MAX_BINDS];
     memset(binds, 0, sizeof binds);
     const char *cwd = "/tmp";
-    parse_spec(copy, binds, &cwd);
+    struct env_names env = { 0, { NULL } };
+    parse_spec(copy, binds, &cwd, &env);
 }
 
 static void run_case(const char *spec, int expected, const char *needle) {
@@ -376,18 +413,29 @@ static void verify_bind_cases(void) {
     verify_bind_case("verify bind refuse", through_link, fixture_sub, 0, 0, "dest has a symlink component");
     verify_bind_case("verify bind refuse", fixture_dir, fixture_dir, 0, 1, "does not match the pinned source");
     verify_bind_case("verify bind refuse", "/", "/", 0, 1, "does not match the pinned source");
+    verify_bind_case("verify bind refuse", "/x/enosys", "/", 0, 0, "openat2 is not available or blocked (ENOSYS)");
+    verify_bind_case("verify bind refuse", "/x/eperm", "/", 0, 0, "openat2 is not available or blocked (EPERM)");
 }
 
-static void env_case(void) {
+static void env_case(const char *spec, const char *unchecked_name, const char *const *expected, size_t expected_count) {
     char *input[] = {
         "PATH=/usr/bin", "LD_PRELOAD=/nonexistent.so", "LD_LIBRARY_PATH=/x", "LD_AUDIT=/x", "GCONV_PATH=/x",
         "GLIBC_TUNABLES=x", "LOCPATH=/x", "MALLOC_ARENA_MAX=1", "MALLOC_CHECK_=3", "HOSTALIASES=/x",
         "RES_OPTIONS=x", "LOCALDOMAIN=x", "NLSPATH=/x", "TMPDIR=/evil", "LD_BROKEN", "HOME=/h",
-        "XLD_PRELOAD=keep", "GETCONF_DIR=/x", "NIS_PATH=x", "RESOLV_HOST_CONF=/x", "TZDIR=/x", NULL,
+        "XLD_PRELOAD=keep", "GETCONF_DIR=/x", "NIS_PATH=x", "RESOLV_HOST_CONF=/x", "TZDIR=/x", "LANG=C",
+        "LC_ALL=C", "TERM=xterm", "TZ=UTC", "FOO=1", "SECRET_TOKEN=x", "MW_SBX_VERIFIED=9", "PATHX=/x", "PATH", NULL,
     };
-    static const char *const expected[] = { "PATH=/usr/bin", "HOME=/h", "XLD_PRELOAD=keep", "TMPDIR=/tmp" };
-    size_t expected_count = sizeof expected / sizeof expected[0];
-    char **out = scrubbed_environ(input);
+    char *copy = strdup(spec);
+    if (!copy) {
+        report(0, "env", spec, "strdup failed");
+        return;
+    }
+    struct bind binds[MAX_BINDS];
+    struct env_names env = { 0, { NULL } };
+    const char *cwd = "/tmp";
+    parse_spec(copy, binds, &cwd, &env);
+    if (unchecked_name) env.names[env.count++] = unchecked_name;
+    char **out = scrubbed_environ(input, &env);
     size_t n = 0;
     int same = 1;
     for (; out[n]; n++) {
@@ -395,7 +443,57 @@ static void env_case(void) {
     }
     if (n != expected_count) same = 0;
     free(out);
-    report(same, "env", "scrubbed_environ", same ? "" : "output differs from PATH, HOME, XLD_PRELOAD, TMPDIR=/tmp");
+    free(copy);
+    report(same, "env", spec, same ? "" : "scrubbed_environ output differs from the expected list");
+}
+
+static void env_cases(void) {
+    static const char *const kept[] = { "PATH=/usr/bin", "HOME=/h", "LANG=C", "LC_ALL=C", "TERM=xterm", "TZ=UTC", "TMPDIR=/tmp" };
+    static const char *const named[] = { "PATH=/usr/bin", "HOME=/h", "XLD_PRELOAD=keep", "LANG=C", "LC_ALL=C", "TERM=xterm", "TZ=UTC", "FOO=1", "TMPDIR=/tmp" };
+    env_case("", NULL, kept, sizeof kept / sizeof kept[0]);
+    env_case("env FOO\nenv XLD_PRELOAD", "LD_PRELOAD", named, sizeof named / sizeof named[0]);
+}
+
+static char too_many_env[(MAX_ENV_NAMES + 1) * 8];
+
+static void too_many_env_case(void) {
+    size_t used = 0;
+    for (int i = 0; i <= MAX_ENV_NAMES; i++) used += (size_t)snprintf(too_many_env + used, sizeof too_many_env - used, "env E%d\n", i);
+    run_case(too_many_env, 125, "too many env lines");
+}
+
+struct verify_main_case {
+    char **argv;
+    const char *preset;
+};
+
+static void exit_if_marker_set(void) {
+    if (getenv(VERIFIED_ENV)) _exit(124);
+}
+
+static void verify_main_child(const void *arg) {
+    const struct verify_main_case *main_case = arg;
+    int argc = 0;
+    while (main_case->argv[argc]) argc++;
+    if (main_case->preset) setenv(VERIFIED_ENV, main_case->preset, 1);
+    else if (unsetenv(VERIFIED_ENV) != 0 || atexit(exit_if_marker_set) != 0) _exit(97);
+    _exit(mw_verify_main(argc, main_case->argv));
+}
+
+static void verify_marker_cases(void) {
+    char *set_argv[] = { "mw-sbx-verify", "0", "--", "/bin/sh", "-c", "test \"$MW_SBX_VERIFIED\" = 0", NULL };
+    struct verify_main_case set_case = { set_argv, "junk" };
+    check_child("verify marker set", "0 -- sh -c test MW_SBX_VERIFIED = 0", verify_main_child, &set_case, 0, NULL);
+    struct stat st;
+    if (stat("/", &st) != 0) {
+        report(0, "verify marker unset", "/", strerror(errno));
+        return;
+    }
+    char id[48];
+    snprintf(id, sizeof id, "%llu:%llu", (unsigned long long)st.st_dev, (unsigned long long)st.st_ino + 1);
+    char *refused_argv[] = { "mw-sbx-verify", "1", "rw", id, "/", "--", "/bin/sh", "-c", "exit 0", NULL };
+    struct verify_main_case refused_case = { refused_argv, NULL };
+    check_child("verify marker unset", "1 rw <wrong id> / -- sh", verify_main_child, &refused_case, 125, "does not match the pinned source");
 }
 
 static int fixture_path(char out[FIXTURE_PATH_MAX], const char *name) {
@@ -419,9 +517,10 @@ static int make_socket(const char *path) {
 static int setup_fixtures(void) {
     snprintf(fixture_root, sizeof fixture_root, "/tmp/mw-sbx-test.XXXXXX");
     if (!mkdtemp(fixture_root)) return 0;
-    if (!fixture_path(fixture_dir, "d") || !fixture_path(fixture_sub, "d/x") || !fixture_path(fixture_file, "f")
+    if (!fixture_path(fixture_dir, "d") || !fixture_path(fixture_group_writable, "gw") || !fixture_path(fixture_sub, "d/x") || !fixture_path(fixture_file, "f")
         || !fixture_path(fixture_fifo, "q") || !fixture_path(fixture_sock, "s") || !fixture_path(fixture_link, "sl")) return 0;
     if (mkdir(fixture_dir, 0700) != 0 || mkdir(fixture_sub, 0700) != 0) return 0;
+    if (mkdir(fixture_group_writable, 0700) != 0 || chmod(fixture_group_writable, 0770) != 0) return 0;
     int fd = open(fixture_file, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
     if (fd < 0) return 0;
     close(fd);
@@ -434,6 +533,7 @@ static void cleanup_fixtures(void) {
     unlink(fixture_sock);
     unlink(fixture_fifo);
     unlink(fixture_file);
+    rmdir(fixture_group_writable);
     rmdir(fixture_sub);
     rmdir(fixture_dir);
     rmdir(fixture_root);
@@ -454,6 +554,8 @@ static void pin_cases(void) {
     pin_case("/f", PIN_EGRESS, 125, "path type does not match the bind kind");
     pin_case("/f", PIN_CWD, 125, "path type does not match the bind kind");
     pin_case("/missing", PIN_TREE, 125, "path does not resolve");
+    pin_case("/d", PIN_EGRESS, 0, NULL);
+    pin_case("/gw", PIN_EGRESS, 125, "egress dir is writable by group or others");
 }
 
 static void spec_cases(void) {
@@ -461,6 +563,8 @@ static void spec_cases(void) {
     for (size_t i = 0; i < sizeof REFUSED / sizeof REFUSED[0]; i++) run_case(REFUSED[i], 125, NULL);
     for (size_t i = 0; i < sizeof SHADOWED / sizeof SHADOWED[0]; i++) run_case(SHADOWED[i], 125, SHADOWED_REFUSAL);
     for (size_t i = 0; i < sizeof PIN_REFUSED / sizeof PIN_REFUSED[0]; i++) run_case(PIN_REFUSED[i].spec, 125, PIN_REFUSED[i].needle);
+    for (size_t i = 0; i < sizeof RULE_REFUSED / sizeof RULE_REFUSED[0]; i++) run_case(RULE_REFUSED[i].spec, 125, RULE_REFUSED[i].needle);
+    too_many_env_case();
 }
 
 int MW_SBX_TEST_MAIN(void) {
@@ -473,7 +577,8 @@ int MW_SBX_TEST_MAIN(void) {
     pin_cases();
     verify_parser_cases();
     verify_bind_cases();
-    env_case();
+    verify_marker_cases();
+    env_cases();
     cleanup_fixtures();
     if (failed) {
         printf("mw-sbx-test: FAIL %d of %d\n", failed, failed + passed);

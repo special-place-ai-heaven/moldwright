@@ -36,6 +36,8 @@ const ECHO_PATH = '/bin/echo'
 const VERIFY_REFUSAL_PREFIX = 'mw-sbx: refused: verify: '
 const SWAP_OK_MARKER = 'MW-SWAP-OK'
 const SWAP_RAN_MARKER = 'MW-SWAP-RAN'
+const NESTED_RAN_MARKER = 'MW-NESTED-RAN'
+const NESTED_REFUSAL_PREFIX = "mw-sbx: refused: spec: nested bind's parent is not a bind: "
 const BIND_FD_UNSUPPORTED = /^bwrap: Unknown option --(ro-)?bind-fd/
 const STEP_TIMEOUT_SECONDS = 15
 const MS_PER_SECOND = 1000
@@ -74,27 +76,46 @@ const INNER_STEP: Step = {
     env: { LD_PRELOAD: '/nonexistent.so' },
 }
 
+function bindCount(spec: string): string {
+    return String(spec.split('\n').filter(line => line.startsWith('ro ') || line.startsWith('rw ')).length)
+}
+
 function socketStep(dir: string, socketPath: string): Step {
+    const spec = `ro ${dir}`
     return {
         name: 'the unix socket step',
         prefix: 'socket',
         command: LAUNCHER_PATH,
-        args: ['--', PROBE_PATH, '--connect', socketPath],
+        args: ['--', PROBE_PATH, '--connect', socketPath, bindCount(spec)],
         stdio: ['ignore', 'pipe', 'pipe'],
         passLine: 'mw-sbx-probe: PASS connect',
-        env: { MW_SBX_SPEC: `ro ${dir}` },
+        env: { MW_SBX_SPEC: spec },
     }
 }
 
 function gitWorktreeStep(wt: string): Step {
+    const spec = [`rw ${wt}`, `rw ${wt}/.git`, `ro ${wt}/.git/config`, `rw ${wt}/.git/objects`, `ro ${wt}/.git/objects/info`, `cwd ${wt}`].join('\n')
     return {
         name: 'the git worktree step',
         prefix: 'gitwt',
         command: LAUNCHER_PATH,
-        args: ['--', PROBE_PATH, '--git-wt', wt],
+        args: ['--', PROBE_PATH, '--git-wt', wt, bindCount(spec)],
         stdio: ['ignore', 'pipe', 'pipe'],
         passLine: 'mw-sbx-probe: PASS git-wt',
-        env: { MW_SBX_SPEC: `rw ${wt}\nrw ${wt}/.git\nro ${wt}/.git/config\ncwd ${wt}` },
+        env: { MW_SBX_SPEC: spec },
+    }
+}
+
+function unboundParentStep(wt: string): Step {
+    return {
+        name: 'the unbound parent step',
+        prefix: 'nested',
+        command: LAUNCHER_PATH,
+        args: ['--', ECHO_PATH, NESTED_RAN_MARKER],
+        stdio: ['ignore', 'pipe', 'pipe'],
+        passLine: NESTED_RAN_MARKER,
+        env: { MW_SBX_SPEC: `rw ${wt}\nro ${wt}/.git/objects/info` },
+        refusal: { stderrPrefix: NESTED_REFUSAL_PREFIX, forbiddenLine: NESTED_RAN_MARKER },
     }
 }
 
@@ -246,10 +267,12 @@ async function prepareGitWorktree(wt: string): Promise<void> {
     await ensureWorkParent(WT_ROOT, uid)
     const gitDir = join(wt, '.git')
     const config = join(gitDir, 'config')
-    await mkdir(wt, { mode: WT_DIR_MODE })
-    await setCoworkerGroup(wt, WT_DIR_MODE, uid)
-    await mkdir(gitDir, { mode: WT_DIR_MODE })
-    await setCoworkerGroup(gitDir, WT_DIR_MODE, uid)
+    const objects = join(gitDir, 'objects')
+    const objectsInfo = join(objects, 'info')
+    for (const dir of [wt, gitDir, objects, objectsInfo]) {
+        await mkdir(dir, { mode: WT_DIR_MODE })
+        await setCoworkerGroup(dir, WT_DIR_MODE, uid)
+    }
     await writeFile(config, GIT_CONFIG_CONTENT, { mode: WT_FILE_MODE, flag: 'wx' })
     await setCoworkerGroup(config, WT_FILE_MODE, uid)
 }
@@ -262,9 +285,13 @@ async function runGitWorktreeStep(): Promise<SelftestResult> {
         } catch (err) {
             return setupFailed('the git worktree selftest dir could not be prepared', err)
         }
-        const step = gitWorktreeStep(wt)
-        const result = await runStep(step)
-        return stepResult(step, result, outputOf(step, result))
+        const output: string[] = []
+        for (const step of [gitWorktreeStep(wt), unboundParentStep(wt)]) {
+            const result = await runStep(step)
+            output.push(...outputOf(step, result))
+            if (!stepPassed(step, result)) return stepResult(step, result, output)
+        }
+        return { passed: true, output }
     } finally {
         await rm(wt, { recursive: true, force: true })
     }

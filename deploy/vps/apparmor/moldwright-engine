@@ -7,22 +7,21 @@ profile moldwright-engine flags=(attach_disconnected,mediate_deleted) {
   network,
   capability,
   file,
-  umount,
-  mount,
-  pivot_root,
-  userns,
+
+  /usr/local/libexec/mw-sbx cx -> mw-sbx,
 
   signal (receive) peer=unconfined,
   signal (receive) peer=runc,
   signal (receive) peer=crun,
   signal (receive) peer=docker-default,
   signal (send,receive) peer=moldwright-engine,
+  signal (send) peer=moldwright-engine//mw-sbx,
 
   deny @{PROC}/* w,
   deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,
   deny @{PROC}/sys/{[^ku],u[^s],us[^e],use[^r],user[^/]}** w,
   deny @{PROC}/sys/user/{[^m],m[^a],ma[^x],max[^_],max_[^u],max_u[^s],max_us[^e],max_use[^r],max_user[^_],max_user_[^n],max_user_n[^a],max_user_na[^m],max_user_nam[^e],max_user_name[^s],max_user_names[^p],max_user_namesp[^a],max_user_namespa[^c],max_user_namespac[^e],max_user_namespace[^s],max_user_namespaces?}** w,
-  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,
+  deny @{PROC}/sys/kernel/{[^s],s[^h],sh[^m]}** w,
   deny @{PROC}/sysrq-trigger rwklx,
   deny @{PROC}/kcore rwklx,
 
@@ -36,4 +35,44 @@ profile moldwright-engine flags=(attach_disconnected,mediate_deleted) {
   deny /sys/kernel/security/** rwklx,
 
   ptrace (trace,read,tracedby,readby) peer=moldwright-engine,
+  ptrace (read,trace) peer=moldwright-engine//mw-sbx,
+
+  profile mw-sbx flags=(attach_disconnected,mediate_deleted) {
+    #include <abstractions/base>
+
+    network,
+    capability,
+    file,
+    umount,
+    mount,
+    pivot_root,
+    userns,
+
+    signal (receive) peer=unconfined,
+    signal (receive) peer=runc,
+    signal (receive) peer=crun,
+    signal (receive) peer=docker-default,
+    signal (receive) peer=moldwright-engine,
+    signal (send,receive) peer=moldwright-engine//mw-sbx,
+
+    deny @{PROC}/* w,
+    deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,
+    deny @{PROC}/sys/{[^ku],u[^s],us[^e],use[^r],user[^/]}** w,
+    deny @{PROC}/sys/user/{[^m],m[^a],ma[^x],max[^_],max_[^u],max_u[^s],max_us[^e],max_use[^r],max_user[^_],max_user_[^n],max_user_n[^a],max_user_na[^m],max_user_nam[^e],max_user_name[^s],max_user_names[^p],max_user_namesp[^a],max_user_namespa[^c],max_user_namespac[^e],max_user_namespace[^s],max_user_namespaces?}** w,
+    deny @{PROC}/sys/kernel/{[^s],s[^h],sh[^m]}** w,
+    deny @{PROC}/sysrq-trigger rwklx,
+    deny @{PROC}/kcore rwklx,
+
+    deny /sys/[^f]*/** wklx,
+    deny /sys/f[^s]*/** wklx,
+    deny /sys/fs/[^c]*/** wklx,
+    deny /sys/fs/c[^g]*/** wklx,
+    deny /sys/fs/cg[^r]*/** wklx,
+    deny /sys/firmware/** rwklx,
+    deny /sys/devices/virtual/powercap/** rwklx,
+    deny /sys/kernel/security/** rwklx,
+
+    ptrace (readby,tracedby) peer=moldwright-engine,
+    ptrace (trace,read,tracedby,readby) peer=moldwright-engine//mw-sbx,
+  }
 }
