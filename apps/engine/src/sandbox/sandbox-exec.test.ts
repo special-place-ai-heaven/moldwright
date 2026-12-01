@@ -323,6 +323,36 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(readdirSync(runRoot)).toEqual([])
     })
 
+    it('refuses a stdio MCP server whose command line carries URL credentials, naming the server only (F199-5)', async () => {
+        const server = { name: 'pg', command: '/bin/sh', args: ['-c', 'exit 0', 'postgres://u:pw@db.example/x'], env: {}, headers: {} }
+        const refusal = opener({ status: available, launcher: passthroughLauncher })({ agent, kind: 'mcp', mcpServer: server })
+        try {
+            await expect(refusal).rejects.toThrow(/server "pg"/)
+            await expect(refusal).rejects.not.toThrow(/pw@/)
+        } finally {
+            await refusal.then(sandbox => sandbox.close(), () => {})
+        }
+        expect(readdirSync(runRoot)).toEqual([])
+    })
+
+    it('drops an env value equal to a short value held under a secret name, and keeps it under a benign name (F-201)', async () => {
+        const envOf = async (agentEnv: Record<string, string>) => {
+            const sandbox = await opener({ status: available, launcher: passthroughLauncher })({ agent: { ...agent, env: agentEnv }, kind: 'mcp', mcpServer: { name: 'pin', command: '/bin/sh', args: ['-c', 'exit 0'], env: {}, headers: {} } })
+            try {
+                const env = sandbox.env({ PLAIN: 'pin123', AROUND: 'xpin123x' })
+                return { env, lines: specLines(env) }
+            } finally {
+                await sandbox.close()
+            }
+        }
+        const secretNamed = await envOf({ DOOR_TOKEN: 'pin123' })
+        expect(secretNamed.env.PLAIN).toBeUndefined()
+        expect(secretNamed.lines).not.toContain('env PLAIN')
+        expect(secretNamed.env.AROUND).toBe('xpin123x')
+        const benign = await envOf({ DOOR_SETTING: 'pin123' })
+        expect(benign.env.PLAIN).toBe('pin123')
+    })
+
     it('refuses before spawning when more than 64 names would need an env line', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const many = Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`D9_NAME_${index}`, 'x']))
