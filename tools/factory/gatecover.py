@@ -320,11 +320,28 @@ def _strs(node, size=None):
 
 
 SHAPES = {"GATE_CHECKS": lambda v: isinstance(v, ast.Tuple) and all(_strs(e, 2) for e in v.elts), "GATEBASE_REQUIRED": _strs}
+GATE_LISTS = ("GATE_CHECKS", "GATEBASE_REQUIRED")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def addonly(root, base, entries):
+    try:
+        old = _constants(os.path.join(base, "gate.py"), GATE_LISTS)
+        with open(os.path.join(base, "gatefiles.json"), encoding="utf-8") as fh:
+            old["gatefiles.json"] = json.load(fh)["files"]
+        new = dict(_constants(os.path.join(root, "tools/factory/gate.py"), GATE_LISTS), **{"gatefiles.json": entries})
+        gone = [(k, x) for k in GATE_LISTS + ("gatefiles.json",) for x in old[k]
+                if x not in new[k] and (k != "gatefiles.json" or os.path.lexists(os.path.join(root, x)))]
+    except Exception as e:
+        return ["add-only: the base or head lists are unreadable: %s: %s" % (type(e).__name__, e)]
+    return ["add-only: %s in the base %s is missing at head" % (x, k) for k, x in gone]
+
+
 
 
 def ratchet(root):
     try:
-        c = _constants(os.path.join(root, "tools/factory/gate.py"), ("GATE_CHECKS", "GATEBASE_REQUIRED"))
+        c = _constants(os.path.join(root, "tools/factory/gate.py"), GATE_LISTS)
         want = sorted({wf for _, wf in c["GATE_CHECKS"]})
         got = sorted(c["GATEBASE_REQUIRED"])
     except Exception as e:
@@ -332,7 +349,7 @@ def ratchet(root):
     return [] if got == want else ["gate.py: GATEBASE_REQUIRED %s != GATE_CHECKS workflows %s" % (got, want)]
 
 
-def check(root):
+def check(root, base=HERE):
     files, problems = closure(root)
     problems += ratchet(root)
     with open(os.path.join(root, "tools/factory/gatefiles.json"), encoding="utf-8") as fh:
@@ -342,6 +359,8 @@ def check(root):
     problems += ["%s: in the gate closure but not in gatefiles.json" % f for f in sorted(files - listed)]
     problems += ["%s: is a symlink; gate files must be regular files" % f for f in sorted(files | listed) if _linked(root, f)]
     problems += ["%s: listed in gatefiles.json but missing" % f for f in sorted(listed) if not os.path.isfile(os.path.join(root, f))]
+    if os.path.realpath(base) != os.path.realpath(os.path.join(root, "tools/factory")):
+        problems += addonly(root, base, entries)
     return problems
 
 
