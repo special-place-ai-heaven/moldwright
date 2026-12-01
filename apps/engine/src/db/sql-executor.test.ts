@@ -376,6 +376,25 @@ describe('shared table ownership on the restricted connection', () => {
         await expect(asAlice('DROP TABLE alice_counter')).resolves.toMatchObject({ statements: 1 })
     })
 
+    it('ownership changes only through real table changes', async () => {
+        const alice = coworkerTools('alice')
+        const owners = async () => new Map([...(await tablePolicies(await getSharedDb()))].map(([name, policy]) => [name, policy.owner]))
+        expect(await run(alice, 'shared_db_execute', { sql: 'CREATE TABLE owned2 (v TEXT)' })).toMatch(/^OK/)
+        expect(await run(alice, 'shared_db_execute', { sql: "SELECT 'drop table owned2.zz' AS a, 'create table ghost (x)' AS b, 'alter table owned2 rename to moved' AS c" })).toMatch(/^OK/)
+        expect((await owners()).get('owned2')).toBe('alice')
+        expect((await owners()).has('ghost')).toBe(false)
+        expect((await owners()).has('moved')).toBe(false)
+
+        expect(await run(alice, 'shared_db_execute', { sql: 'ALTER TABLE owned2 RENAME TO owned3' })).toMatch(/^OK/)
+        expect(await run(alice, 'shared_db_execute', { statements: [{ sql: 'CREATE TABLE staging (v TEXT)' }, { sql: 'ALTER TABLE staging RENAME TO final_table' }, { sql: 'ALTER TABLE final_table RENAME COLUMN v TO w' }] })).toMatch(/^OK/)
+        const afterRename = await owners()
+        expect([afterRename.get('owned3'), afterRename.get('final_table')]).toEqual(['alice', 'alice'])
+        expect([afterRename.has('owned2'), afterRename.has('staging')]).toEqual([false, false])
+
+        expect(await run(alice, 'shared_db_execute', { sql: 'DROP TABLE owned3' })).toMatch(/^OK/)
+        expect((await owners()).has('owned3')).toBe(false)
+    })
+
     it('a coworker cannot become owner of an existing shared table by recreating it', async () => {
         const { runExecute } = await import('./sql-executor.js')
         const asBob = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'bob' } })
