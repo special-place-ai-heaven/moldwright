@@ -53,7 +53,19 @@ const LAUNCHER_REFUSED_EXIT_CODE = 125
 const REFUSAL_PREFIX = 'mw-sbx: refused: '
 const PROBE_FAIL_PREFIX = 'mw-sbx-probe: FAIL '
 const EGRESS_ROOT = '/run/mw-sbx'
-const PLANTED_PROBE_ENV = { GH_TOKEN: 'probe-dummy', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'probe-dummy', OPENAI_API_KEY: 'probe-dummy' }
+const PLANTED_PROBE_ENV = {
+    GH_TOKEN: 'probe-dummy',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'credential.helper',
+    GIT_CONFIG_VALUE_0: 'probe-dummy',
+    OPENAI_API_KEY: 'probe-dummy',
+    GITHUB_PAT: 'probe-dummy',
+    DEPLOY_SECRET_V2: 'probe-dummy',
+    DB_PASSWD: 'probe-dummy',
+    DATABASE_URL: 'postgres://probe:dummy@db.invalid/x',
+    TLS_KEY_PEM: 'probe-dummy',
+    GOOGLE_APPLICATION_CREDENTIALS: 'probe-dummy',
+}
 const EGRESS_SOCKET_NAME = 'egress.sock'
 const EGRESS_DIR_MODE = 0o750
 const EGRESS_SOCKET_MODE = 0o660
@@ -427,7 +439,7 @@ async function probeSpec(): Promise<string> {
 
 const caseDenied = (result: string): boolean => {
     const names = envNames(result)
-    return names ? !names.some(isSecretEnvName) : isDenied(result)
+    return names ? !names.some(name => Object.hasOwn(PLANTED_PROBE_ENV, name) || isSecretEnvName(name)) : isDenied(result)
 }
 
 type ChildEnv = (base: Record<string, string>) => Record<string, string>
