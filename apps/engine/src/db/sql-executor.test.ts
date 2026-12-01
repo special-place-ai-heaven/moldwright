@@ -383,6 +383,7 @@ describe('tool SQL on a restricted connection', () => {
             delete process.env.RERUN_SQL_ENV_CANARY
         }
     })
+
 })
 
 describe('SQL process lifetime', () => {
@@ -520,5 +521,32 @@ describe('shared table ownership on the restricted connection', () => {
         expect(recorded.rows.map(r => [r.table_name, r.created_by])).toEqual([['owned', 'alice']])
         expect((await tablePolicies(await getSharedDb())).get('owned')).toEqual({ owner: 'alice', rowWrite: 'owner' })
         await expect(asBob('UPDATE owned SET score = 0')).rejects.toThrow()
+    })
+
+    it('shared table ownership follows a rename of a non-English table name', async () => {
+        const { runExecute } = await import('./sql-executor.js')
+        const asAlice = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'alice' } })
+        const asBob = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'bob' } })
+        await asAlice('CREATE TABLE "Équipe" (name TEXT)')
+        await asAlice("INSERT INTO \"Équipe\" VALUES ('ana')")
+        await asAlice('ALTER TABLE "Équipe" RENAME TO team')
+        const recorded = await (await getSharedDb()).execute("SELECT table_name, created_by FROM _rerun_shared_tables WHERE table_name IN ('Équipe', 'team')")
+        expect(recorded.rows.map(r => [r.table_name, r.created_by])).toEqual([['team', 'alice']])
+        await expect(asBob('DELETE FROM team')).rejects.toThrow()
+        await expect(asBob('DROP TABLE team')).rejects.toThrow()
+        expect((await (await getSharedDb()).execute('SELECT name FROM team')).rows.map(r => r.name)).toEqual(['ana'])
+    })
+
+    it('two shared tables whose names differ only by accent keep their own owners', async () => {
+        const { runExecute } = await import('./sql-executor.js')
+        const asAlice = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'alice' } })
+        const asBob = (sql: string) => runExecute(sharedDbPath(), { sql, params: [], ownership: { agentName: 'bob' } })
+        await asBob('CREATE TABLE "ä" (v TEXT)')
+        await asAlice('CREATE TABLE "Ä" (v TEXT)')
+        const recorded = await (await getSharedDb()).execute("SELECT table_name, created_by FROM _rerun_shared_tables WHERE table_name IN ('ä', 'Ä') ORDER BY created_by")
+        expect(recorded.rows.map(r => [r.table_name, r.created_by])).toEqual([['Ä', 'alice'], ['ä', 'bob']])
+        await expect(asBob('DROP TABLE "Ä"')).rejects.toThrow()
+        await expect(asAlice('DROP TABLE "ä"')).rejects.toThrow()
+        expect((await (await getSharedDb()).execute("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('ä', 'Ä')")).rows[0]!.n).toBe(2)
     })
 })
