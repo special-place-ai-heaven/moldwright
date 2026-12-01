@@ -130,6 +130,35 @@ describe('tool SQL on a restricted connection', () => {
         expect(await run(agent, 'db_query', { sql: 'SELECT count(*) AS n FROM sales WHERE region = "north"' })).toBe('1 row(s)\n[{"n":2}]')
     })
 
+    it('date keywords and JSON operators work in tool SQL', async () => {
+        const out = await run(agent, 'db_query', {
+            sql: `SELECT typeof(current_timestamp) AS ts, length(current_date) AS d, length(current_time) AS t, '{"a":{"b":2}}' -> '$.a' AS obj, '{"a":{"b":2}}' ->> '$.a.b' AS val`,
+        })
+        expect(out).toBe('1 row(s)\n[{"ts":"text","d":10,"t":8,"obj":"{\\"b\\":2}","val":2}]')
+        expect(await run(agent, 'db_execute', { sql: `SELECT '{"a":1}' ->> 'a' AS v, current_date AS d` })).toMatch(/^OK/)
+    })
+
+    it('an insert into a table with a CURRENT_TIMESTAMP default works', async () => {
+        await (await getAgentDb('hardened')).execute('CREATE TABLE stamped (note TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)')
+        expect(await run(agent, 'db_execute', { sql: "INSERT INTO stamped (note) VALUES ('first')" })).toMatch(/^OK, 1 statement\(s\), 1 row\(s\) affected/)
+        expect(await run(agent, 'db_query', { sql: 'SELECT note, created_at IS NOT NULL AS stamped FROM stamped' })).toBe('1 row(s)\n[{"note":"first","stamped":1}]')
+    })
+
+    it('an existing full-text table keeps working', async () => {
+        await (await getAgentDb('hardened')).execute('CREATE VIRTUAL TABLE notes USING fts5(title, body)')
+        expect(await run(agent, 'db_execute', { sql: "INSERT INTO notes (title, body) VALUES ('a', 'hello world'), ('b', 'other text')" })).toMatch(/^OK/)
+        expect(
+            await run(agent, 'db_query', {
+                sql: "SELECT title, bm25(notes) < 0 AS scored, highlight(notes, 1, '[', ']') AS h, snippet(notes, 1, '[', ']', '...', 4) AS s FROM notes WHERE notes MATCH 'hello'",
+            })
+        ).toBe('1 row(s)\n[{"title":"a","scored":1,"h":"[hello] world","s":"[hello] world"}]')
+        expect(await run(agent, 'db_execute', { sql: "UPDATE notes SET body = 'goodbye world' WHERE title = 'a'" })).toMatch(/^OK, 1 statement\(s\), 1 row\(s\) affected/)
+        expect(await run(agent, 'db_query', { sql: "SELECT title FROM notes WHERE notes MATCH 'goodbye'" })).toBe('1 row(s)\n[{"title":"a"}]')
+        expect(await run(agent, 'db_execute', { sql: "DELETE FROM notes WHERE title = 'b'" })).toMatch(/^OK, 1 statement\(s\), 1 row\(s\) affected/)
+        expect(await run(agent, 'db_query', { sql: 'SELECT title, body FROM notes' })).toBe('1 row(s)\n[{"title":"a","body":"goodbye world"}]')
+        expect(await run(agent, 'db_execute', { sql: 'CREATE VIRTUAL TABLE more_notes USING fts5(body)' })).toMatch(/^Execution failed: /)
+    })
+
     it('ordinary schema changes still work', async () => {
         const steps = [
             'CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE, done INTEGER DEFAULT 0)',
