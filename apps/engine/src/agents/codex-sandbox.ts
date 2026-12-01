@@ -7,7 +7,8 @@ import { syncCodexAuth } from '../connections/codex-auth.js'
 import { COWORKER_GID } from '../datadir/coworker-user.js'
 import { writeFileAtomic } from '../lib/atomic-write.js'
 import { codexCommand } from '../runtime/codex-cli.js'
-import { projectCodexHome, writeBackCodexHome } from '../sandbox/codex-home.js'
+import type { RunLineage } from '../runtime/context.js'
+import { ensureCodexHome, projectCodexHome, writeBackCodexHome } from '../sandbox/codex-home.js'
 import { launcherFailure, openSandbox, PRELUDE_ARGV, type OpenSandbox } from '../sandbox/sandbox-exec.js'
 import { BRIDGE_SERVER_NAME, type LoadedAgent } from './types.js'
 
@@ -61,16 +62,17 @@ async function ensureWrapper(content: string): Promise<string> {
     return path
 }
 
-async function openCodexSpawn(agent: LoadedAgent, base: Record<string, string>, bridgePorts: number[], open: OpenSandbox): Promise<CodexSpawn> {
+async function openCodexSpawn(agent: LoadedAgent, base: Record<string, string>, bridgePorts: number[], open: OpenSandbox, lineage?: RunLineage): Promise<CodexSpawn> {
     const connection = agent.resolved.connection ?? null
-    const codexHome = await projectCodexHome(agent.id, connection)
-    const sandbox = await open({ agent, kind: 'codex', codexHome, bridgePorts })
+    const codexHome = await ensureCodexHome(agent.id, connection)
+    const sandbox = await open({ agent, kind: 'codex', codexHome, bridgePorts, lineage })
     const close = async (): Promise<void> => {
         await sandbox.close()
         await writeBackCodexHome(agent.id, connection)
         await syncCodexAuth(connection)
     }
     try {
+        await projectCodexHome(agent.id, connection)
         const { cmd, args } = codexCommand()
         const codexPath = await ensureWrapper(wrapperScript(sandbox.command, cmd, args))
         const env = sandbox.env(base)
@@ -145,19 +147,19 @@ function deferredModel(provider: string, modelId: string, acquire: () => Promise
     }
 }
 
-export function sandboxedCodexExec(agent: LoadedAgent, modelId: string, settings: CodexExecSettings, base: Record<string, string>, open: OpenSandbox = openSandbox): LanguageModelV3 {
+export function sandboxedCodexExec(agent: LoadedAgent, modelId: string, settings: CodexExecSettings, base: Record<string, string>, lineage?: RunLineage, open: OpenSandbox = openSandbox): LanguageModelV3 {
     const acquire = async (): Promise<Spawned> => {
-        const spawn = await openCodexSpawn(agent, base, [], open)
+        const spawn = await openCodexSpawn(agent, base, [], open, lineage)
         return { model: createCodexExec({ defaultSettings: { ...settings, ...spawn.settings, outputLastMessageFile: NO_LAST_MESSAGE_FILE } })(modelId), close: spawn.close }
     }
     return deferredModel('codex-cli', modelId, acquire, true)
 }
 
-async function startAppServer(agent: LoadedAgent, modelId: string, settings: CodexAppServerSettings, base: Record<string, string>, open: OpenSandbox): Promise<Spawned> {
+async function startAppServer(agent: LoadedAgent, modelId: string, settings: CodexAppServerSettings, base: Record<string, string>, open: OpenSandbox, lineage?: RunLineage): Promise<Spawned> {
     const bridge = settings.mcpServers?.[BRIDGE_SERVER_NAME] as SdkMcpServer | undefined
     const local = bridge ? await createLocalMcpServer({ name: bridge.name, tools: bridge.tools }) : undefined
     try {
-        const spawn = await openCodexSpawn(agent, base, local ? [local.port] : [], open)
+        const spawn = await openCodexSpawn(agent, base, local ? [local.port] : [], open, lineage)
         const mcpServers = { ...settings.mcpServers, ...(local ? { [BRIDGE_SERVER_NAME]: local.config } : {}) }
         const provider = createCodexAppServer({ defaultSettings: { ...settings, ...spawn.settings, mcpServers } })
         const close = async (): Promise<void> => {
@@ -172,10 +174,10 @@ async function startAppServer(agent: LoadedAgent, modelId: string, settings: Cod
     }
 }
 
-export function sandboxedCodexAppServer(agent: LoadedAgent, modelId: string, settings: CodexAppServerSettings, base: Record<string, string>, open: OpenSandbox = openSandbox): Spawned {
+export function sandboxedCodexAppServer(agent: LoadedAgent, modelId: string, settings: CodexAppServerSettings, base: Record<string, string>, lineage?: RunLineage, open: OpenSandbox = openSandbox): Spawned {
     let started: Promise<Spawned> | undefined
     const acquire = async (): Promise<Spawned> => {
-        started ??= startAppServer(agent, modelId, settings, base, open)
+        started ??= startAppServer(agent, modelId, settings, base, open, lineage)
         try {
             return await started
         } catch (err) {

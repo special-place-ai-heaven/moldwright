@@ -548,7 +548,7 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
         if (pinnedApiRoute && !await isCurrentApiRoute(pinnedApiRoute)) throw noUsableConnection(connection?.id, model)
         updateInvoked = connection ? forInvokedCredential(connection) : undefined
         spawnToken = claudeTokenOf(connection)
-        const resolvedModel = resolveModel(agent, undefined, tools, mcpServers, { system: systemText, screenshots: id => ctx.screenshots?.get(id), sessionId, goal: goalOption, compactAt, onCompact, handover, labels: sessionLabels({ agentId: agent.id, agentName: agent.config.name, sessionId, runId: run.id, jobRef: ctx.lineage?.jobRef, branch: ctx.lineage?.branch, copyIndex: ctx.lineage?.copyIndex }) })
+        const resolvedModel = resolveModel(agent, undefined, tools, mcpServers, { system: systemText, screenshots: id => ctx.screenshots?.get(id), sessionId, goal: goalOption, compactAt, onCompact, handover, lineage: ctx.lineage, labels: sessionLabels({ agentId: agent.id, agentName: agent.config.name, sessionId, runId: run.id, jobRef: ctx.lineage?.jobRef, branch: ctx.lineage?.branch, copyIndex: ctx.lineage?.copyIndex }) })
         closeModel = resolvedModel.close
         contextUsage = resolvedModel.contextUsage
         if (offersQuickReplies(agent.config)) quickReplies = resolvedModel.quickReplies

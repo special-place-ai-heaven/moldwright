@@ -117,6 +117,8 @@ beforeAll(async () => {
     mkdirSync(resolve(dataDir, 'sbx-home'), { recursive: true })
     mkdirSync(connectionHome, { recursive: true })
     writeFileSync(resolve(workspaceDir(AGENT_ID), 'shot.png'), 'png')
+    mkdirSync(workspaceDir(JOB_AGENT_ID), { recursive: true })
+    writeFileSync(resolve(workspaceDir(JOB_AGENT_ID), 'shot.png'), 'png')
 })
 
 beforeEach(() => {

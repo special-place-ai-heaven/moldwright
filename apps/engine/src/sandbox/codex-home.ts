@@ -86,12 +86,17 @@ async function ensureDir(path: string, mode?: number): Promise<void> {
     if (mode !== undefined) await chmod(path, mode)
 }
 
-export async function projectCodexHome(agentId: string, connection: CodexConnection): Promise<string> {
+export async function ensureCodexHome(agentId: string, connection: CodexConnection): Promise<string> {
+    const home = projectedCodexHome(agentId, connectionIdOf(connection))
+    await ensureDir(sbxHomeDir(agentId), AGENT_HOME_MODE)
+    await ensureDir(home)
+    return home
+}
+
+export async function projectCodexHome(agentId: string, connection: CodexConnection): Promise<void> {
     const connectionId = connectionIdOf(connection)
     const home = projectedCodexHome(agentId, connectionId)
     const connectionAuth = codexAuthPath(connectionId, connection?.codexGeneration)
-    await ensureDir(sbxHomeDir(agentId), AGENT_HOME_MODE)
-    await ensureDir(home)
     await withConnectionLock(connectionId, async () => {
         await writeBack(home, connectionAuth)
         const current = await readAuth(connectionAuth)
@@ -100,7 +105,6 @@ export async function projectCodexHome(agentId: string, connection: CodexConnect
         await writeSecret(join(home, 'config.toml'), CODEX_CONFIG)
     })
     if (!(await prepareSandboxRoot(home))) throw new SandboxUnavailableError('permissions_not_prepared')
-    return home
 }
 
 export async function writeBackCodexHome(agentId: string, connection: CodexConnection): Promise<void> {

@@ -44,6 +44,7 @@ import { agentProcessEnv } from './process-env.js'
 import { trustRefusal } from './everos-allowlist.js'
 import { BRIDGE_SERVER_NAME, CLI_PROVIDERS, type LoadedAgent } from './types.js'
 import { hubCallerHeaders } from '../runtime/hub.js'
+import type { RunLineage } from '../runtime/context.js'
 import type { StoredScreenshot } from '../runtime/screenshots.js'
 
 export { CLI_PROVIDERS }
@@ -242,9 +243,9 @@ export function codexMcpConfig(tools?: ToolSet, mcpServers: McpServer[] = []): R
 
 export type GoalOption = { goal: RunGoal; record: (v: GoalVerdict) => Promise<void>; hook?: ReturnType<typeof goalStopHook> }
 
-export type CliModelOptions = { system?: string; claudeTools?: readonly string[]; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; goal?: GoalOption; compactAt?: CompactPoint }
+export type CliModelOptions = { system?: string; claudeTools?: readonly string[]; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint }
 
-export type ResolveModelOptions = { system?: string; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; goal?: GoalOption; compactAt?: CompactPoint; onCompact?: CompactListener; handover?: HandoverTarget }
+export type ResolveModelOptions = { system?: string; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint; onCompact?: CompactListener; handover?: HandoverTarget }
 
 function oneShotSessionId(agent: LoadedAgent, options?: { sessionId?: string }): string {
     return options?.sessionId ?? `${agent.id}:one-shot`
@@ -302,7 +303,7 @@ function claudeProvider(agent: LoadedAgent, model: string, tools?: ToolSet, mcpS
                 ANTHROPIC_API_KEY: undefined,
                 CLAUDE_CODE_OAUTH_SCOPES: auth.CLAUDE_CODE_OAUTH_SCOPES,
             },
-            spawnClaudeCodeProcess: sandboxedClaudeSpawn(() => openSandbox({ agent, kind: 'claude' }), { ...agentSafeEnv(agentEnv), ...claudeEnv, ...scopes }),
+            spawnClaudeCodeProcess: sandboxedClaudeSpawn(() => openSandbox({ agent, kind: 'claude', lineage: options.lineage }), { ...agentSafeEnv(agentEnv), ...claudeEnv, ...scopes }),
             ...(options.system !== undefined ? { systemPrompt: options.system } : {}),
             ...(allowedTools.length ? { mcpServers: servers, allowedTools } : {}),
             ...(Object.keys(toolAliases).length ? { toolAliases } : {}),
@@ -334,14 +335,14 @@ function codexConfirmGate(agent: LoadedAgent): LanguageModelMiddleware {
     }
 }
 
-function codexExecModel(agent: LoadedAgent, model: string, labels?: Record<string, string>) {
+function codexExecModel(agent: LoadedAgent, model: string, labels?: Record<string, string>, lineage?: RunLineage) {
     const settings: CodexExecSettings = {
         approvalMode: 'never',
         sandboxMode: 'danger-full-access',
         skipGitRepoCheck: true,
         configOverrides: { ...CODEX_HARNESS_OVERRIDES, instructions: CODEX_ONE_SHOT_INSTRUCTIONS },
     }
-    return sandboxedCodexExec(agent, model, settings, codexSpawnEnv(agent, labels))
+    return sandboxedCodexExec(agent, model, settings, codexSpawnEnv(agent, labels), lineage)
 }
 
 function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers: McpServer[] = [], options: CliModelOptions = {}) {
@@ -363,7 +364,7 @@ function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet,
         },
         mcpServers: codexMcpConfig(tools, mcpServers),
     }
-    return sandboxedCodexAppServer(agent, model, settings, codexSpawnEnv(agent, options.labels))
+    return sandboxedCodexAppServer(agent, model, settings, codexSpawnEnv(agent, options.labels), options.lineage)
 }
 
 function openrouterCompatibleOptions(agent: LoadedAgent, provider: 'rerun' | 'openrouter'): Parameters<typeof createOpenAI>[0] {
@@ -414,7 +415,7 @@ export function modelFor(agent: LoadedAgent, override?: ModelOverride, tools?: T
         const opencode = opencodeLanguageModel(agent.resolved.connection, model, oneShotSessionId(agent, options))
         return wrapLanguageModel({ model: opencode.model, middleware: opencode.middleware })
     }
-    if (provider === 'codex') return wrapLanguageModel({ model: codexExecModel(agent, model, options?.labels), middleware: codexConfirmGate(agent) })
+    if (provider === 'codex') return wrapLanguageModel({ model: codexExecModel(agent, model, options?.labels, options?.lineage), middleware: codexConfirmGate(agent) })
     return registryFor(agent, model, tools, mcpServers, options).languageModel(`${provider}:${model}`)
 }
 
@@ -422,18 +423,18 @@ export type ResolvedModel = { model: ReturnType<typeof wrapLanguageModel>; close
 
 const noClose = async (): Promise<void> => {}
 
-export function resolveModel(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: RunMcpServer[], { system, screenshots, sessionId, labels, goal, compactAt, onCompact, handover }: ResolveModelOptions = {}): ResolvedModel {
+export function resolveModel(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: RunMcpServer[], { system, screenshots, sessionId, labels, lineage, goal, compactAt, onCompact, handover }: ResolveModelOptions = {}): ResolvedModel {
     const { provider, model } = override?.model ? pairFor(agent, override) : agent.resolved
     const replies = createQuickRepliesCapture()
     const cardTags = createCardTagGuard(agent.id, provider)
     const guard = createFakeToolCallGuard(agent.id)
     if (provider === 'codex') {
-        const codex = codexAppServerModel(agent, model, tools, mcpServers, { system, labels })
+        const codex = codexAppServerModel(agent, model, tools, mcpServers, { system, labels, lineage })
         return { model: wrapLanguageModel({ model: codex.model, middleware: [codexConfirmGate(agent), codexMcpCompatibilityMiddleware, createCodexImageMiddleware(agent.id), replies.middleware, cardTags, guard] }), close: () => codex.close(), quickReplies: replies.read }
     }
     if (provider === 'claude') {
         const capture = claudeContextCapture(agent.resolved.connection ?? undefined, onCompact, handover)
-        const claude = claudeProvider(agent, model, tools, mcpServers, capture, { system, screenshots, labels, goal, compactAt, claudeTools: agent.config.tools.web ? CLAUDE_RUN_TOOLS : [] }).languageModel(model)
+        const claude = claudeProvider(agent, model, tools, mcpServers, capture, { system, screenshots, labels, lineage, goal, compactAt, claudeTools: agent.config.tools.web ? CLAUDE_RUN_TOOLS : [] }).languageModel(model)
         return { model: wrapLanguageModel({ model: claude, middleware: [claudeScreenshotMiddleware, replies.middleware, cardTags, guard] }), close: noClose, contextUsage: capture.read, quickReplies: replies.read }
     }
     if (provider === 'opencode') {

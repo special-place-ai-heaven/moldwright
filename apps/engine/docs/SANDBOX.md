@@ -123,7 +123,10 @@ Job worktree grants are disabled in this release and fail closed (GROVE-0f08). `
 spec line for a job worktree (`<wt>`, `<wt>/.git` or anything below it) and binds no `/data/work` and no
 extra root. When the run has a `jobRef` and a job worktree exists for it, the spawn is refused before
 anything is prepared or launched: `legacy_worktree` ("legacy worktree") when `<wt>/.git` is a gitlink
-file, `worktree_grants_disabled` otherwise. Spawns without a `jobRef` (agent workspace, MCP cwd,
+file, `worktree_grants_disabled` otherwise. This holds for every kind: `shell_exec` and `tool_install`
+pass the run's lineage, and so do Claude runs, vision and both Codex models (`lineage` in
+`ResolveModelOptions` / `CliModelOptions`, set from the run context by the loop), so a Claude or Codex
+run on a job worktree spawns nothing either. Spawns without a `jobRef` (agent workspace, MCP cwd,
 `/data/shared`) are unchanged.
 
 A later change that enables the grants must emit, in this order:
@@ -275,7 +278,10 @@ contract above: the exec error's `exitCode` and `stderr`, or for the app-server 
 `exited (code=N, signal=null) | stderr (tail): <line>` text.
 
 `CODEX_HOME` is `<sbx-home>/<agent>/codex-<connection>`, never the connection's own home. Each spawn
-prepares it like a sandbox root and binds it `rw`, alone. The engine copies the connection's
+creates the empty folder (`ensureCodexHome`), then opens the sandbox, which checks the status and the
+job-worktree refusal first: a refused run copies no token and reports the status's own code (for
+example `coworker_absent`). Only then does `projectCodexHome` fill it, prepare it like a sandbox root, and
+the sandbox binds it `rw`, alone; a projection failure closes the sandbox. The engine copies the connection's
 `auth.json` into it and writes a `config.toml` that holds only `cli_auth_credentials_store = "file"`.
 The engine is the only writer of the connection's `auth.json`. When the spawn closes, and before the
 next projection, the per-connection lock is taken and the projected `auth.json` is read (no symlink,

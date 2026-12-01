@@ -87,7 +87,7 @@ export function visionTools(ctx: RunContext, timeoutMs = VISION_TIMEOUT_MS): Too
                     release = await ensureCliAuth(ctx.agent.resolved.provider, ctx.agent.resolved.connection)
                     const { text } = await raceAbort(
                         generateText({
-                            model: modelFor(ctx.agent, seeing, undefined, undefined, { claudeTools: CLAUDE_VISION_TOOLS, sessionId: ctx.sessionId }),
+                            model: modelFor(ctx.agent, seeing, undefined, undefined, { claudeTools: CLAUDE_VISION_TOOLS, sessionId: ctx.sessionId, lineage: ctx.lineage }),
                             messages,
                             abortSignal: signal,
                         }),
