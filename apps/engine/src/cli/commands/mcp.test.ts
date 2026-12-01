@@ -21,6 +21,7 @@ vi.mock('../../tools/mcp.js', () => ({
         state.events.push(['probe', agent.id, server.name, agent.env, opts.spawn])
         return state.probes[server.name]
     },
+    mcpWriteRefusal: async () => null,
 }))
 
 const configs: Record<string, unknown> = {}
@@ -28,6 +29,7 @@ const configs: Record<string, unknown> = {}
 vi.mock('../../agents/loader.js', async () => ({
     listAgentIdsOnDisk: async () => Object.keys(configs),
     readAgentConfig: async (id: string) => configs[id],
+    loadAgentFromDisk: async (id: string) => ({ id, env: {}, resolved: null }),
 }))
 
 vi.mock('../../agents/config-write.js', async () => {
