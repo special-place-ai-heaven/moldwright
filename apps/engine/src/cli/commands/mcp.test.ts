@@ -26,8 +26,14 @@ vi.mock('../../tools/mcp.js', () => ({
 const configs: Record<string, unknown> = {}
 
 vi.mock('../../agents/loader.js', async () => ({
-    listAgentIdsOnDisk: async () => Object.keys(configs),
-    readAgentConfig: async (id: string) => configs[id],
+    listAgentIdsOnDisk: async () => {
+        state.events.push(['listAgentIdsOnDisk'])
+        return Object.keys(configs)
+    },
+    readAgentConfig: async (id: string) => {
+        state.events.push(['readAgentConfig', id])
+        return configs[id]
+    },
 }))
 
 vi.mock('../../agents/config-write.js', async () => {
@@ -171,6 +177,7 @@ describe('rerun mcp set-all', () => {
         await expect(mcpCommand(['set-all', 'svc'], async () => JSON.stringify({ name: 'svc', url: 'https://${HOST}/mcp' }))).rejects.toThrow(
             'server "svc" has a placeholder in its url: placeholders are not allowed in a url',
         )
+        expect(state.events).toEqual([])
         expect(state.writes).toEqual([])
         expect(configs).toEqual(before)
         expect(out).toBe('')

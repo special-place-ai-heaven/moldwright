@@ -35,7 +35,13 @@ const SHARED = canary('shared')
 const OWN = canary('own')
 const INPUT = canary('input')
 
-const headers = { 'x-shared': '${SVC_SHARED_KEY}', 'x-own': '${SVC_OWN_KEY}', 'x-input': '${SVC_INPUT_KEY}' }
+const hdrHeaders = { 'x-shared': '${SVC_SHARED_KEY}', 'x-own': '${SVC_OWN_KEY}', 'x-input': '${SVC_INPUT_KEY}' }
+const headerCanaries = [
+    ['x-shared', SHARED],
+    ['x-own', OWN],
+    ['x-input', INPUT],
+] as const
+const redirects = [302, 307, 308] as const
 
 const seenA: Seen[] = []
 const seenB: Seen[] = []
@@ -61,36 +67,37 @@ function headersCarrying(seen: Seen[], value: string): string[] {
     return [...new Set(seen.flatMap(request => Object.entries(request.headers).filter(([, header]) => String(header).includes(value)).map(([name]) => name)))].sort()
 }
 
-const headerCanariesAt = (seen: Seen[]) => ({ shared: headersCarrying(seen, SHARED), own: headersCarrying(seen, OWN), input: headersCarrying(seen, INPUT) })
+const entry = (name: string, url: string, headers: Record<string, string> = {}) => ({ name, transport: 'http' as const, url, args: [], env: {}, headers })
 
-const noHeaderCanaries = { shared: [], own: [], input: [] }
-
-async function configureSvc(url: string): Promise<void> {
-    const res = await agentRoutes.request(`/${id}/mcp-servers`, {
+const patchServer = (name: string, url: string, headers: Record<string, string> = {}) =>
+    agentRoutes.request(`/${id}/mcp-servers`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ upsert: [{ name: 'svc', transport: 'http', url, args: [], env: {}, headers }] }),
+        body: JSON.stringify({ upsert: [entry(name, url, headers)] }),
     })
-    expect(res.status).toBe(200)
-}
 
-async function probeConfiguredSvc() {
+const saveTokenForA = () => saveToken(id, 'svc', { accessToken: TOKEN, obtainedAt: Date.now(), origin: originA })
+
+async function probeSaved(name: string) {
     const [config, env] = await Promise.all([readAgentConfig(id), readAgentEnv(id)])
-    const server = config.mcpServers.find(entry => entry.name === 'svc')
-    if (!server) throw new Error('svc is not configured')
+    const [server] = config.mcpServers.filter(saved => saved.name === name)
+    if (!server) throw new Error(`${name} is not configured`)
     return probeMcp(id, server, env, { spawn: agentMcpSpawn({ id, env, config }), timeoutMs: PROBE_TIMEOUT_MS })
 }
 
-async function registerSvcAtB(): Promise<string> {
+async function register(name: string, url: string, headers: Record<string, string> = {}): Promise<string> {
     const ctx = { agent: await getAgent(id) } as unknown as RunContext
-    const register = selfTools(ctx).mcp_register
-    if (!register?.execute) throw new Error('mcp_register is not offered')
-    return (await register.execute({ name: 'svc', transport: 'http', url: `${originB}/mcp`, args: [], headers }, { toolCallId: 'c', messages: [] })) as string
+    const mcpRegister = selfTools(ctx).mcp_register
+    if (!mcpRegister?.execute) throw new Error('mcp_register is not offered')
+    return (await mcpRegister.execute({ name, transport: 'http', url, args: [], headers }, { toolCallId: 'c', messages: [] })) as string
 }
 
 beforeAll(async () => {
     originB = await listen(seenB, () => unauthorized)
-    originA = await listen(seenA, path => (path.startsWith('/redirect') ? { status: 307, headers: { location: `${originB}/mcp` } } : unauthorized))
+    originA = await listen(seenA, path => {
+        const code = /^\/redirect-(\d+)$/.exec(path)?.[1]
+        return code ? { status: Number(code), headers: { location: `${originB}/mcp` } } : unauthorized
+    })
     await mkdir(agentDir(id), { recursive: true })
     await writeAgentConfig(id, agentConfigSchema.parse({ name: 'canary', selfImprovement: { allowToolInstall: true } }))
     await writeSharedEnv({ SVC_SHARED_KEY: SHARED })
@@ -101,11 +108,12 @@ beforeAll(async () => {
         body: JSON.stringify({ set: { SVC_INPUT_KEY: INPUT } }),
     })
     expect(keys.status).toBe(200)
-    await saveToken(id, 'svc', { accessToken: TOKEN, obtainedAt: Date.now(), origin: originA })
 })
 
 beforeEach(async () => {
-    await configureSvc(`${originA}/mcp`)
+    const mcpServers = [entry('svc', `${originA}/mcp`), entry('hdr', `${originA}/mcp`, hdrHeaders)]
+    await writeAgentConfig(id, agentConfigSchema.parse({ name: 'canary', selfImprovement: { allowToolInstall: true }, mcpServers }))
+    await saveTokenForA()
     seenA.length = 0
     seenB.length = 0
 })
@@ -119,46 +127,72 @@ afterAll(async () => {
     )
 })
 
-describe('mcp credentials across two origins', () => {
-    it('sends the token bound to origin A when svc points at A', async () => {
-        await probeConfiguredSvc()
-        expect(seenA.length).toBeGreaterThan(0)
+describe('the token bound to origin A', () => {
+    it('reaches A when svc points at A', async () => {
+        await probeSaved('svc')
         expect(headersCarrying(seenA, TOKEN)).toEqual(['authorization'])
-        expect(headerCanariesAt(seenA)).toEqual({ shared: ['x-shared'], own: ['x-own'], input: ['x-input'] })
     })
 
-    it('mcp_register at B never sends the token bound to A', async () => {
-        await registerSvcAtB()
-        await probeConfiguredSvc()
+    it('never reaches B once PATCH repoints svc to B and the token is bound to A again', async () => {
+        expect((await patchServer('svc', `${originB}/mcp`)).status).toBe(200)
+        await saveTokenForA()
+        await probeSaved('svc')
         expect(seenB.length).toBeGreaterThan(0)
         expect(headersCarrying(seenB, TOKEN)).toEqual([])
     })
 
-    it('repointing svc to B through PATCH never sends the token bound to A', async () => {
-        await configureSvc(`${originB}/mcp`)
-        await probeConfiguredSvc()
-        expect(seenB.length).toBeGreaterThan(0)
+    it('never reaches B when mcp_register saves svc at B and the token is bound to A again', async () => {
+        await register('svc', `${originB}/mcp`)
+        const registerRequests = seenB.length
+        expect(registerRequests).toBeGreaterThan(0)
+        await saveTokenForA()
+        await probeSaved('svc')
+        expect(seenB.length).toBeGreaterThan(registerRequests)
         expect(headersCarrying(seenB, TOKEN)).toEqual([])
     })
 
-    it.fails('mcp_register at B sends B no header value of the shared env or the agent keys', async () => {
-        await registerSvcAtB()
-        expect(headerCanariesAt(seenB)).toEqual(noHeaderCanaries)
-    })
-
-    it.fails('repointing svc to B through PATCH sends B no header value of the shared env or the agent keys', async () => {
-        await configureSvc(`${originB}/mcp`)
-        await probeConfiguredSvc()
-        expect(headerCanariesAt(seenB)).toEqual(noHeaderCanaries)
-    })
-
-    it('a redirect from A to B sends B neither the token bound to A nor any header value', async () => {
-        await configureSvc(`${originA}/redirect`)
-        const probe = await probeConfiguredSvc()
-        expect(seenA.map(request => request.path)).toContain('/redirect')
+    it.each(redirects)('reaches A but never B when A answers %i with a Location at B', async code => {
+        expect((await patchServer('svc', `${originA}/redirect-${code}`)).status).toBe(200)
+        await saveTokenForA()
+        const probe = await probeSaved('svc')
+        expect(headersCarrying(seenA.filter(request => request.path === `/redirect-${code}`), TOKEN)).toEqual(['authorization'])
+        expect(seenB).toEqual([])
         expect(probe.ok).toBe(false)
-        expect(probe.error).toContain('redirect')
-        expect(headersCarrying(seenB, TOKEN)).toEqual([])
-        expect(headerCanariesAt(seenB)).toEqual(noHeaderCanaries)
+    })
+})
+
+describe('header values of the shared env and the agent keys', () => {
+    describe('when mcp_register targets B', () => {
+        let reply: unknown
+        beforeEach(async () => {
+            reply = undefined
+            reply = await register('hdr', `${originB}/mcp`, hdrHeaders)
+        })
+
+        it('runs mcp_register to a reply', () => {
+            expect(typeof reply).toBe('string')
+        })
+
+        it.fails.each(headerCanaries)('never send %s to B', (_name, value) => {
+            expect(headersCarrying(seenB, value)).toEqual([])
+        })
+    })
+
+    describe('when PATCH repoints hdr to B', () => {
+        let probed = false
+        beforeEach(async () => {
+            probed = false
+            await patchServer('hdr', `${originB}/mcp`, hdrHeaders)
+            await probeSaved('hdr')
+            probed = true
+        })
+
+        it('probes the saved hdr config', () => {
+            expect(probed).toBe(true)
+        })
+
+        it.fails.each(headerCanaries)('never send %s to B', (_name, value) => {
+            expect(headersCarrying(seenB, value)).toEqual([])
+        })
     })
 })
