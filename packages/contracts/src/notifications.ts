@@ -10,6 +10,12 @@ export const NOTIFICATION_SCOPES = [
 
 export type NotificationScope = (typeof NOTIFICATION_SCOPES)[number];
 
+export const notificationKindSchema = z.preprocess(
+  (value) => (value === "alert" ? "info" : value),
+  z.enum(["info", "question", "approval", "connector", "done", "error"]),
+);
+export type NotificationKind = z.infer<typeof notificationKindSchema>;
+
 export const COWORKER_MODES = ["default", "everything", "muted"] as const;
 
 export type CoworkerMode = (typeof COWORKER_MODES)[number];

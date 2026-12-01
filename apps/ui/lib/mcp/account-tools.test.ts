@@ -36,6 +36,7 @@ describe('account tool defs', () => {
 
     it('describes what each tool does, for the calling model', () => {
         expect(ACCOUNT_TOOL_DEFS.filter(tool => tool.description.length < 40)).toEqual([])
+        expect(JSON.stringify(ACCOUNT_TOOL_DEFS)).toContain('small at 240k, medium at 480k, large at 940k tokens, off never')
     })
 
     it('advertises the confirm flag on every tool that asks for one', () => {

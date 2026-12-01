@@ -67,7 +67,7 @@ export const authMethodSchema = z.object({
 })
 export type AuthMethod = z.infer<typeof authMethodSchema>
 
-export { SERVICE_CATEGORIES, SERVICE_CATEGORY_LABELS, type ServiceCategory } from '@moldwright/contracts'
+export { SERVICE_CATEGORIES, type ServiceCategory } from '@moldwright/contracts'
 
 function deriveKind(m: { inputs: InputDef[]; mcpServers: McpServerTemplate[] }): AuthMethod['kind'] {
     if (m.mcpServers.some(s => s.oauth)) return 'oauth'

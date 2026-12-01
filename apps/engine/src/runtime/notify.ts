@@ -1,9 +1,9 @@
-import type { MessageAuthor } from '@moldwright/contracts'
+import type { MessageAuthor, NotificationKind } from '@moldwright/contracts'
 import { env } from '../config/env.js'
 import { nowIso } from '../lib/ids.js'
 import { logger } from '../lib/logger.js'
 
-export type NotificationKind = 'info' | 'question' | 'approval' | 'connector' | 'done' | 'error'
+export type { NotificationKind }
 
 export type NotificationEvent =
     | 'agent.notification'

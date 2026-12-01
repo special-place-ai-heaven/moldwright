@@ -119,6 +119,8 @@ export type ThinkingLevel = z.infer<typeof thinkingLevelSchema>
 export const contextSizeSchema = z.enum(['small', 'medium', 'large', 'off'])
 export type ContextSize = z.infer<typeof contextSizeSchema>
 
+export const CONTEXT_SIZE_TOKENS: Record<Exclude<ContextSize, 'off'>, number> = { small: 240000, medium: 480000, large: 940000 }
+
 export const agentConfigSchema = z.object({
     name: z.string(),
     kind: z.enum(['user', 'foreman']).default('user'),
