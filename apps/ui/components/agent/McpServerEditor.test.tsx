@@ -65,7 +65,7 @@ describe('McpServerEditor', { timeout: TEST_TIMEOUT_MS }, () => {
     })
 
     it('refuses a stdio save with a secret in the arguments and stores nothing', async () => {
-        await mount({ name: 'discord', transport: 'stdio', command: 'npx', args: ['--config', JWT], env: { OTHER: 'value' } })
+        await mount({ name: 'discord', transport: 'stdio', command: 'npx', args: ['--config', JWT], env: { OTHER: 'value' }, headers: {} })
         const warning = warningText()
         expect(warning).toContain('out of the command and arguments')
         expect(warning).not.toMatch(/header/i)
@@ -78,7 +78,7 @@ describe('McpServerEditor', { timeout: TEST_TIMEOUT_MS }, () => {
     })
 
     it('refuses an http save with a secret in the url and stores nothing', async () => {
-        await mount({ name: 'composio', transport: 'http', url: `https://mcp.composio.dev/${UUID}/mcp`, headers: { 'x-api-key': JWT } })
+        await mount({ name: 'composio', transport: 'http', url: `https://mcp.composio.dev/${UUID}/mcp`, args: [], env: {}, headers: { 'x-api-key': JWT } })
         const warning = warningText()
         expect(warning).toContain('out of the url')
         expect(warning).toMatch(/header/i)
@@ -91,7 +91,7 @@ describe('McpServerEditor', { timeout: TEST_TIMEOUT_MS }, () => {
     })
 
     it('still stores a secret that is only in the environment and saves the server', async () => {
-        await mount({ name: 'discord', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem'], env: { API_KEY: JWT } })
+        await mount({ name: 'discord', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem'], env: { API_KEY: JWT }, headers: {} })
         expect(warningText()).toBe('')
 
         await clickSave()
