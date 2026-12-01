@@ -11,7 +11,7 @@ const EXECUTABLE = 0o755
 const fakeBin = mkdtempSync(resolve(tmpdir(), 'rerun-sandbox-prepared-bin-'))
 const realSetfacl = spawnSync('sh', ['-c', 'command -v setfacl'], { encoding: 'utf8' }).stdout.trim() || resolve(fakeBin, 'missing-setfacl')
 writeFileSync(resolve(fakeBin, 'getent'), `#!/bin/sh\nfile="${fakeBin}/$1"\nif [ -s "$file" ]; then cat "$file"; exit 0; fi\nexit 2\n`, { mode: EXECUTABLE })
-writeFileSync(resolve(fakeBin, 'setfacl'), `#!/bin/sh\nflag="${fakeBin}/setfacl-fail"\nif [ -f "$flag" ]; then\n    target=$(cat "$flag")\n    for arg in "$@"; do\n        if [ "$arg" = "$target" ]; then exit 1; fi\n    done\nfi\nexec '${realSetfacl}' "$@"\n`, { mode: EXECUTABLE })
+writeFileSync(resolve(fakeBin, 'setfacl'), `#!/bin/sh\nflag="${fakeBin}/setfacl-fail"\nif [ -f "$flag" ]; then\n    target=$(cat "$flag")\n    for arg in "$@"; do\n        case "$arg" in /proc/self/fd/*) arg=$(readlink "$arg") ;; esac\n        if [ "$arg" = "$target" ]; then exit 1; fi\n    done\nfi\nexec '${realSetfacl}' "$@"\n`, { mode: EXECUTABLE })
 process.env.PATH = `${fakeBin}${delimiter}${process.env.PATH ?? ''}`
 
 vi.mock('node:fs/promises', async importOriginal => ({ ...(await importOriginal<typeof import('node:fs/promises')>()), lchown: async () => {} }))

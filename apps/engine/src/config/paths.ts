@@ -59,6 +59,12 @@ export const boxPlanPath = () => resolve(dataDir(), 'plan.json')
 
 export const mcpPackagesDir = () => resolve(dataDir(), 'mcp-packages')
 
+export const workDir = () => resolve(dataDir(), 'work')
+
+export const reposDir = () => resolve(workDir(), 'repos')
+
+export const sbxHomeRoot = () => resolve(dataDir(), 'sbx-home')
+
 
 export const mcpCwdDir = (id: string) => resolve(dataDir(), 'mcp-cwd', pathSegment(id, 'agent id'))
 

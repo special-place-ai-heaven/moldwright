@@ -5,7 +5,7 @@ import { buildCommit } from '../runtime/build-info.js'
 import { nowIso } from '../lib/ids.js'
 import { COWORKER_UID, engineUid } from './coworker-user.js'
 
-export const PERMISSIONS_DATA_VERSION = 10
+export const PERMISSIONS_DATA_VERSION = 11
 const RECORD_SCHEMA = 1
 const RECORD_MODE = 0o600
 const GROUP_AND_OTHER_BITS = 0o077

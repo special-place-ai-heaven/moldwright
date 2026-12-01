@@ -185,6 +185,13 @@ export const DATA_DIR_MIGRATIONS: DataDirMigration[] = [
             await prepareDataDirPermissions(10)
         },
     },
+    {
+        version: 11,
+        id: 'job-scoped-sandbox-roots',
+        up: async () => {
+            await prepareDataDirPermissions(11)
+        },
+    },
 ]
 
 export const DATA_DIR_VERSION = latestVersion(DATA_DIR_MIGRATIONS)

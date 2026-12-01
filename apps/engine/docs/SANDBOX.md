@@ -73,6 +73,30 @@ A bind needs a source, so the engine pre-creates an empty `objects/info/alternat
 spawn. A gitlink `.git` (a file pointing elsewhere, not a directory) is refused by the engine. The C12.1
 selftest step (below) proves the EBUSY and EROFS results on the real kernel.
 
+### Job-scoped roots (C14)
+
+- Boot ladder (data-dir step v11, `PERMISSIONS_DATA_VERSION` 11): extra roots are no longer opened. A
+  root that is or holds the data dir is skipped and logged. Every other root and each `<folder>` below it
+  become `0711`, and every `u:10002` / `d:u:10002` entry is removed from the whole tree, symlinks not
+  followed. The ladder creates `/data/work` and `/data/sbx-home` (`0711`) when missing; on `/data/work`,
+  `/data/work/repos` and `/data/sbx-home` it drops group and other write and the coworker entries, without
+  recursing. Step v10 stays as shipped, so a fresh install walks twice.
+- Per spawn, `prepareJobTree(<root>/<folder>/<job>)` grants the coworker on one job tree. It refuses a
+  path that is not canonical, not exactly two levels below a configured extra root, or under a root
+  holding the data dir; a gitlink `.git` (`legacy worktree`); a missing `.git` (`not a git checkout`); and
+  a `.git`, `.git/config` or C12 folder that is a symlink or not engine-owned. It creates
+  `.git/hooks`, `.git/info` and `.git/objects/info` when missing. `.git/config`, those three folders and
+  everything below them lose their coworker entries instead of being granted. Nothing above `<job>` changes.
+- Every per-spawn access change (`prepareJobTree`, `prepareSandboxRoot`) walks pinned descriptors: the root
+  is opened `O_DIRECTORY|O_NOFOLLOW`, each entry `O_PATH|O_NOFOLLOW` through `/proc/self/fd/<dir>/<name>`,
+  and setfacl gets the descriptors (200 per call) as `/proc/self/fd/3...`, so a folder swapped for a
+  symlink mid-walk cannot redirect it. Entries owned by uid 10002 are skipped (they inherit the default
+  entries); files with several links get no entry.
+- Boot check, before the prepared record: `/data/work`, `/data/work/repos`, `/data/sbx-home` and any extra
+  root under `/data`, when present, must be a real directory, not group- or other-writable, with no
+  coworker entry (`permissions_not_prepared`). `/run/mw-sbx` must be a real directory owned by the engine
+  with mode `0711` (`selftest_failed`, "the egress directory is not set up").
+
 ## Environment
 
 The launcher builds a new environment for bwrap instead of passing its own: entries without `=` are
@@ -130,7 +154,7 @@ capabilities at that exec, which bypasses the file mode and lets a wrong setup p
 
 ## Status gate
 
-`src/sandbox/status.ts`, computed once at boot after the data-dir is prepared and served read-only at `GET /sandbox` (behind the API key; `/health` carries nothing about it). `sandboxStatus()` starts as `selftest_pending`, reads `selftest_running` while a check runs, and is available only when every check passes, in this order, the first failure winning: the data-dir is `/data`, no `RERUN_FS_EXTRA_ROOTS` entry is or holds it (`data_dir_unsupported`); the image coworker exists (`coworker_absent`); `sandbox-prepared.json` is a regular file owned by the engine, closed to group and others, strict to its schema, at data version 10 or later and naming this engine uid and uid 10002 (`permissions_not_prepared`); the launcher selftest passes. `checkedAt` is null only for the pending and running states. The shape is `sandboxStatusSchema` in `@moldwright/contracts`.
+`src/sandbox/status.ts`, computed once at boot after the data-dir is prepared and served read-only at `GET /sandbox` (behind the API key; `/health` carries nothing about it). `sandboxStatus()` starts as `selftest_pending`, reads `selftest_running` while a check runs, and is available only when every check passes, in this order, the first failure winning: the data-dir is `/data`, no `RERUN_FS_EXTRA_ROOTS` entry is or holds it (`data_dir_unsupported`); the image coworker exists (`coworker_absent`); the work folders pass the C14 boot check, and `sandbox-prepared.json` is a regular file owned by the engine, closed to group and others, strict to its schema, at data version 11 or later and naming this engine uid and uid 10002 (`permissions_not_prepared`); `/run/mw-sbx` is set up (`selftest_failed`); the launcher selftest passes. `checkedAt` is null only for the pending and running states. The shape is `sandboxStatusSchema` in `@moldwright/contracts`.
 
 ## AppArmor (`deploy/vps/apparmor/moldwright-engine`)
 
