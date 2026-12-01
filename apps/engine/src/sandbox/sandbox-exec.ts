@@ -16,7 +16,7 @@ import { extraRootsAllowed, fsExtraRoots } from '../tools/builtin/filesystem.js'
 import { isEverosServer } from '../tools/mcp-everos.js'
 import { startBridgeRelay, startEgressProxy, type EgressDecision } from './egress-proxy.js'
 import { isCanonical, presentToolPaths } from './probe.js'
-import { EGRESS_PORT, envSpecLines, sandboxChildEnv, type SandboxKind } from './sandbox-env.js'
+import { EGRESS_PORT, envSpecLines, holdsSecretValue, sandboxChildEnv, type SandboxKind } from './sandbox-env.js'
 import { sandboxStatus } from './status.js'
 
 const LAUNCHER_PATH = '/usr/local/libexec/mw-sbx'
@@ -164,6 +164,8 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
     if (!current.available) throw new SandboxUnavailableError(current.code)
     const { binds, cwd } = await bindLines(request)
     const secretValues = agentSecretValues(request.agent)
+    const server = request.mcpServer
+    if (server && [server.command ?? '', ...server.args].some(part => holdsSecretValue(part, secretValues))) throw new Error(`the MCP server "${server.name}" was not started: its command line holds a secret`)
     const dir = join(runRoot, `s-${randomBytes(RUN_ID_BYTES).toString('hex')}`)
     const opened: Closable[] = []
     let closing: Promise<void> | undefined

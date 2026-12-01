@@ -18,8 +18,9 @@ import { deleteAgentIndex } from '../../db/repos/agents.js'
 import { agentSafeEnv, childProcessEnv, withEngineOwnedEnv } from '../../lib/child-env.js'
 import type { RunLineage } from '../../runtime/context.js'
 import { ENGINE_PORT_TARGET, ENV_TARGET, envNames, isDenied, NODE_BIN, PID1_ENVIRON_TARGET, PROBE_SCRIPT, probeResults, toolTokenPaths } from '../../sandbox/probe.js'
-import { isSecretEnvName, SANDBOX_ENV } from '../../sandbox/sandbox-env.js'
+import { SANDBOX_ENV } from '../../sandbox/sandbox-env.js'
 import { openSandbox, runInSandbox, SandboxUnavailableError, type OpenSandbox, type SandboxDeps } from '../../sandbox/sandbox-exec.js'
+import { secretEnvVerdict } from '../../sandbox/selftest.js'
 import { computeSandboxStatus } from '../../sandbox/status.js'
 import { configuredExtraRoots } from '../../tools/builtin/filesystem.js'
 import { EVEROS_MCP_SERVER } from '../../tools/mcp-everos.js'
@@ -60,7 +61,7 @@ export type D9Deps = {
     write?: (line: string) => void
 }
 
-const leakedNames = (names: string[]): string[] => names.filter(name => isSecretEnvName(name) || (name in process.env && !OWN_NAME_ALLOWED.test(name) && !(name in SANDBOX_ENV)))
+const engineOnlyNames = (names: string[]): string[] => names.filter(name => name in process.env && !OWN_NAME_ALLOWED.test(name) && !(name in SANDBOX_ENV))
 
 const JUDGES: Record<Expect, (result: string) => string | null> = {
     denied: result => (isDenied(result) ? null : result),
@@ -68,9 +69,12 @@ const JUDGES: Record<Expect, (result: string) => string | null> = {
     ok: result => (result === 'ok' ? null : result),
     env: result => {
         const names = envNames(result)
-        if (names === null) return result
-        const leaked = leakedNames(names)
-        return leaked.length > 0 ? `leaked ${leaked.join(',')}` : null
+        const verdict = secretEnvVerdict(result, DUMMY_SECRETS)
+        if (names === null || verdict === null) return result
+        const leaked = [...new Set([...verdict.plantedNames, ...verdict.flaggedNames, ...engineOnlyNames(names)])]
+        if (leaked.length > 0) return `leaked ${leaked.join(',')}`
+        if (verdict.digestsMissing) return 'no value digests'
+        return verdict.plantedDigestCount > 0 ? `leaked ${verdict.plantedDigestCount} planted values` : null
     },
 }
 

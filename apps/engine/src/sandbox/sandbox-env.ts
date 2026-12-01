@@ -1,4 +1,4 @@
-import { SECRET_NAME } from '../agents/shared-env.js'
+import { isSecretEnvName } from '../agents/shared-env.js'
 import { isMcpRefusedEnv, isSpawnRefusedEnvKey } from '../lib/child-env.js'
 
 export const EGRESS_PORT = 3128
@@ -10,13 +10,13 @@ const LAUNCHER_SET_NAME = 'TMPDIR'
 const LOCALE_PREFIX = 'LC_'
 const ENV_LINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const LAUNCHER_DENIED_ENV_RE = /^(?:LD_|MALLOC_|MW_SBX_|GIT_CONFIG)|^(?:GCONV_PATH|GLIBC_TUNABLES|LOCPATH|HOSTALIASES|RES_OPTIONS|LOCALDOMAIN|NLSPATH|TMPDIR|GETCONF_DIR|NIS_PATH|RESOLV_HOST_CONF|TZDIR)$/
-const SECRET_ENV_NAME_RE = /^(?:AWS_|OPENAI_|ANTHROPIC_|GIT_SSH|GIT_CREDENTIAL_|GIT_CONFIG|MW_SBX_)|^(?:GIT_ASKPASS|SSH_ASKPASS|GOOGLE_APPLICATION_CREDENTIALS)$|(?:^|_)PAT$|PASSW/
 const URL_ENV_NAME_SUFFIX = '_URL'
 const URL_USERINFO_RE = /:\/\/[^/?#]*@/
-const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i
-const SECRET_QUERY_NAME_RE = /^(?:pwd|sig|signature|credential)$|token|key|secret|pass|auth/i
+const BARE_USERINFO_RE = /[^\s/?#@:]+:[^\s/?#@]*@/
+const URL_IN_VALUE_RE = /[a-z][a-z0-9+.-]*:\/\/\S*/gi
+const SECRET_PARAM_NAME_RE = /token|key|secret|pass|pwd|auth|sig|credential/i
 
-export const SANDBOX_ENV = {
+export const SANDBOX_ENV: Record<string, string> = {
     PATH: SANDBOX_PATH,
     HOME: '/tmp/home',
     TMPDIR: '/tmp',
@@ -36,33 +36,42 @@ export const SANDBOX_ENV = {
     GIT_TERMINAL_PROMPT: '0',
 }
 
-export const isSecretEnvName = (name: string): boolean => SECRET_ENV_NAME_RE.test(name.toUpperCase()) || SECRET_NAME.test(name)
+export const holdsSecretValue = (value: string, secretValues: readonly string[]): boolean => secretValues.some(secret => value.includes(secret))
 
-const carriesUrlCredentials = (value: string): boolean => {
-    if (URL_USERINFO_RE.test(value) || !URL.canParse(value)) return true
-    const url = new URL(value)
-    return url.username !== '' || url.password !== '' || [...url.searchParams.keys()].some(key => SECRET_QUERY_NAME_RE.test(key))
+const holdsSecretParam = (url: URL): boolean => [...url.searchParams.keys(), ...new URLSearchParams(url.hash.slice(1)).keys()].some(key => SECRET_PARAM_NAME_RE.test(key))
+
+const urlCarriesCredentials = (text: string): boolean => {
+    if (!URL.canParse(text)) return true
+    const url = new URL(text)
+    return url.username !== '' || url.password !== '' || holdsSecretParam(url)
 }
 
-const isUrlEnv = (name: string, value: string): boolean => name.toUpperCase().endsWith(URL_ENV_NAME_SUFFIX) || URL_SCHEME_RE.test(value)
+const carriesUrlCredentials = (name: string, value: string): boolean => {
+    if (URL_USERINFO_RE.test(value) || BARE_USERINFO_RE.test(value)) return true
+    const urls = [...(value.match(URL_IN_VALUE_RE) ?? []), ...(name.toUpperCase().endsWith(URL_ENV_NAME_SUFFIX) ? [value] : [])]
+    return urls.some(urlCarriesCredentials)
+}
 
-const mayReachSandbox = (name: string, value: string): boolean =>
-    ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && !(isUrlEnv(name, value) && carriesUrlCredentials(value))
+const mayReachSandbox = (name: string, value: string): boolean => ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !isSecretEnvName(name) && !carriesUrlCredentials(name, value)
+
+const passesSecretChecks = (name: string, value: string, secretValues: readonly string[]): boolean => !holdsSecretValue(value, secretValues) && mayReachSandbox(name, value)
+
+const isSandboxSetting = (name: string, value: string): boolean => Object.hasOwn(SANDBOX_ENV, name) && SANDBOX_ENV[name] === value
 
 const launcherKeeps = (name: string): boolean => LAUNCHER_KEPT_NAMES.includes(name) || name.startsWith(LOCALE_PREFIX)
 
-const engineLocaleEnv = (): Record<string, string> =>
-    Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && (ENGINE_LOCALE_NAMES.includes(entry[0]) || entry[0].startsWith(LOCALE_PREFIX))))
+const engineLocaleEnv = (): [string, string][] =>
+    Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && (ENGINE_LOCALE_NAMES.includes(entry[0]) || entry[0].startsWith(LOCALE_PREFIX)) && mayReachSandbox(entry[0], entry[1]))
 
 export type SandboxKind = 'shell' | 'mcp' | 'claude' | 'codex'
 
 export function sandboxChildEnv(kind: SandboxKind, base: Record<string, string>, secretValues: readonly string[], kindEnv: Record<string, string> = {}): Record<string, string> {
     const own = Object.entries(base).filter(([name, value]) => !(kind === 'mcp' ? isMcpRefusedEnv(name, value) : isSpawnRefusedEnvKey(name)))
-    const merged = { ...engineLocaleEnv(), ...Object.fromEntries(own), ...kindEnv, ...SANDBOX_ENV }
-    return Object.fromEntries(Object.entries(merged).filter(([name, value]) => !secretValues.includes(value) && (name === LAUNCHER_SET_NAME || launcherKeeps(name) || mayReachSandbox(name, value))))
+    const agentSet = Object.entries({ ...Object.fromEntries(own), ...kindEnv }).filter(([name, value]) => passesSecretChecks(name, value, secretValues))
+    return { ...Object.fromEntries(engineLocaleEnv()), ...Object.fromEntries(agentSet), ...SANDBOX_ENV }
 }
 
 export const envSpecLines = (env: Record<string, string>, secretValues: readonly string[]): string[] =>
     Object.entries(env)
-        .filter(([name, value]) => !secretValues.includes(value) && mayReachSandbox(name, value) && !launcherKeeps(name))
+        .filter(([name, value]) => name !== LAUNCHER_SET_NAME && !launcherKeeps(name) && (isSandboxSetting(name, value) || passesSecretChecks(name, value, secretValues)))
         .map(([name]) => `env ${name}`)

@@ -6,7 +6,10 @@ import { withoutLoaderEnvKeys } from './env-policy.js'
 import type { LoadedAgent } from './types.js'
 
 export const SECRET_NAME = /(TOKEN|KEY|SECRET|PASSWORD|AUTH|COOKIE|DSN|DATABASE_URL)/i
-const SECRET_MIN_LENGTH = 8
+const SECRET_ENV_NAME_RE = /^(?:AWS_|OPENAI_|ANTHROPIC_|GIT_SSH|GIT_CREDENTIAL_|GIT_CONFIG|MW_SBX_)|^(?:GIT_ASKPASS|SSH_ASKPASS|GOOGLE_APPLICATION_CREDENTIALS)$|(?:^|_)PAT$|PASSW/
+export const SECRET_MIN_LENGTH = 8
+
+export const isSecretEnvName = (name: string): boolean => SECRET_ENV_NAME_RE.test(name.toUpperCase()) || SECRET_NAME.test(name)
 
 export function readSharedEnvSync(): Record<string, string> {
     return existsSync(sharedEnvPath()) ? parseEnvFile(readFileSync(sharedEnvPath(), 'utf8')) : {}
@@ -18,7 +21,7 @@ export async function writeSharedEnv(env: Record<string, string>): Promise<void>
 
 export function secretValuesOf(env: Record<string, string>): string[] {
     return Object.entries(env)
-        .filter(([name, value]) => SECRET_NAME.test(name) && value.length >= SECRET_MIN_LENGTH)
+        .filter(([name, value]) => isSecretEnvName(name) && value.length >= SECRET_MIN_LENGTH)
         .map(([, value]) => value)
 }
 

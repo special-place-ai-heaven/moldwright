@@ -3,12 +3,13 @@ import { createHash, randomBytes } from 'node:crypto'
 import { chmod, chown, mkdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
+import { isSecretEnvName, SECRET_MIN_LENGTH } from '../agents/shared-env.js'
 import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, engineUid } from '../datadir/coworker-user.js'
 import { childProcessEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
 import { envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
-import { envSpecLines, isSecretEnvName, sandboxChildEnv } from './sandbox-env.js'
+import { envSpecLines, sandboxChildEnv } from './sandbox-env.js'
 
 type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed' | 'secrets_visible'
 
@@ -61,7 +62,6 @@ const PLANTED_SECRET_ENV = {
     MY_SETTING: 'p9-dummy-setting-0001',
 }
 const PLANTED_SECRET_VALUES = Object.values(PLANTED_SECRET_ENV)
-const PLANTED_SECRET_DIGESTS = new Set(PLANTED_SECRET_VALUES.map(value => createHash('sha256').update(value).digest('hex')))
 const PLANTED_PROBE_ENV = {
     ...PLANTED_SECRET_ENV,
     GH_TOKEN: 'probe-dummy',
@@ -449,33 +449,40 @@ async function probeSpec(): Promise<string> {
 
 const VERIFIER_MARKER_NAME = 'MW_SBX_VERIFIED'
 const MAX_VERIFIED_COUNT = 64
-const VERIFIER_MARKER_DIGESTS = new Set(Array.from({ length: MAX_VERIFIED_COUNT + 1 }, (_, count) => createHash('sha256').update(String(count)).digest('hex')))
+const digestOf = (value: string): string => createHash('sha256').update(value).digest('hex')
+const VERIFIER_MARKER_DIGESTS = new Set(Array.from({ length: MAX_VERIFIED_COUNT + 1 }, (_, count) => digestOf(String(count))))
 
 const isVerifierMarker = (names: string[], digests: string[], at: number): boolean =>
     names[at] === VERIFIER_MARKER_NAME && names.length === digests.length && VERIFIER_MARKER_DIGESTS.has(digests[at]!)
 
 const flaggedNames = (names: string[], digests: string[]): string[] => names.filter((name, at) => isSecretEnvName(name) && !isVerifierMarker(names, digests, at))
 
-const caseDenied = (result: string): boolean => {
+type SecretEnvVerdict = { plantedNames: string[]; flaggedNames: string[]; plantedDigestCount: number; digestsMissing: boolean }
+
+export function secretEnvVerdict(result: string, planted: Record<string, string>): SecretEnvVerdict | null {
     const names = envNames(result)
-    if (!names) return isDenied(result)
+    if (!names) return null
     const digests = envDigests(result)
-    return digests !== null && !names.some(name => Object.hasOwn(PLANTED_PROBE_ENV, name)) && flaggedNames(names, digests).length === 0 && !digests.some(digest => PLANTED_SECRET_DIGESTS.has(digest))
+    const plantedDigests = new Set(Object.values(planted).filter(value => value.length >= SECRET_MIN_LENGTH).map(digestOf))
+    return {
+        plantedNames: names.filter(name => Object.hasOwn(planted, name)),
+        flaggedNames: flaggedNames(names, digests ?? []),
+        plantedDigestCount: digests?.filter(digest => plantedDigests.has(digest)).length ?? 0,
+        digestsMissing: digests === null,
+    }
+}
+
+const leaksSecrets = (verdict: SecretEnvVerdict): boolean => verdict.digestsMissing || verdict.plantedNames.length > 0 || verdict.flaggedNames.length > 0 || verdict.plantedDigestCount > 0
+
+const caseDenied = (result: string): boolean => {
+    const verdict = secretEnvVerdict(result, PLANTED_PROBE_ENV)
+    return verdict ? !leaksSecrets(verdict) : isDenied(result)
 }
 
 const LOGGABLE_RESULT_CODE = /^[A-Za-z0-9_]{1,16}$/
 
-const probeFailureDetail = (result: string): Record<string, string | string[] | number | boolean> => {
-    const names = envNames(result)
-    if (!names) return LOGGABLE_RESULT_CODE.test(result) ? { result } : {}
-    const digests = envDigests(result)
-    return {
-        plantedNames: names.filter(name => Object.hasOwn(PLANTED_PROBE_ENV, name)),
-        flaggedNames: flaggedNames(names, digests ?? []),
-        plantedDigestCount: digests?.filter(digest => PLANTED_SECRET_DIGESTS.has(digest)).length ?? 0,
-        digestsMissing: digests === null,
-    }
-}
+const probeFailureDetail = (result: string): Record<string, string | string[] | number | boolean> =>
+    secretEnvVerdict(result, PLANTED_PROBE_ENV) ?? (LOGGABLE_RESULT_CODE.test(result) ? { result } : {})
 
 type ChildEnv = (base: Record<string, string>) => Record<string, string>
 
