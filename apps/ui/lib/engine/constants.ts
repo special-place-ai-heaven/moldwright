@@ -2,14 +2,6 @@ import { RERUN_MODELS, type MoldwrightTier } from '@moldwright/contracts'
 
 export const ENGINE_DEFAULT_PORT = 3000
 
-export const ENGINE_PROVIDERS: { id: string; label: string }[] = [
-    { id: 'rerun', label: 'Moldwright' },
-    { id: 'anthropic', label: 'Anthropic' },
-    { id: 'openai', label: 'OpenAI' },
-    { id: 'google', label: 'Google' },
-    { id: 'openrouter', label: 'OpenRouter' },
-]
-
 export const RERUN_DEMO_MODEL_IDS = [RERUN_MODELS.balanced, RERUN_MODELS.fast, RERUN_MODELS.smart] as const
 
 export const RERUN_UPSTREAM_MODELS: Record<MoldwrightTier, string> = {

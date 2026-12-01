@@ -211,7 +211,9 @@
         "hiddenEmpty": "Glissez un modèle ici pour que les coworkers ne l’utilisent pas.",
         "search": "Rechercher des modèles",
         "matches": "{count, plural, one {# résultat} other {# résultats}}",
-        "noMatch": "Aucun modèle ne correspond à « {query} »."
+        "noMatch": "Aucun modèle ne correspond à « {query} ».",
+        "noneListed": "Cette source n’a encore listé aucun modèle. Ils apparaîtront ici dès qu’elle répondra.",
+        "noneOffered": "Cet abonnement ne propose encore aucun modèle. Ses modèles arrivent avec la prochaine mise à jour de cette machine."
     },
     "opencode": {
         "goTitle": "Inclus dans OpenCode Go",
@@ -270,7 +272,10 @@
             "change": "Changer"
         },
         "addSubscription": "Ajouter un abonnement",
-        "addApiKey": "Ajouter une clé API"
+        "addApiKey": "Ajouter une clé API",
+        "loadFailed": "La machine de ce workspace ne répond pas, ses fournisseurs d’IA n’ont donc pas été chargés.",
+        "stale": "Cette liste n’est peut-être plus à jour : la machine n’a pas répondu à la dernière actualisation.",
+        "retry": "Réessayer"
     },
     "chatgpt": {
         "allowStep": "Autoriser la connexion par code dans ChatGPT",

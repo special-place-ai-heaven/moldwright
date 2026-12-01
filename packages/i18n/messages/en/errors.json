@@ -166,6 +166,7 @@
     "customNeedsUpdate": "Custom endpoints arrive with the next update of this machine. Try again in a little while.",
     "opencodeNotAvailable": "OpenCode is not available yet.",
     "opencodeNeedsUpdate": "OpenCode arrives with the next update of this machine. Try again in a little while.",
+    "defaultModelsNeedsUpdate": "Adding a provider arrives with the next update of this machine. Try again in a little while.",
     "claudePlanTokenAsApiKey": "This is a Claude plan token. Add it under Claude Pro or Max instead.",
     "providerKeyRejected": "{provider} turned this key down. Check it was copied in full and is still active.",
     "signInOtherProvider": "This sign-in belongs to another provider.",

@@ -6,7 +6,7 @@ process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-cx-loader-'))
 process.env.RERUN_API_KEY = ''
 
 const { beforeEach, describe, expect, it, vi } = await import('vitest')
-const { connectionSummarySchema } = await import('@moldwright/contracts')
+const { DEFAULT_CONNECTION_MODELS, connectionSummarySchema, modelLabel } = await import('@moldwright/contracts')
 const { mkdir, rm, writeFile } = await import('node:fs/promises')
 const { boxDefaultPath, connectionConfigPath, connectionDir, connectionEnvPath, connectionsDir, connectionsMigratedPath } = await import('../config/paths.js')
 const { connectionExists, isConnected, listConnectionIds, loadConnectionFromDisk, toSummary } = await import('./loader.js')
@@ -53,7 +53,7 @@ describe('isConnected', () => {
 describe('toSummary', () => {
     it('carries the config and the verdict, never the credential', () => {
         const summary = toSummary(loaded('anthropic', { ANTHROPIC_API_KEY: 'sk-secret' }))
-        expect(summary).toEqual({ id: 'cnx', ...config, connected: true, credentialRejected: false, planLimits: null, signIn: null, cliModels: null, providerModels: null, discoveredModels: null })
+        expect(summary).toEqual({ id: 'cnx', ...config, connected: true, credentialRejected: false, planLimits: null, signIn: null, cliModels: null, providerModels: null, discoveredModels: DEFAULT_CONNECTION_MODELS.anthropic.map(id => ({ id, label: modelLabel(id), contextWindow: null })) })
         expect(JSON.stringify(summary)).not.toContain('sk-secret')
         expect(summary).not.toHaveProperty('env')
     })
