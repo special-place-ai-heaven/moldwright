@@ -24,7 +24,7 @@ const { workspaceDir } = await import('../../config/paths.js')
 const id = 'installagent'
 
 function install(packages: string[], allowToolInstall = true) {
-    const tools = selfTools({ agent: { id, config: agentConfigSchema.parse({ name: 'install', selfImprovement: { allowToolInstall } }) } } as any, passthroughSandbox)
+    const tools = selfTools({ agent: { id, env: {}, config: agentConfigSchema.parse({ name: 'install', selfImprovement: { allowToolInstall } }) } } as any, passthroughSandbox)
     return (tools.tool_install as any)?.execute({ packages }, { toolCallId: 'c', messages: [] }) as Promise<string> | undefined
 }
 

@@ -466,7 +466,7 @@ static void env_cases(void) {
     env_case("env FOO\nenv XLD_PRELOAD", "GIT_CONFIG_COUNT", named, sizeof named / sizeof named[0]);
 }
 
-static char too_many_env[(MAX_ENV_NAMES + 1) * 8];
+static char too_many_env[(MAX_ENV_NAMES + 1) * 16];
 
 static void too_many_env_case(void) {
     size_t used = 0;

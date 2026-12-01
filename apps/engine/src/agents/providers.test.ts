@@ -29,58 +29,36 @@ function server(partial: Partial<McpServer> & { name: string }): McpServer {
     return { args: [], env: {}, headers: {}, ...partial }
 }
 
-const mcpAgent = { id: 'providers-mcp-agent', env: {} }
-
 describe('claudeMcpConfig', () => {
-    it('gives a stdio server without an engine relay no native entry', () => {
-        const stdio = server({ name: 'files', command: 'mcp-files', args: ['--root', '/tmp'], env: { TOKEN: 'x' } })
-        const { mcpServers, allowedTools } = claudeMcpConfig(mcpAgent, undefined, [stdio])
-        expect(mcpServers.files).toBeUndefined()
-        expect(allowedTools).not.toContain('mcp__files')
-    })
-
-    it('maps an http server with headers', () => {
-        const http = server({ name: 'api', transport: 'http', url: 'https://mcp.example.com', headers: { Authorization: 'Bearer t' } })
-        const { mcpServers, allowedTools } = claudeMcpConfig(mcpAgent, undefined, [http])
-        expect(mcpServers.api).toEqual({ type: 'http', url: 'https://mcp.example.com', headers: { Authorization: 'Bearer t' } })
-        expect(allowedTools).toEqual(['mcp__api'])
-    })
-
-    it('maps an sse server', () => {
-        const sse = server({ name: 'stream', transport: 'sse', url: 'https://mcp.example.com/sse' })
-        const { mcpServers } = claudeMcpConfig(mcpAgent, undefined, [sse])
-        expect(mcpServers.stream).toEqual({ type: 'sse', url: 'https://mcp.example.com/sse', headers: {} })
-    })
-
     it('bridges Zod builtin tools via the rerun in-process server, drops jsonSchema tools', () => {
         const tools: ToolSet = {
             fs_read: tool({ description: 'read', inputSchema: z.object({ path: z.string() }), execute: async () => 'ok' }),
             mcpish: dynamicTool({ description: 'json schema tool', inputSchema: jsonSchema({ type: 'object', properties: { a: { type: 'string' } } }), execute: async () => 'ok' }),
         }
-        const { mcpServers, allowedTools } = claudeMcpConfig(mcpAgent, tools, [])
+        const { mcpServers, allowedTools } = claudeMcpConfig(tools, [])
         expect(mcpServers.rerun).toBeDefined()
         expect(allowedTools).toContain('mcp__rerun__fs_read')
         expect(allowedTools).not.toContain('mcp__rerun__mcpish')
     })
 
-    it('hands a server the engine already holds to the CLI as an in-process relay under its own name', () => {
+    it('hands a server the engine already holds to the CLI as an in-process relay under its own name, and leaves out the others', () => {
         const relay = { name: 'discord', tools: [], call: async () => ({ content: [] }) }
-        const { mcpServers, allowedTools } = claudeMcpConfig(mcpAgent, undefined, [{ ...server({ name: 'discord', command: 'npx', args: ['-y', 'mcp-discord'] }), relay }, server({ name: 'gh', url: 'https://gh.example/mcp' })])
+        const { mcpServers, allowedTools } = claudeMcpConfig(undefined, [{ ...server({ name: 'discord', command: 'npx', args: ['-y', 'mcp-discord'] }), relay }, server({ name: 'gh', url: 'https://gh.example/mcp' })])
         expect(mcpServers.discord).toMatchObject({ type: 'sdk', name: 'discord' })
-        expect(mcpServers.gh).toEqual({ type: 'http', url: 'https://gh.example/mcp', headers: {} })
-        expect(allowedTools).toEqual(['mcp__discord', 'mcp__gh'])
+        expect(mcpServers.gh).toBeUndefined()
+        expect(allowedTools).toEqual(['mcp__discord'])
     })
 
     it('ignores servers with neither command nor url, and the reserved "rerun" name', () => {
         const broken = server({ name: 'broken' })
         const reserved = server({ name: 'rerun', command: 'x' })
-        const { mcpServers, allowedTools } = claudeMcpConfig(mcpAgent, undefined, [broken, reserved])
+        const { mcpServers, allowedTools } = claudeMcpConfig(undefined, [broken, reserved])
         expect(mcpServers).toEqual({})
         expect(allowedTools).toEqual([])
     })
 
     it('returns empty config when there is nothing to expose', () => {
-        const { mcpServers, allowedTools } = claudeMcpConfig(mcpAgent, undefined, [])
+        const { mcpServers, allowedTools } = claudeMcpConfig(undefined, [])
         expect(mcpServers).toEqual({})
         expect(allowedTools).toEqual([])
     })
@@ -90,14 +68,14 @@ describe('claudeMcpConfig', () => {
             call_agent: tool({ description: 'call', inputSchema: z.object({ agent: z.string() }), execute: async () => 'ok' }),
             fs_write: tool({ description: 'write', inputSchema: z.object({ path: z.string() }), execute: async () => 'ok' }),
         }
-        const registered = (claudeMcpConfig(mcpAgent, tools, []).mcpServers.rerun as any).instance._registeredTools
+        const registered = (claudeMcpConfig(tools, []).mcpServers.rerun as any).instance._registeredTools
         expect(registered.call_agent.annotations).toEqual({ readOnlyHint: true })
         expect(registered.fs_write.annotations).toBeUndefined()
     })
 
     it('bridges ask_user without throwing (schema stays a plain ZodObject)', () => {
-        expect(() => claudeMcpConfig(mcpAgent, askUserTool(HITL_CTX), [])).not.toThrow()
-        const { mcpServers, allowedTools } = claudeMcpConfig(mcpAgent, askUserTool(HITL_CTX), [])
+        expect(() => claudeMcpConfig(askUserTool(HITL_CTX), [])).not.toThrow()
+        const { mcpServers, allowedTools } = claudeMcpConfig(askUserTool(HITL_CTX), [])
         expect(mcpServers.rerun).toBeDefined()
         expect(allowedTools).toContain('mcp__rerun__ask_user')
     })
@@ -244,43 +222,28 @@ describe('CODEX_SKILL_OVERRIDES', () => {
 })
 
 describe('codexMcpConfig', () => {
-    it('maps a stdio server to a transport entry without its secret-named env', () => {
-        const stdio = server({ name: 'files', command: 'mcp-files', args: ['--root', '/tmp'], env: { TOKEN: 'x', ROOT_MODE: 'ro' } })
-        expect(codexMcpConfig(mcpAgent, undefined, [stdio]).files).toEqual({ transport: 'stdio', command: 'mcp-files', args: ['--root', '/tmp'], env: { ROOT_MODE: 'ro' } })
-    })
-
-    it('maps an http server, renaming headers to httpHeaders', () => {
-        const http = server({ name: 'api', transport: 'http', url: 'https://mcp.example.com', headers: { Authorization: 'Bearer t' } })
-        expect(codexMcpConfig(mcpAgent, undefined, [http]).api).toEqual({ transport: 'http', url: 'https://mcp.example.com', httpHeaders: { Authorization: 'Bearer t' } })
-    })
-
-    it('drops an sse server: Codex has no sse transport', () => {
-        const sse = server({ name: 'stream', transport: 'sse', url: 'https://mcp.example.com/sse' })
-        expect(codexMcpConfig(mcpAgent, undefined, [sse])).toEqual({})
-    })
-
     it('bridges Zod builtin tools via the rerun sdk server, drops jsonSchema tools', () => {
         const tools: ToolSet = {
             fs_read: tool({ description: 'read', inputSchema: z.object({ path: z.string() }), execute: async () => 'ok' }),
             mcpish: dynamicTool({ description: 'json schema tool', inputSchema: jsonSchema({ type: 'object', properties: { a: { type: 'string' } } }), execute: async () => 'ok' }),
         }
-        const bridged = codexMcpConfig(mcpAgent, tools, []).rerun as { tools: Array<{ name: string }> }
+        const bridged = codexMcpConfig(tools, []).rerun as { tools: Array<{ name: string }> }
         expect(bridged.tools.map(t => t.name)).toEqual(['fs_read'])
     })
 
     it('ignores servers with neither command nor url, and the reserved "rerun" name', () => {
         const broken = server({ name: 'broken' })
         const reserved = server({ name: 'rerun', command: 'x' })
-        expect(codexMcpConfig(mcpAgent, undefined, [broken, reserved])).toEqual({})
+        expect(codexMcpConfig(undefined, [broken, reserved])).toEqual({})
     })
 
     it('returns empty config when there is nothing to expose', () => {
-        expect(codexMcpConfig(mcpAgent, undefined, [])).toEqual({})
+        expect(codexMcpConfig(undefined, [])).toEqual({})
     })
 
     it('bridges ask_user without throwing (schema stays a plain ZodObject)', () => {
-        expect(() => codexMcpConfig(mcpAgent, askUserTool(HITL_CTX), [])).not.toThrow()
-        const bridged = codexMcpConfig(mcpAgent, askUserTool(HITL_CTX), []).rerun as { tools: Array<{ name: string }> }
+        expect(() => codexMcpConfig(askUserTool(HITL_CTX), [])).not.toThrow()
+        const bridged = codexMcpConfig(askUserTool(HITL_CTX), []).rerun as { tools: Array<{ name: string }> }
         expect(bridged.tools.map(t => t.name)).toEqual(['ask_user'])
     })
 })
@@ -301,7 +264,7 @@ describe('codex bridge server', () => {
     }
 
     beforeAll(async () => {
-        sdk = codexMcpConfig(mcpAgent, { ...askUserTool(HITL_CTX), ...requestApprovalTool({} as any) }, []).rerun as unknown as Sdk
+        sdk = codexMcpConfig({ ...askUserTool(HITL_CTX), ...requestApprovalTool({} as any) }, []).rerun as unknown as Sdk
         endpoint = await sdk._start()
         await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
     })

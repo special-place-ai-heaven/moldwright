@@ -28,8 +28,6 @@
     "notch": {
         "browser": "Browser",
         "closeBrowser": "Close browser",
-        "files": "Files",
-        "terminal": "Terminal",
         "paste": "Paste",
         "done": "Done",
         "close": "Close"

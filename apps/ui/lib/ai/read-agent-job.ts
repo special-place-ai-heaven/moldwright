@@ -1,16 +1,14 @@
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { generateText } from 'ai'
 
 import { AGENT_NAME_MAX, EMPTY_READING, parseJobReading, type JobReading } from '@moldwright/ui/new-agent/reading'
+import { hasOpenRouterKey, openrouter } from '@/lib/ai/openrouter'
 import type { CatalogEntry } from '@/lib/templates/catalog'
 
 const JOB_READER_MODEL = process.env.RERUN_JOB_READER_MODEL ?? 'google/gemini-2.5-flash-lite'
 const TIMEOUT_MS = 6000
 
 function jobReaderModel() {
-    const apiKey = process.env.OPENROUTER_API_KEY
-    if (!apiKey) return null
-    return createOpenAICompatible({ name: 'openrouter', apiKey, baseURL: 'https://openrouter.ai/api/v1' })(JOB_READER_MODEL)
+    return hasOpenRouterKey() ? openrouter(JOB_READER_MODEL) : null
 }
 
 function instructions(catalog: CatalogEntry[]): string {

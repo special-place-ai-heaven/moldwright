@@ -266,7 +266,7 @@ describe('modelFor', () => {
         expect(settings).not.toHaveProperty('codexPath')
         expect(settings).not.toHaveProperty('env')
         expect(base).toMatchObject({ AGENT_SECRET: 's', RERUN_WORKSPACE: workspaceDir('agent-codex'), RUST_LOG: 'error' })
-        expect(Object.keys(base).filter(name => ['PATH', 'HOME', 'CODEX_HOME', 'RERUN_API_KEY', 'RERUN_HUB_BASE_URL', 'RERUN_DATA_DIR', 'RERUN_CODEX_PATH'].includes(name))).toEqual([])
+        expect(Object.keys(base).filter(name => ['PATH', 'HOME', 'CODEX_HOME', 'RERUN_API_KEY', 'RERUN_HUB_BASE_URL', 'RERUN_DATA_DIR', 'RERUN_CODEX_PATH', 'RERUN_AGENT_DB'].includes(name))).toEqual([])
     })
 
     it('reopens the named claude built-ins for that call alone', () => {
@@ -376,6 +376,26 @@ describe('resolveModel on the codex subscription', () => {
         agent.config.tools.web = false
         resolveModel(agent)
         expect(codexAppServerCalls[0]!.defaultSettings.configOverrides.web_search).toBe('disabled')
+    })
+
+    it('cancels a relayed MCP call in flight when the run stops', async () => {
+        const run = new AbortController()
+        let upstream: AbortSignal | undefined
+        const relay = {
+            name: 'mail',
+            tools: [{ name: 'send', inputSchema: { type: 'object' as const } }],
+            call: (_name: string, _args: unknown, options?: { signal?: AbortSignal }) => {
+                upstream = options?.signal
+                return new Promise<never>((_resolve, reject) => upstream?.addEventListener('abort', () => reject(new Error('cancelled'))))
+            },
+        }
+        const server = { name: 'mail', transport: 'stdio', command: 'npx', args: [], env: {}, relay } as never
+        const resolved = resolveModel(agentOn('codex', 'gpt-5.5', { CODEX_OAUTH_TOKEN: 't' }), undefined, undefined, [server], { abortSignal: run.signal })
+        const call = codexAppServerCalls[0]!.defaultSettings.mcpServers.mail.tools[0].execute({})
+        run.abort()
+        expect(upstream?.aborted).toBe(true)
+        await expect(call).rejects.toThrow('cancelled')
+        await resolved.close()
     })
 
     it("keeps Codex's own instructions when the run passes no prompt", async () => {

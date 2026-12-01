@@ -132,7 +132,7 @@ describe('buildSystemPrompt state sections', () => {
         expect(prompt).not.toContain('<memory_index>')
         expect(prompt).not.toContain('<connected_services>')
         expect(prompt).toMatch(/<database>[\s\S]*ask the user before choosing\.\n<\/database>/)
-        expect(prompt).toMatch(/<shared_database>[\s\S]*at the same time\.\n<\/shared_database>/)
+        expect(prompt).toMatch(/<shared_database>[\s\S]*they mean your private one\.\n<\/shared_database>/)
     })
 
     it('falls back to the default soul when the agent has none', async () => {

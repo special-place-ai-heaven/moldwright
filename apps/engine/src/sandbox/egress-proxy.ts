@@ -9,6 +9,7 @@ const DEFAULT_MAX_CONNECTIONS = 32
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000
 const REFUSAL_LINGER_MS = 1_000
+const HUB_REFRESH_MS = 60_000
 const SOCKET_MODE = 0o660
 const KEEP_OWNER = -1
 const BACKSTOP_FACTOR = 2
@@ -144,9 +145,16 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     const hub = options.hubBaseUrl ? new URL(options.hubBaseUrl) : undefined
     const hubHost = hub && normalHost(hub.hostname)
     const hubPort = hub && effectivePort(hub)
-    const hubResolved = hubHost ? await addressesOf(hubHost, lookup).catch(() => []) : []
     const hubAddresses = new BlockList()
-    hubResolved.forEach(({ address }) => hubAddresses.addAddress(address, ipFamily(address)))
+    let hubLearnedAt: number | undefined
+    async function learnHubAddresses(): Promise<boolean> {
+        if (!hubHost || (hubLearnedAt !== undefined && Date.now() - hubLearnedAt < HUB_REFRESH_MS)) return true
+        const resolved = await addressesOf(hubHost, lookup).catch(() => [])
+        resolved.forEach(({ address }) => hubAddresses.addAddress(address, ipFamily(address)))
+        if (resolved.length > 0) hubLearnedAt = Date.now()
+        return hubLearnedAt !== undefined
+    }
+    await learnHubAddresses()
     const pin = options.pinnedOrigin ? new URL(options.pinnedOrigin) : undefined
     const sockets = new Set<Socket>()
     const overLimit = new WeakSet<Socket>()
@@ -162,6 +170,7 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     }
 
     async function upstreamOf(url: URL, port: number, tunnel: boolean): Promise<Upstream | null> {
+        if (!(await learnHubAddresses())) return null
         if (normalHost(url.hostname) === hubHost && port === hubPort) return null
         const addresses = (await allowedAddressesOf(url, port, tunnel)) ?? []
         if (addresses.length === 0 || addresses.some(({ address }) => hubAddresses.check(address, ipFamily(address)))) return null

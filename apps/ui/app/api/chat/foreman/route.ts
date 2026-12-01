@@ -9,6 +9,7 @@ import { MICROS_PER_USD } from '@moldwright/cloud/billing'
 import { engineSessionOf, loadForemanConversation, saveForemanConversation } from '@/lib/foreman/conversation'
 import { dedupeMessagesById } from '@/lib/foreman/dedupe-messages'
 import { foremanErrorText } from '@/lib/foreman/error-text'
+import { openrouterBaseUrl } from '@/lib/ai/openrouter'
 import { foremanHubApiKey } from '@/lib/foreman/hub-api-key'
 import { withInlineAttachments } from '@/lib/foreman/inline-attachments'
 import { arrivingIntent } from '@/lib/foreman/opening'
@@ -102,7 +103,7 @@ export async function POST(req: Request): Promise<Response> {
     const openrouter = createOpenAICompatible({
         name: 'openrouter',
         apiKey,
-        baseURL: 'https://openrouter.ai/api/v1',
+        baseURL: openrouterBaseUrl(),
         fetch: meteredFetch(settle),
     })
 

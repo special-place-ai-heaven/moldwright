@@ -213,7 +213,10 @@
         "matches": "{count, plural, one {# Treffer} other {# Treffer}}",
         "noMatch": "Kein Modell passt zu „{query}“.",
         "noneListed": "Diese Quelle hat noch keine Modelle genannt. Sie erscheinen hier, sobald sie antwortet.",
-        "noneOffered": "Dieses Abo bietet noch kein Modell an. Seine Modelle kommen mit dem nächsten Update dieser Maschine."
+        "noneOffered": "Dieses Abo bietet noch kein Modell an. Seine Modelle kommen mit dem nächsten Update dieser Maschine.",
+        "defaultList": "Das sind die üblichen Modelle für diese Quelle.",
+        "defaultListPending": "Das sind die üblichen Modelle für diese Quelle, bis ihre eigene Liste da ist.",
+        "hiddenNeedsUpdate": "Ein Modell, das du ausschaltest, kannst du nach dem nächsten Update dieser Maschine wieder einschalten."
     },
     "opencode": {
         "goTitle": "In OpenCode Go enthalten",

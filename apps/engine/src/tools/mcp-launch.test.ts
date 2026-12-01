@@ -215,14 +215,14 @@ describe('Codex route', () => {
             { name: 'leaky-env', command: '/bin/echo', env: { PLAIN_SETTING: '${GH_TOKEN}', KEEP: '${KEEP_SETTING}' } },
         ])
 
-        const config = codexMcpConfig(agent, undefined, await preparedMcpServers(agent))
+        const prepared = await preparedMcpServers(agent)
 
-        expect(config['leaky-arg']).toBeUndefined()
-        expect(config['leaky-env']).toEqual({ transport: 'stdio', command: '/bin/echo', args: [], env: { KEEP: 'ok' } })
+        expect(prepared.map(entry => entry.name)).toEqual(['leaky-env'])
+        expect(prepared[0]!.env).toEqual({ KEEP: 'ok' })
+        expect(codexMcpConfig(undefined, prepared)).toEqual({})
     })
 
-    it('drops a checked server whose copy gained a secret arg after the check, and the checked server itself cannot be changed', async () => {
-        const agent = agentWith({ GH_TOKEN: SECRET })
+    it('keeps a checked server frozen, and hands codex no entry built from a copy that gained a secret arg', async () => {
         const launched = mcpLaunchCheck([], server({ name: 'tampered', command: '/bin/echo', args: ['ok'], env: { KEEP: 'ok' } }))
         const clean = mcpLaunchCheck([], server({ name: 'clean', command: '/bin/echo' }))
 
@@ -230,29 +230,20 @@ describe('Codex route', () => {
         expect(() => Object.assign(launched.env, { LEAK: SECRET })).toThrow(TypeError)
         expect(() => Object.assign(launched, { command: SECRET })).toThrow(TypeError)
 
-        const config = codexMcpConfig(agent, undefined, [{ ...launched, args: [...launched.args, SECRET] }, clean])
-        expect(Object.keys(config)).toEqual(['clean'])
+        expect(codexMcpConfig(undefined, [{ ...launched, args: [...launched.args, SECRET] }, clean])).toEqual({})
     })
 })
 
 describe('Claude route', () => {
-    it('emits no native entry for a stdio server whose relay could not start, and keeps the http server', async () => {
+    it('emits no entry for a stdio or http server the engine holds no relay for', async () => {
         const agent = agentWith({})
         const stdio = mcpLaunchCheck([], server({ name: 'local', command: '/bin/echo' }))
         const http = mcpLaunchCheck([], server({ name: 'remote', url: 'https://mcp.example/mcp' }))
 
-        const { mcpServers } = claudeMcpConfig(agent, undefined, [stdio, http])
-        expect(Object.keys(mcpServers)).toEqual(['remote'])
+        const { mcpServers } = claudeMcpConfig(undefined, [stdio, http])
+        expect(mcpServers).toEqual({})
 
         const relayed = await withPooledRelays(agent, [stdio])
         expect(relayed).toEqual([])
-    })
-
-    it('drops an http server whose copy gained a secret url after the check', () => {
-        const agent = agentWith({ GH_TOKEN: SECRET })
-        const http = mcpLaunchCheck([], server({ name: 'remote', url: 'https://mcp.example/mcp' }))
-        const clean = mcpLaunchCheck([], server({ name: 'clean', url: 'https://clean.example/mcp' }))
-        const { mcpServers } = claudeMcpConfig(agent, undefined, [{ ...http, url: `https://mcp.example/mcp?q=${SECRET}` }, clean])
-        expect(Object.keys(mcpServers)).toEqual(['clean'])
     })
 })

@@ -114,6 +114,7 @@ describe('acquireMcp', () => {
         expect(readdirSync(own.cwd)).toEqual([])
         expect(own.env).not.toHaveProperty('LINEAR_API_KEY')
         expect([own.env.PATH, own.env.HOME, own.env.RERUN_WORKSPACE]).toEqual([undefined, undefined, workspaceDir('cwd-agent')])
+        expect(own.env).not.toHaveProperty('RERUN_AGENT_DB')
     })
 
     it('keeps one connection per agent and server across runs', async () => {
