@@ -49,7 +49,7 @@ function assertPublicKeys(names: string[]): void {
     if (names.some(k => k.trim() === CODEX_GENERATION_KEY)) throw badRequest('Internal credential metadata is not a connection key')
 }
 
-export async function createConnection(input: CreateConnectionInput, id = newId()): Promise<LoadedConnection> {
+export async function createConnection(input: CreateConnectionInput & { models: string[] }, id = newId()): Promise<LoadedConnection> {
     const config = connectionConfigSchema.parse({
         name: input.name,
         provider: input.provider,

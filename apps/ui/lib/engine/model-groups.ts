@@ -1,4 +1,4 @@
-import { cliUnavailableReason, inPlanOrder, inTierOrder, isHiddenModel, isModelLocked, livePlanWindows, modelDescription, type SourceCopy } from '@/lib/engine/ai-sources'
+import { cliUnavailableReason, inPlanOrder, inTierOrder, isHiddenModel, isModelLocked, livePlanWindows, modelDescription, offeredModels, type SourceCopy } from '@/lib/engine/ai-sources'
 import { modelLabel, modelPower } from '@/lib/engine/models'
 import type { BoxConnection, EngineProvider } from '@/lib/engine/types'
 import { RERUN_CONNECTION_ID, type PlanLimitWindow } from '@moldwright/contracts'
@@ -19,15 +19,16 @@ export function pinFirst<T>(items: T[], match: (item: T) => boolean): T[] {
 
 export function toGroup(connection: BoxConnection, premiumAllowed: boolean, t: SourceCopy): ConnectionGroup {
     const offered = connection.models.filter(id => !isHiddenModel(connection.id, id))
+    const liveLabels = new Map(offeredModels(connection).map(model => [model.id, model.label]))
     const catalog = offered.map(id => ({
         id,
-        label: modelLabel(id),
+        label: liveLabels.get(id) ?? modelLabel(id),
         power: modelPower(id),
         description: modelDescription(connection, id, t),
         locked: isModelLocked(connection.id, id, premiumAllowed),
         unavailable: cliUnavailableReason(connection, id, t),
     }))
-    const extra = connection.extraModels.map(id => ({ id, label: id, locked: isModelLocked(connection.id, id, premiumAllowed), unavailable: cliUnavailableReason(connection, id, t) }))
+    const extra = connection.extraModels.map(id => ({ id, label: liveLabels.get(id) ?? id, locked: isModelLocked(connection.id, id, premiumAllowed), unavailable: cliUnavailableReason(connection, id, t) }))
     const models = inPlanOrder(connection.provider, inTierOrder(connection.id, [...catalog, ...extra]))
     const runnable = [...offered, ...connection.extraModels]
     const runsAsIs = (id: string) => !isModelLocked(connection.id, id, premiumAllowed)
