@@ -164,6 +164,7 @@ describe('skills section', () => {
         const line = prompt.slice(prompt.indexOf('When a setup needs an API key'), prompt.indexOf('Never ask the user to type or paste a secret'))
         expect(line).toContain('HTTP or SSE')
         expect(line).toContain('in a header only, never in the command, args or url')
+        expect(line).not.toContain('a script that needs an authenticated call')
         expect(line.replace('never in the command, args or url', '')).not.toMatch(/\b(args|url|env|shell|command)\b/i)
     })
 

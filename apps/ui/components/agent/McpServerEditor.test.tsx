@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import '@/test/intl'
 import type { EngineMcpServer } from '@/lib/engine/types'
+import { ENGLISH_MESSAGES } from '@moldwright/i18n/messages/en'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -88,6 +89,40 @@ describe('McpServerEditor', { timeout: TEST_TIMEOUT_MS }, () => {
         expect(mocks.updateAgentKeysAction).not.toHaveBeenCalled()
         expect(onSave).not.toHaveBeenCalled()
         expect(errorText()).toContain('out of the url')
+    })
+
+    it('refuses a stdio save with a secret in the command and stores none of its environment keys', async () => {
+        await mount({ name: 'discord', transport: 'stdio', command: JWT, args: ['-y'], env: { API_KEY: UUID }, headers: {} })
+        const warning = warningText()
+        expect(warning).toContain('out of the command and arguments')
+        expect(warning).not.toMatch(/header/i)
+
+        await clickSave()
+        expect(mocks.updateAgentKeysAction).not.toHaveBeenCalled()
+        expect(onSave).not.toHaveBeenCalled()
+        expect(errorText()).toContain('out of the command and arguments')
+    })
+
+    it('refuses an http save with a username and no password in the url and stores none of its header keys', async () => {
+        await mount({ name: 'remote', transport: 'http', url: 'https://deploytoken@mcp.example.com/mcp', args: [], env: {}, headers: { 'x-api-key': JWT } })
+        expect(warningText()).toContain('out of the url')
+
+        await clickSave()
+        expect(mocks.updateAgentKeysAction).not.toHaveBeenCalled()
+        expect(onSave).not.toHaveBeenCalled()
+        expect(errorText()).toContain('out of the url')
+    })
+
+    it('words the url and arguments helpers as the warnings do, with no placeholder to edit', () => {
+        const { urlHelper, argumentsHelperEditable } = ENGLISH_MESSAGES.agent.mcpServerEditor
+        expectNoPlaceholderPromise(urlHelper)
+        expectNoPlaceholderPromise(argumentsHelperEditable)
+        expect(urlHelper).toContain('out of the url')
+        expect(urlHelper).toContain('HTTP or SSE')
+        expect(urlHelper).toMatch(/header/i)
+        expect(argumentsHelperEditable).toMatch(/^One argument per line\./)
+        expect(argumentsHelperEditable).toContain('out of the command and arguments')
+        expect(argumentsHelperEditable).not.toMatch(/header/i)
     })
 
     it('still stores a secret that is only in the environment and saves the server', async () => {
