@@ -17,10 +17,11 @@ vi.mock('../../tools/mcp-pool.js', () => ({
 }))
 
 vi.mock('../../tools/mcp.js', () => ({
-    probeMcp: async (agentId: string, server: { name: string }, env: unknown, opts: { spawn: unknown }) => {
-        state.events.push(['probe', agentId, server.name, env, opts.spawn])
+    probeMcp: async (agent: { id: string; env: unknown }, server: { name: string }, opts: { spawn: unknown; timeoutMs?: number }) => {
+        state.events.push(['probe', agent.id, server.name, agent.env, opts.spawn, opts.timeoutMs])
         return state.probes[server.name]
     },
+    mcpWriteRefusal: async () => null,
 }))
 
 const configs: Record<string, unknown> = {}
@@ -34,6 +35,7 @@ vi.mock('../../agents/loader.js', async () => ({
         state.events.push(['readAgentConfig', id])
         return configs[id]
     },
+    loadAgentFromDisk: async (id: string) => ({ id, env: {}, resolved: null }),
 }))
 
 vi.mock('../../agents/config-write.js', async () => {
@@ -60,6 +62,7 @@ vi.mock('../../tools/mcp-auth.js', () => ({
 const { afterEach, beforeEach, describe, expect, it } = await import('vitest')
 const { mcpCommand } = await import('./mcp.js')
 const { mcpServerSchema } = await import('../../agents/types.js')
+const { MCP_STATUS_TIMEOUT_MS } = await import('../../tools/mcp-status.js')
 
 let out = ''
 
@@ -122,8 +125,8 @@ describe('rerun mcp status', () => {
         await mcpCommand(['status', 'agent1'])
         const spawn = { cwd: '/ws/agent1', env: { PATH: '/usr/bin', SECRET: 'x' } }
         expect(state.events).toEqual([
-            ['probe', 'agent1', 'linear', { SECRET: 'x' }, spawn],
-            ['probe', 'agent1', 'broken', { SECRET: 'x' }, spawn],
+            ['probe', 'agent1', 'linear', { SECRET: 'x' }, spawn, MCP_STATUS_TIMEOUT_MS],
+            ['probe', 'agent1', 'broken', { SECRET: 'x' }, spawn, MCP_STATUS_TIMEOUT_MS],
         ])
         expect(out).toBe('ok\tlinear\thttp\t3 tools\nfail\tbroken\tsse\tHTTP 401\n')
     })

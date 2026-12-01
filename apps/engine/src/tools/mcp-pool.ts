@@ -4,10 +4,11 @@ import type { ToolSet } from 'ai'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { McpError } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js'
-import type { LoadedAgent, McpServer } from '../agents/types.js'
+import type { LoadedAgent } from '../agents/types.js'
 import { agentProcessEnv } from '../agents/process-env.js'
-import { readSharedEnvSync } from '../agents/shared-env.js'
+import { readSharedEnvSync, type SecretBearingAgent } from '../agents/shared-env.js'
 import { openSandbox, type OpenSandbox } from '../sandbox/sandbox-exec.js'
+import { McpLaunchRefusedError, type LaunchableMcpServer } from '../sandbox/sandbox-env.js'
 import { isEverosServer } from './mcp-everos.js'
 import { mcpCwdDir } from '../config/paths.js'
 import { logger } from '../lib/logger.js'
@@ -46,7 +47,7 @@ export function errorClassOf(error: unknown): McpErrorClass {
 
 const keyOf = (agentId: string, name: string) => `${agentId}\u0000${name}`
 
-function fingerprintOf(server: McpServer, spawn: McpSpawn): string {
+function fingerprintOf(server: LaunchableMcpServer, spawn: McpSpawn): string {
     const dialed = [resolveTransport(server), server.command, server.args, server.env, server.url, server.headers, spawn.cwd, spawn.env]
     return createHash('sha256').update(JSON.stringify(dialed)).digest('hex')
 }
@@ -68,7 +69,7 @@ function arm(key: string, entry: Entry): void {
     entry.timer.unref()
 }
 
-function entryFor(agentId: string, server: McpServer, spawn: McpSpawn): { key: string; entry: Entry } {
+function entryFor(agentId: string, server: LaunchableMcpServer, spawn: McpSpawn): { key: string; entry: Entry } {
     const key = keyOf(agentId, server.name)
     const fingerprint = fingerprintOf(server, spawn)
     const current = entries.get(key)
@@ -90,7 +91,7 @@ function entryFor(agentId: string, server: McpServer, spawn: McpSpawn): { key: s
 
 type Live = { key: string; entry: Entry; session: Session }
 
-async function connect(agentId: string, server: McpServer, spawn: McpSpawn): Promise<Live | null> {
+async function connect(agentId: string, server: LaunchableMcpServer, spawn: McpSpawn): Promise<Live | null> {
     const { key, entry } = entryFor(agentId, server, spawn)
     let timer: NodeJS.Timeout | undefined
     const deadline = new Promise<never>((_, reject) => {
@@ -126,7 +127,7 @@ async function callOn(live: Live, name: string, args: Record<string, unknown>, o
     }
 }
 
-export async function acquireMcp(agentId: string, server: McpServer, spawn: McpSpawn): Promise<PooledMcp | null> {
+export async function acquireMcp(agentId: string, server: LaunchableMcpServer, spawn: McpSpawn): Promise<PooledMcp | null> {
     const first = await connect(agentId, server, spawn)
     if (!first) return null
     const picked = server.tools?.length ? new Set(server.tools) : null
@@ -165,18 +166,22 @@ function everosOrigin(): string | undefined {
     }
 }
 
-export function agentMcpSpawn(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'>, open: OpenSandbox = openSandbox): McpSpawn {
+export function agentMcpSpawn(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'> & { resolved: LoadedAgent['resolved'] | null }, open: OpenSandbox = openSandbox): McpSpawn {
     const { env } = agentProcessEnv(agent)
     const cwd = mcpCwdDir(agent.id)
     mkdirSync(cwd, { recursive: true })
-    const sandbox = (server: McpServer) => open({ agent, kind: 'mcp', mcpServer: server, pinnedOrigin: isEverosServer(server) ? everosOrigin() : undefined })
+    const sandbox = (server: LaunchableMcpServer) => open({ agent, kind: 'mcp', mcpServer: server, pinnedOrigin: isEverosServer(server) ? everosOrigin() : undefined })
     return { cwd, env: engineLabels(env), sandbox }
 }
 
-export async function preparedMcpServers(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'>): Promise<McpServer[]> {
+export async function preparedMcpServers(agent: SecretBearingAgent & Pick<LoadedAgent, 'config' | 'hubAgentId'>): Promise<LaunchableMcpServer[]> {
     const prepared = await Promise.all(
         agent.config.mcpServers.filter(isEnabledMcpServer).map(server =>
-            prepareMcpServer(agent.id, server, agent.env, agent.hubAgentId).catch((e: unknown) => {
+            prepareMcpServer(agent, server, agent.hubAgentId).catch((e: unknown) => {
+                if (e instanceof McpLaunchRefusedError) {
+                    logger.warn({ agentId: agent.id, ...(e.field === 'name' ? {} : { server: server.name }), field: e.field }, 'mcp: a field holds a secret, server not started')
+                    return null
+                }
                 if (e instanceof McpNeedsConfirmError) {
                     logger.warn({ agentId: agent.id, server: server.name }, 'mcp: stdio needs operator confirm, server not started')
                     return null

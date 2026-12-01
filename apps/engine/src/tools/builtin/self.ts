@@ -7,7 +7,8 @@ import { agentConfigSchema, mcpServerSchema, verbositySchema, BRIDGE_SERVER_NAME
 import { reloadAgent } from '../../agents/registry.js'
 import { withAgentLock } from '../../agents/lock.js'
 import { writeAgentConfig, mergeMcpServers, ReservedMcpServerNameError, InvalidMcpServerNameError } from '../../agents/config-write.js'
-import { mcpToolNameFor, probeMcp, resolveTransport } from '../mcp.js'
+import { mcpToolNameFor, mcpWriteRefusal, probeMcp, resolveTransport } from '../mcp.js'
+import { MCP_STATUS_TIMEOUT_MS } from '../mcp-status.js'
 import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../mcp-resolve.js'
 import { agentMcpSpawn } from '../mcp-pool.js'
 import { describeConnectorState } from '../mcp-index.js'
@@ -92,7 +93,7 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
             },
         }),
         mcp_register: tool({
-            description: 'Register an MCP server, verifying it actually connects before saving. Supports stdio (command), sse and http (url). Transport is auto-detected from the url/command if omitted. Pass headers for bearer-token auth. Never inline a raw credential: reference a coworker variable as ${KEY} in a header or arg, never in the url (e.g. "Authorization": "Bearer ${LINEAR_API_KEY}") and it is resolved at connect time. Get the value into that variable by calling request_secret first, so the secret never passes through the conversation.',
+            description: 'Register an MCP server, verifying it actually connects before saving. Supports stdio (command), sse and http (url). Transport is auto-detected from the url/command if omitted. Pass headers for bearer-token auth. Never inline a raw credential: for an sse or http server, reference a coworker variable as ${KEY} in a header, never in the command, args or url (e.g. "Authorization": "Bearer ${LINEAR_API_KEY}"), and it is resolved at connect time. Get the value into that variable by calling request_secret first, so the secret never passes through the conversation.',
             inputSchema: z.object({
                 name: z.string(),
                 transport: z.enum(['stdio', 'sse', 'http']).optional(),
@@ -112,7 +113,9 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                 if (server.name === BRIDGE_SERVER_NAME) return `${new ReservedMcpServerNameError().message}\nNothing was saved.`
                 if (!MCP_SERVER_NAME_RE.test(server.name)) return `${new InvalidMcpServerNameError(server.name).message}\nNothing was saved.`
                 if (urlHoldsPlaceholder(server.url)) return `${new McpUrlPlaceholderError(server.name).message}\nNothing was saved.`
-                const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
+                const launchRefusal = await mcpWriteRefusal(ctx.agent, server)
+                if (launchRefusal) return `${launchRefusal.message}\nNothing was saved.`
+                const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open), timeoutMs: MCP_STATUS_TIMEOUT_MS })
                 if (probe.error?.startsWith(`${SANDBOX_UNAVAILABLE}:`)) return `${probe.error}\nNothing was saved.`
                 const needsLogin = !probe.ok && isAuthError(probe.error)
                 if (needsLogin && serverCarriesCredential(server)) {
@@ -171,7 +174,7 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                     await saveToken(id, name, { ...token, origin: pending.origin })
                     await clearPending(id, name)
                     await reloadAgent(id)
-                    const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
+                    const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open), timeoutMs: MCP_STATUS_TIMEOUT_MS })
                     return probe.ok
                         ? `Signed in to "${name}". ${probe.toolNames.length} tools now available: ${modelToolNames(name, probe.toolNames)}. Active from your next message onward.`
                         : `Signed in to "${name}", but the connection still failed: ${probe.error}`
@@ -193,7 +196,7 @@ export function selfTools(ctx: RunContext, open: OpenSandbox = openSandbox): Too
                         if (state && state.status !== 'active') {
                             return `not connected yet ${server.name}: ${describeConnectorState(state, states)} is waiting for the user to connect it (suggest_service), every call to its tools fails until then`
                         }
-                        const probe = await probeMcp(id, server, ctx.agent.env, { spawn: agentMcpSpawn(ctx.agent, open) })
+                        const probe = await probeMcp(ctx.agent, server, { spawn: agentMcpSpawn(ctx.agent, open), timeoutMs: MCP_STATUS_TIMEOUT_MS })
                         if (probe.ok) return `connected ${server.name} (${probe.transport}): ${probe.toolNames.length} tools — ${modelToolNames(server.name, probe.toolNames)}`
                         if (server.url && isAuthError(probe.error) && !serverCarriesCredential(server)) {
                             return `needs sign-in ${server.name} (${probe.transport}): call request_mcp_sign_in with name "${server.name}" and end your turn`

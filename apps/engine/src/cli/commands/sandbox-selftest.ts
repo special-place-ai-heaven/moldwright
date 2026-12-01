@@ -1,8 +1,15 @@
 import { runSandboxSelftest } from '../../sandbox/selftest.js'
+import { probeSecrets } from '../../sandbox/status.js'
+
+const printLines = (lines: string[]): void => {
+    process.stdout.write(lines.map(line => `${line}\n`).join(''))
+}
 
 export async function sandboxSelftestCommand(): Promise<void> {
-    const result = await runSandboxSelftest()
-    process.stdout.write(result.output.map(line => `${line}\n`).join(''))
+    const selftest = await runSandboxSelftest()
+    printLines(selftest.output)
+    const result = selftest.passed ? await probeSecrets() : selftest
+    if (result !== selftest) printLines(result.output)
     if (result.passed) {
         process.stdout.write('sandbox: available\n')
         return

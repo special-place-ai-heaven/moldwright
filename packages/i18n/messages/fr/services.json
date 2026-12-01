@@ -63,7 +63,12 @@
             "needsConfig": "Configuration requise",
             "needsEnv": "Requiert {names}",
             "unreachable": "Injoignable",
-            "noAnswer": "Le serveur n’a pas répondu."
+            "noAnswer": "Le serveur n’a pas répondu.",
+            "hints": {
+                "fallback": "Ce serveur ne peut pas démarrer tant que sa configuration n’est pas corrigée.",
+                "launch_refused_secret": "Retirez le secret ou l'URL avec identifiants de la commande, des arguments, de l'url, du nom et de la liste d'outils. Pour un serveur HTTP ou SSE, envoyez plutôt le secret dans un en-tête.",
+                "env_ref_unresolved": "Ajoutez les clés manquantes, puis relancez le test."
+            }
         }
     },
     "requestApp": {

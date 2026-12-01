@@ -91,7 +91,7 @@ async function probeSaved(name: string) {
     const [config, env] = await Promise.all([readAgentConfig(id), readAgentEnv(id)])
     const [server] = config.mcpServers.filter(saved => saved.name === name)
     if (!server) throw new Error(`${name} is not configured`)
-    return probeMcp(id, server, env, { spawn: agentMcpSpawn({ id, env, config }), timeoutMs: PROBE_TIMEOUT_MS })
+    return probeMcp({ id, env }, server, { spawn: agentMcpSpawn({ id, env, config }), timeoutMs: PROBE_TIMEOUT_MS })
 }
 
 async function register(name: string, url: string, headers: Record<string, string> = {}): Promise<string> {

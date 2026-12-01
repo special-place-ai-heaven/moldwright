@@ -2,11 +2,13 @@ import { McpServer as SdkMcpServer } from '@modelcontextprotocol/sdk/server/mcp.
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { McpSdkServerConfigWithInstance } from 'ai-sdk-provider-claude-code'
 import { createSdkMcpServer, type SdkMcpServer as CodexSdkMcpServer } from 'ai-sdk-provider-codex-cli'
-import type { LoadedAgent, McpServer } from '../agents/types.js'
+import type { LoadedAgent } from '../agents/types.js'
+import type { LaunchableMcpServer } from '../sandbox/sandbox-env.js'
+import { logger } from '../lib/logger.js'
 import { acquireMcp, agentMcpSpawn, type PooledMcp } from './mcp-pool.js'
-import { modelReadyMcpTool } from './mcp.js'
+import { modelReadyMcpTool, resolveTransport } from './mcp.js'
 
-export type RunMcpServer = McpServer & { relay?: PooledMcp }
+export type RunMcpServer = LaunchableMcpServer & { relay?: PooledMcp }
 
 export function relayMcpServer(relay: PooledMcp, toolTimeoutMs: number): McpSdkServerConfigWithInstance {
     const server = new SdkMcpServer({ name: relay.name, version: '1.0.0' }, { capabilities: { tools: {} } })
@@ -45,12 +47,16 @@ export function codexRelayMcpServer(relay: PooledMcp, toolTimeoutMs: number, sig
     })
 }
 
-export async function withPooledRelays(agent: Pick<LoadedAgent, 'id' | 'env' | 'config'>, servers: McpServer[]): Promise<RunMcpServer[]> {
+export async function withPooledRelays(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'resolved'>, servers: LaunchableMcpServer[]): Promise<RunMcpServer[]> {
     const spawn = agentMcpSpawn(agent)
-    return Promise.all(
+    const relayed = await Promise.all(
         servers.map(async server => {
             const relay = await acquireMcp(agent.id, server, spawn)
-            return relay ? { ...server, relay } : server
+            if (relay) return { ...server, relay }
+            if (resolveTransport(server) !== 'stdio') return server
+            logger.warn({ agentId: agent.id, server: server.name }, 'mcp: relay unavailable, stdio server not started')
+            return null
         })
     )
+    return relayed.filter(server => server !== null)
 }

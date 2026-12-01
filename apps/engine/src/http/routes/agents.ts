@@ -7,11 +7,12 @@ import { createAgentSchema, duplicateAgentSchema, enableMcpServerSchema, mcpToke
 import { clearToken, credentialOrigin, saveToken } from '../../tools/mcp-auth.js'
 import { McpUrlPlaceholderError, urlHoldsPlaceholder } from '../../tools/mcp-resolve.js'
 import { MCP_STATUS_TIMEOUT_MS, probeMcpStatuses } from '../../tools/mcp-status.js'
-import { McpProbeTimeoutError, modelReadyMcpTool, isEnabledMcpServer, openMcpClient, prepareMcpServer } from '../../tools/mcp.js'
+import { McpProbeTimeoutError, modelReadyMcpTool, isEnabledMcpServer, mcpWriteRefusal, openMcpClient, prepareMcpServer } from '../../tools/mcp.js'
 import { COMPACTION_CHARS_PER_TOKEN } from '../../runtime/compaction/config.js'
 import { buildSystemPrompt, systemPromptText } from '../../agents/systemPrompt.js'
 import { McpVersionUnresolvedError, mcpLaunchLine, pinStdioLaunch } from '../../tools/mcp-pin.js'
 import { agentMcpSpawn, errorClassOf, mcpSessionStates, reconnectMcp } from '../../tools/mcp-pool.js'
+import { McpLaunchRefusedError } from '../../sandbox/sandbox-env.js'
 import { announceToAgentRuns } from '../../runtime/run-control.js'
 import { createAgent } from '../../agents/factory.js'
 import { allowAgent, listPendingEveros } from '../../agents/everos-allowlist.js'
@@ -175,12 +176,17 @@ agentRoutes.patch('/:id/mcp-servers', async c => {
     if (invalid) return c.json({ error: new InvalidMcpServerNameError(invalid.name).message }, 400)
     const placeheld = upsert?.find(server => urlHoldsPlaceholder(server.url))
     if (placeheld) return c.json({ error: new McpUrlPlaceholderError(placeheld.name).message }, 400)
+    const owner = await loadAgentFromDisk(id)
+    const checked = await Promise.all((upsert ?? []).map(async server => ({ server, refusal: await mcpWriteRefusal(owner, server) })))
+    const refusals = checked.flatMap(({ refusal }) => (refusal ? [refusal] : []))
+    const accepted = checked.flatMap(({ server, refusal }) => (refusal ? [] : [server]))
     const agent = await withAgentLock(id, async () => {
         const current = agentConfigSchema.parse(JSON.parse(await readFile(configPath(id), 'utf8')))
-        current.mcpServers = mergeMcpServers(current.mcpServers, { upsert, remove })
+        current.mcpServers = mergeMcpServers(current.mcpServers, { upsert: accepted, remove: refusals.length ? [] : remove })
         await writeAgentConfig(id, current)
         return reloadAgent(id)
     })
+    if (refusals.length) return c.json({ error: refusals.map(refusal => refusal.message).join('; '), code: refusals[0]!.code }, 400)
     return c.json(publicView(id, agent.config, agent.soul, agent.install, agent.resolved))
 })
 
@@ -202,6 +208,8 @@ agentRoutes.post('/:id/mcp-servers/:name/enable', async c => {
         if (e instanceof McpVersionUnresolvedError) return c.json({ error: e.message, code: e.code, name, spec: e.spec }, 502)
         throw e
     }
+    const refusal = await mcpWriteRefusal(await loadAgentFromDisk(id), { ...server, ...(pin.pinned ? { command: pin.command, args: pin.args } : {}) })
+    if (refusal) return c.json({ error: refusal.message, code: refusal.code }, 400)
     const command = mcpLaunchLine(server)
     if (!pin.pinned && !acceptUnpinned) return c.json({ error: `${name} runs a command that cannot be pinned to a release; confirm to enable it as written`, code: 'mcp_enable_needs_ack', name, command }, 409)
     const agent = await withAgentLock(id, async () => {
@@ -220,9 +228,9 @@ agentRoutes.get('/:id/mcp-servers/status', async c => {
     const id = c.req.param('id')
     if (!agentExists(id)) return c.json({ error: 'agent not found' }, 404)
     const names = c.req.queries('name')
-    const [config, env] = await Promise.all([readAgentConfig(id), readAgentEnv(id)])
-    const servers = config.mcpServers.filter(server => server.name !== BRIDGE_SERVER_NAME && (!names || names.includes(server.name)))
-    return c.json({ servers: await probeMcpStatuses(id, servers, env, agentMcpSpawn({ id, env, config })) })
+    const agent = await loadAgentFromDisk(id)
+    const servers = agent.config.mcpServers.filter(server => server.name !== BRIDGE_SERVER_NAME && (!names || names.includes(server.name)))
+    return c.json({ servers: await probeMcpStatuses(agent, servers, agentMcpSpawn(agent)) })
 })
 
 agentRoutes.get('/:id/mcp-servers/session', async c => {
@@ -257,15 +265,15 @@ agentRoutes.get('/:id/mcp-servers/:name/tools', async c => {
     const id = c.req.param('id')
     if (!agentExists(id)) return c.json({ error: 'agent not found' }, 404)
     const name = c.req.param('name')
-    const [config, env] = await Promise.all([readAgentConfig(id), readAgentEnv(id)])
-    const server = config.mcpServers.find(entry => entry.name === name)
+    const agent = await loadAgentFromDisk(id)
+    const server = agent.config.mcpServers.find(entry => entry.name === name)
     if (!server) return c.json({ error: 'server not found' }, 404)
     if (name === BRIDGE_SERVER_NAME) return c.json({ error: 'the rerun server has no tool list here' }, 400)
     if (!isEnabledMcpServer(server)) return c.json({ error: 'server disabled', code: 'mcp_server_disabled' }, 409)
     const picks = server.tools ?? []
     let timer: NodeJS.Timeout | undefined
     try {
-        const opening = prepareMcpServer(id, server, env).then(prepared => openMcpClient(prepared, agentMcpSpawn({ id, env, config })))
+        const opening = prepareMcpServer(agent, server).then(prepared => openMcpClient(prepared, agentMcpSpawn(agent)))
         const deadline = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new McpProbeTimeoutError(MCP_STATUS_TIMEOUT_MS)), MCP_STATUS_TIMEOUT_MS)
         })
@@ -290,6 +298,7 @@ agentRoutes.get('/:id/mcp-servers/:name/tools', async c => {
             }),
         })
     } catch (e) {
+        if (e instanceof McpLaunchRefusedError) return c.json({ error: e.message, code: e.code }, 409)
         return c.json({ error: errorClassOf(e) }, 502)
     } finally {
         clearTimeout(timer)

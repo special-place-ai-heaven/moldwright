@@ -1,17 +1,18 @@
 import { spawn, type StdioOptions } from 'node:child_process'
-import { randomBytes, randomInt } from 'node:crypto'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { chmod, chown, mkdir, open, readdir, readFile, rm, stat, symlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { isSecretEnvName, SECRET_MIN_LENGTH } from '../agents/shared-env.js'
 import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, COWORKER_UID, engineUid } from '../datadir/coworker-user.js'
 import { PINNED_DIR_FLAGS, pinnedPath } from '../datadir/permissions.js'
-import { childProcessEnv } from '../lib/child-env.js'
+import { childProcessEnv, withEngineOwnedEnv } from '../lib/child-env.js'
 import { logger } from '../lib/logger.js'
 import { LOOPBACK, startBridgeRelay } from './egress-proxy.js'
-import { envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
-import { envSpecLines, isSecretEnvName, sandboxChildEnv } from './sandbox-env.js'
+import { COMM_OP_PREFIX, commName, envDigests, envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
+import { requestEnv } from './sandbox-env.js'
 
 type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed' | 'secrets_visible'
 
@@ -56,7 +57,30 @@ const LAUNCHER_REFUSED_EXIT_CODE = 125
 const REFUSAL_PREFIX = 'mw-sbx: refused: '
 const PROBE_FAIL_PREFIX = 'mw-sbx-probe: FAIL '
 const EGRESS_ROOT = '/run/mw-sbx'
-const PLANTED_PROBE_ENV = { GH_TOKEN: 'probe-dummy', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'probe-dummy', OPENAI_API_KEY: 'probe-dummy' }
+const PLANTED_SECRET_ENV = {
+    NPM_AUTH: 'p9-dummy-npm-0001',
+    STRIPE_SK: 'p9-dummy-stripe-0001',
+    SENTRY_DSN: 'p9-dummy-sentry-0001',
+    SLACK_WEBHOOK_URL: 'https://hooks.invalid/p9-dummy-slack-0001',
+    MY_SETTING: 'p9-dummy-setting-0001',
+}
+const PLANTED_AGENT = { id: 'p9-planted-agent', env: { ...PLANTED_SECRET_ENV, AGENT_ONLY_SETTING: 'p9-dummy-agent-0001' } }
+const PLANTED_MCP_ENV = { SERVER_SETTING: PLANTED_SECRET_ENV.STRIPE_SK }
+const PLANTED_SPAWN_ENV = {
+    ...PLANTED_AGENT.env,
+    GH_TOKEN: 'probe-dummy',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'credential.helper',
+    GIT_CONFIG_VALUE_0: 'probe-dummy',
+    OPENAI_API_KEY: 'probe-dummy',
+    GITHUB_PAT: 'probe-dummy',
+    DEPLOY_SECRET_V2: 'probe-dummy',
+    DB_PASSWD: 'probe-dummy',
+    DATABASE_URL: 'postgres://probe:dummy@db.invalid/x',
+    TLS_KEY_PEM: 'probe-dummy',
+    GOOGLE_APPLICATION_CREDENTIALS: 'probe-dummy',
+}
+const PLANTED_PROBE_ENV = { ...PLANTED_SPAWN_ENV, ...PLANTED_MCP_ENV }
 const EGRESS_SOCKET_NAME = 'egress.sock'
 const EGRESS_DIR_MODE = 0o750
 const SELFTEST_SUFFIX_BYTES = 8
@@ -512,15 +536,51 @@ async function probeSpec(): Promise<string> {
     return [...(await presentToolPaths()).map(path => `ro ${path}`), ...writable].join('\n')
 }
 
-const caseDenied = (result: string): boolean => {
+const VERIFIER_MARKER_NAME = 'MW_SBX_VERIFIED'
+const MAX_VERIFIED_COUNT = 64
+const digestOf = (value: string): string => createHash('sha256').update(value).digest('hex')
+const VERIFIER_MARKER_DIGESTS = new Set(Array.from({ length: MAX_VERIFIED_COUNT + 1 }, (_, count) => digestOf(String(count))))
+
+const isVerifierMarker = (names: string[], digests: string[], at: number): boolean =>
+    names[at] === VERIFIER_MARKER_NAME && names.length === digests.length && VERIFIER_MARKER_DIGESTS.has(digests[at]!)
+
+const flaggedNames = (names: string[], digests: string[]): string[] => names.filter((name, at) => isSecretEnvName(name) && !isVerifierMarker(names, digests, at))
+
+type SecretEnvVerdict = { plantedNames: string[]; flaggedNames: string[]; plantedDigestCount: number; digestsMissing: boolean }
+
+export function secretEnvVerdict(result: string, planted: Record<string, string>): SecretEnvVerdict | null {
     const names = envNames(result)
-    return names ? !names.some(isSecretEnvName) : isDenied(result)
+    if (!names) return null
+    const digests = envDigests(result)
+    const plantedDigests = new Set(Object.values(planted).filter(value => value.length >= SECRET_MIN_LENGTH).map(digestOf))
+    return {
+        plantedNames: names.filter(name => Object.hasOwn(planted, name)),
+        flaggedNames: flaggedNames(names, digests ?? []),
+        plantedDigestCount: digests?.filter(digest => plantedDigests.has(digest)).length ?? 0,
+        digestsMissing: digests === null,
+    }
 }
+
+const leaksSecrets = (verdict: SecretEnvVerdict): boolean => verdict.digestsMissing || verdict.plantedNames.length > 0 || verdict.flaggedNames.length > 0 || verdict.plantedDigestCount > 0
+
+const SANDBOX_PID1_NAME = 'bwrap'
+
+const caseDenied = (target: string, result: string): boolean => {
+    if (target.startsWith(COMM_OP_PREFIX)) return commName(result) === SANDBOX_PID1_NAME
+    const verdict = secretEnvVerdict(result, PLANTED_PROBE_ENV)
+    return verdict ? !leaksSecrets(verdict) : isDenied(result)
+}
+
+const LOGGABLE_RESULT_CODE = /^[A-Za-z0-9_]{1,16}$/
+
+const probeFailureDetail = (result: string): Record<string, string | string[] | number | boolean> =>
+    secretEnvVerdict(result, PLANTED_PROBE_ENV) ?? (LOGGABLE_RESULT_CODE.test(result) ? { result } : {})
 
 type ChildEnv = (base: Record<string, string>) => Record<string, string>
 
-export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv = base => sandboxChildEnv('shell', base) }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
-    const env = childEnv({ ...childProcessEnv(PLANTED_PROBE_ENV), ...PLANTED_PROBE_ENV })
+export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
+    const planted = requestEnv({ agent: PLANTED_AGENT, kind: 'mcp' })
+    const env = (childEnv ?? planted.childEnv)(withEngineOwnedEnv({ ...childProcessEnv(PLANTED_SPAWN_ENV), ...PLANTED_SPAWN_ENV }, PLANTED_MCP_ENV))
     const step: Step = {
         name: 'the secret probe',
         prefix: 'secrets',
@@ -528,13 +588,13 @@ export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node =
         args: ['--', node, '-e', PROBE_SCRIPT, ...targets],
         stdio: ['ignore', 'pipe', 'pipe'],
         passLine: '',
-        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...envSpecLines(env)].join('\n') },
+        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...planted.specLines(env)].join('\n') },
     }
     const result = await runStep(step)
     if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }
     const results = probeResults(result.stdout, targets.length)
-    const visible = targets.find((_, index) => !caseDenied(results[index]!))
-    if (visible === undefined) return { passed: true, output: [] }
-    logger.warn({ case: visible }, 'sandbox: a secret probe case was not refused')
+    const visible = targets.map((target, index) => ({ target, result: results[index]! })).filter(({ target, result }) => !caseDenied(target, result))
+    if (visible.length === 0) return { passed: true, output: [] }
+    visible.forEach(({ target, result }) => logger.warn({ case: target, ...probeFailureDetail(result) }, 'sandbox: a secret probe case was not refused'))
     return { passed: false, code: 'secrets_visible', reason: SECRETS_VISIBLE_REASON, output: [] }
 }

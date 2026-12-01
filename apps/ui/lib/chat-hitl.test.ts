@@ -191,7 +191,7 @@ describe('serializeSecretResult', () => {
             'Credential setup result:\n' +
                 '- LINEAR_API_KEY: provided (stored as a coworker variable)\n' +
                 '- LINEAR_TEAM_ID: provided (stored as a coworker variable)\n\n' +
-                'Reference a provided variable as ${KEY} in an MCP server config (headers, url, env, args) or in a command. Never ask for the value itself: it is not available to you.'
+                'Reference a provided variable as ${KEY} in a header only, for an HTTP or SSE MCP server, never in the command, args or url. Never ask for the value itself: it is not available to you.'
         )
     })
 })
