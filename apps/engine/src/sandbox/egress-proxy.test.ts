@@ -16,6 +16,8 @@ const PERMISSION_BITS = 0o777
 const SHORT_CONNECT_TIMEOUT_MS = 200
 const CONNECT_TIMEOUT_DEADLINE_MS = 2000
 const EXTRA_SOCKET_DEADLINE_MS = 500
+const HUB_REFRESH_MS = 60_000
+const IPV4 = 4
 
 const NAMES: Record<string, string[]> = {
     'public.test': ['93.184.216.34'],
@@ -76,6 +78,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+    vi.useRealTimers()
     await Promise.all(closers.splice(0).map(close => close()))
     target.closeAllConnections()
     await Promise.all([closeServer(echo), closeServer(target)])
@@ -212,6 +215,26 @@ describe('startEgressProxy', () => {
         expect(decisions).toEqual([
             { host: 'blackhole.test', allowed: false },
             { host: 'blackhole.test', allowed: true },
+            { host: 'twin.test', allowed: false },
+        ])
+    })
+
+    it('re-resolves the hub once the refresh interval has passed, and keeps its old address blocked too', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        const moving: Record<string, string> = { 'hub.test': '192.0.2.10', 'moved.test': '192.0.2.20' }
+        const decisions: { host: string; allowed: boolean }[] = []
+        const movingHub = async (host: string) => (moving[host] ? [{ address: moving[host], family: IPV4 }] : lookup(host))
+        await proxy({ hubBaseUrl: 'https://hub.test', lookup: movingHub, connectTimeoutMs: SHORT_CONNECT_TIMEOUT_MS, onDecision: ({ host, allowed }) => decisions.push({ host, allowed }) })
+
+        moving['hub.test'] = '192.0.2.20'
+        await exchange(connectRequest('moved.test:443'))
+        vi.setSystemTime(Date.now() + HUB_REFRESH_MS)
+        expect(statusOf(await exchange(connectRequest('moved.test:443')))).toBe('403')
+        expect(statusOf(await exchange(connectRequest('twin.test:443')))).toBe('403')
+
+        expect(decisions).toEqual([
+            { host: 'moved.test', allowed: true },
+            { host: 'moved.test', allowed: false },
             { host: 'twin.test', allowed: false },
         ])
     })
