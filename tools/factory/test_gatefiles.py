@@ -72,6 +72,11 @@ class GateCover(unittest.TestCase):
     def test_the_lists_are_consistent(self):
         self.fails({"tools/factory/gate.py": GATE_PY.replace("('w2.yml', 'w1.yml')", "('w2.yml',)")}, "GATEBASE_REQUIRED ['w2.yml'] != GATE_CHECKS workflows ['w1.yml', 'w2.yml']")
         self.fails({"tools/factory/gate.py": "GATE_CHECKS = ()\n"}, "unreadable")
+        for extra in ("GATEBASE_REQUIRED += ('w3.yml',)\n", "GATE_CHECKS: tuple = ()\n", "GATE_CHECKS = ()\n", "GATE_CHECKS.append(1)\n",
+                      "def f():\n    global GATEBASE_REQUIRED\n    GATEBASE_REQUIRED = ()\n", "globals()['GATE_CHECKS'] = ()\n",
+                      "for GATE_CHECKS in ():\n    pass\n", "import os as GATEBASE_REQUIRED\n", "GATE_CHECKS[0] = 1\n"):
+            with self.subTest(extra):
+                self.fails({"tools/factory/gate.py": GATE_PY + extra}, "unreadable")
 
 
 if __name__ == "__main__":

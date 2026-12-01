@@ -165,10 +165,30 @@ def closure(root):
 def _constants(path, names):
     with open(path, encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
-    out = {}
+    out, plain = {}, set()
     for st in tree.body:
         if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and st.targets[0].id in names:
+            if st.targets[0].id in out:
+                raise ValueError("%s is assigned more than once" % st.targets[0].id)
             out[st.targets[0].id] = ast.literal_eval(st.value)
+            plain.add(id(st.targets[0]))
+    for n in ast.walk(tree):
+        bound = None
+        if isinstance(n, ast.Name) and n.id in names and not isinstance(n.ctx, ast.Load) and id(n) not in plain:
+            bound = n.id
+        elif isinstance(n, (ast.Global, ast.Nonlocal)) and set(n.names) & set(names):
+            bound = ", ".join(sorted(set(n.names) & set(names)))
+        elif isinstance(n, ast.alias) and (n.asname or n.name) in names:
+            bound = n.asname or n.name
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)) and getattr(n, "name", None) in names:
+            bound = n.name
+        elif isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.value, ast.Name) and n.value.id in names and \
+                (isinstance(n, ast.Attribute) or not isinstance(n.ctx, ast.Load)):
+            bound = n.value.id
+        elif isinstance(n, ast.Call) and ast.unparse(n.func) in ("globals", "vars", "setattr", "delattr", "locals"):
+            bound = ast.unparse(n.func) + "()"
+        if bound:
+            raise ValueError("%s is bound or mutated outside its one plain assignment (line %d)" % (bound, n.lineno))
     return out
 
 
