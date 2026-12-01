@@ -1,0 +1,114 @@
+import ast
+import json
+import os
+import re
+import sys
+
+SEEDS = (
+    "tools/factory/gate.py",
+    "tools/factory/redgreen.py",
+    "tools/factory/ledger.py",
+    "tools/factory/refactorcheck.py",
+    "tools/factory/gatecover.py",
+    "tools/factory/ci/run_unit_tests.py",
+    "tools/factory/test_testrun.py",
+    "tools/factory/test_publication_recovery.py",
+    "scripts/no-stubs/check.py",
+    "scripts/strip-comments/strip.py",
+)
+EXTRAS = (
+    "scripts/strip-comments/strip-ts.mjs",
+    "tools/factory/gatefiles.json",
+    "tools/factory/test_gatefiles.py",
+    ".github/workflows/factory-tools.yml",
+    ".github/workflows/red-green.yml",
+    ".github/workflows/no-stubs.yml",
+    ".github/workflows/no-comments.yml",
+    ".github/workflows/refactor-frozen.yml",
+    ".github/workflows/route.yml",
+)
+PATH_FIRST = ("tools/factory/redgreen.py", "tools/factory/refactorcheck.py")
+JSON = re.compile(r"[\w.-]+\.json")
+
+
+def _local(root, rel):
+    d = os.path.dirname(rel)
+    return d, {f[:-3] for f in os.listdir(os.path.join(root, d)) if f.endswith(".py")}
+
+
+def _is_path_insert(node):
+    c = node.value if isinstance(node, ast.Expr) else None
+    f = c.func if isinstance(c, ast.Call) else None
+    return isinstance(f, ast.Attribute) and f.attr == "insert" and ast.unparse(f.value) == "sys.path"
+
+
+def _imports(tree, local, problems, rel):
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            out += [a.name.split(".")[0] for a in n.names]
+        elif isinstance(n, ast.ImportFrom):
+            if n.level:
+                problems.append("%s:%d: relative import" % (rel, n.lineno))
+            elif n.module:
+                out.append(n.module.split(".")[0])
+        elif isinstance(n, ast.Call):
+            name = ast.unparse(n.func)
+            if name in ("__import__", "importlib.import_module", "import_module"):
+                arg = n.args[0] if n.args else None
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    out.append(arg.value.split(".")[0])
+                else:
+                    problems.append("%s:%d: non-literal dynamic import" % (rel, n.lineno))
+    return [m for m in out if m in local]
+
+
+def closure(root):
+    seen, files, problems, todo = set(), set(EXTRAS), [], list(SEEDS)
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        files.add(rel)
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            problems.append("%s: missing" % rel)
+            continue
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), rel)
+        d, local = _local(root, rel)
+        todo += [os.path.join(d, m + ".py") for m in _imports(tree, local, problems, rel)]
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and JSON.fullmatch(n.value) and os.path.isfile(os.path.join(root, d, n.value)):
+                files.add(os.path.join(d, n.value))
+        if rel in PATH_FIRST:
+            for st in tree.body:
+                if _is_path_insert(st):
+                    break
+                if isinstance(st, (ast.Import, ast.ImportFrom)) and _imports(ast.Module(body=[st], type_ignores=[]), local, problems, rel):
+                    problems.append("%s:%d: imports a tools/factory module before sys.path.insert" % (rel, st.lineno))
+                    break
+    return files, problems
+
+
+def check(root):
+    files, problems = closure(root)
+    with open(os.path.join(root, "tools/factory/gatefiles.json"), encoding="utf-8") as fh:
+        listed = set(json.load(fh)["files"])
+    problems += ["%s: in the gate closure but not in gatefiles.json" % f for f in sorted(files - listed)]
+    problems += ["%s: listed in gatefiles.json but missing" % f for f in sorted(listed) if not os.path.isfile(os.path.join(root, f))]
+    return problems
+
+
+def main(argv):
+    root = argv[1] if len(argv) > 1 else "."
+    problems = check(root)
+    for p in problems:
+        print("::error::gatecover: " + p)
+    print("gatecover: %s" % ("FAIL, %d problem(s)" % len(problems) if problems else "every gate file is listed"))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

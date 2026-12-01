@@ -33,7 +33,7 @@ def _run_gate(repo, files, comments, roster, builder="code"):
         return {"sha": H}
 
     out = io.StringIO()
-    with RF.assignments(), tempfile.TemporaryDirectory() as td, mock.patch.object(G, "gh_json", fake), mock.patch.object(G, "roots_changed", UNCHANGED), \
+    with RF.assignments(), tempfile.TemporaryDirectory() as td, mock.patch.object(G, "gh_json", fake), mock.patch.object(G, "roots_changed", UNCHANGED), mock.patch.object(G, "changed_gatefiles", lambda *a, **k: []), \
             mock.patch.object(G.F, "STATE", td), mock.patch.object(G.F, "base_roster", roster), contextlib.redirect_stdout(out):
         G.gate(repo, "5")
     return next(l for l in out.getvalue().splitlines() if l.startswith("REVIEWS ")), calls

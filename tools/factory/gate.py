@@ -10,6 +10,7 @@ import trigger
 import authors
 import cutshape
 import factory as F
+import gatefiles
 
 GH = F.GH
 TESTF = cutshape.TESTF
@@ -77,6 +78,7 @@ def named_checks(full, sha, name):
     return [check_row(c) for p in pages for c in p["check_runs"]], total
 
 
+GATEFILES_REVIEWER = "BRUCE"
 B006_ROOTS = ("tools/factory/**", "deploy/vps/**", ".github/workflows/factory-tools.yml")
 B006_REPO_ID = 1451408382
 B006_PINS = (B006_WORKFLOW, ".github/workflows/route.yml")
@@ -181,13 +183,100 @@ def b006_factory_tests(full, pr, t):
         scoped, why = b006_scope(b, t, h)
         if not scoped:
             return None, why
-        rows, total = named_checks(B006_REPO, h, B006_CHECK)
+        return trusted_check(h, t, pr["base"]["ref"], B006_CHECK, B006_WORKFLOW, B006_PINS)
+    except Exception as e:
+        return no("%s: %s" % (type(e).__name__, e))
+
+
+GATE_CHECKS = (
+    ("Done-test red before green", ".github/workflows/red-green.yml"),
+    ("No stubs or switched-off tests", ".github/workflows/no-stubs.yml"),
+    ("No comments in code", ".github/workflows/no-comments.yml"),
+    ("Refactor commits leave tests alone", ".github/workflows/refactor-frozen.yml"),
+    ("Gate files cover gate code", ".github/workflows/refactor-frozen.yml"),
+)
+GATEFILE_ROOTS = ("tools/factory/**", "scripts/no-stubs/**", "scripts/strip-comments/**", ".github/workflows/**")
+
+
+def _file_text(repo, path, ref):
+    import base64
+    c = gh_json("repos/%s/contents/%s?ref=%s" % (repo, path, ref))
+    if not isinstance(c, dict) or c.get("type") != "file" or c.get("encoding") != "base64":
+        raise NoAnswer("%s at %s is not a base64 file" % (path, ref[:8]))
+    return base64.b64decode(c["content"]).decode("utf-8")
+
+
+def gate_based(text, check_name):
+    blocks = re.split(r"(?m)^  [\w-]+:\s*$", text)
+    return any(re.search(r"(?m)^    name: %s\s*$" % re.escape(check_name), b) and re.search(r"(?m)^      - name: Gate base\s*$", b) for b in blocks)
+
+
+def gate_checks(full, pr, t):
+    if pr["base"]["repo"]["id"] != B006_REPO_ID:
+        if B006_REPO in (full, pr["base"]["repo"].get("full_name")):
+            return False, "not passed, needs review: repo named %s has id %s, not %d" % (B006_REPO, pr["base"]["repo"]["id"], B006_REPO_ID)
+        return None, "not moldwright"
+    h = pr["head"]["sha"]
+    if not all(isinstance(x, str) and SHA40.fullmatch(x) for x in (h, t)):
+        return False, "not passed, needs review: PR head or base tip is not a 40-hex sha"
+    got, ok, active = [], True, 0
+    for name, wf in GATE_CHECKS:
+        try:
+            on = gate_based(_file_text(B006_REPO, wf, t), name)
+        except Exception as e:
+            got.append("%s FAIL base workflow %s unreadable: %s" % (name, wf, e))
+            ok = False
+            continue
+        if not on:
+            got.append("%s N/A: %s at base tip %s has no Gate base step for it yet (CI_GREEN covers it)" % (name, wf, t[:8]))
+            continue
+        active += 1
+        r, why = trusted_check(h, t, pr["base"]["ref"], name, wf, (wf, ".github/workflows/route.yml"))
+        ok = ok and r is True
+        got.append("%s %s %s" % (name, "PASS" if r is True else "FAIL", why))
+    return (ok if (active or not ok) else None), " | ".join(got)
+
+
+def _tree_blobs(repo, root, ref):
+    tree = _root_obj(repo, root, ref)
+    t = gh_json("repos/%s/git/trees/%s?recursive=1" % (repo, tree))
+    if not isinstance(t, dict) or t.get("truncated") is not False or not isinstance(t.get("tree"), list):
+        raise InScope("%s at %s: tree listing truncated or unreadable" % (root, ref[:8]))
+    return tree, {root[:-2] + e["path"]: e.get("sha") for e in t["tree"] if isinstance(e, dict) and e.get("type") == "blob"}
+
+
+def changed_gatefiles(full, bases, h, files=None):
+    files = gatefiles.load() if files is None else files
+    try:
+        ms = [merge_base(full, b, h) for b in bases]
+    except Exception as e:
+        return ["(no merge base: %s)" % e]
+    changed = set()
+    for root in GATEFILE_ROOTS:
+        under = [f for f in files if f.startswith(root[:-2])]
+        try:
+            th, bh = _tree_blobs(full, root, h)
+            for m in ms:
+                tm, bm = _tree_blobs(full, root, m)
+                if tm != th:
+                    changed.update(f for f in under if bm.get(f) != bh.get(f))
+        except Exception:
+            changed.update(under or [root])
+    changed.update(f for f in files if not any(f.startswith(r[:-2]) for r in GATEFILE_ROOTS))
+    return sorted(changed)
+
+
+def trusted_check(h, t, base_ref, check_name, wf_path, pins):
+    def no(why):
+        return False, "not passed, needs review: " + why
+    try:
+        rows, total = named_checks(B006_REPO, h, check_name)
         if not rows or total > len(rows):
-            return no("%d of %s '%s' row(s) read on %s" % (len(rows), total, B006_CHECK, h[:8]))
+            return no("%d of %s '%s' row(s) read on %s" % (len(rows), total, check_name, h[:8]))
         runs = []
         for r in rows:
             sid = r["check_suite_id"]
-            if (r["name"], r["status"], r["app_slug"], r["head_sha"], r["conclusion"]) != (B006_CHECK, "completed", "github-actions", h, "success") or type(sid) is not int:
+            if (r["name"], r["status"], r["app_slug"], r["head_sha"], r["conclusion"]) != (check_name, "completed", "github-actions", h, "success") or type(sid) is not int:
                 return no("check run %s: name %s, status %s, app %s, head %s, conclusion %s, suite %s" % (
                     r["id"], r["name"], r["status"], r["app_slug"], r["head_sha"], r["conclusion"], sid))
             ans = gh_json("repos/%s/actions/runs?check_suite_id=%d" % (B006_REPO, sid))
@@ -195,7 +284,7 @@ def b006_factory_tests(full, pr, t):
             if type(ans["total_count"]) is not int or ans["total_count"] != 1 or not isinstance(wr, list) or len(wr) != 1:
                 return no("suite %d has %s workflow run(s), need exactly 1" % (sid, ans["total_count"]))
             run = wr[0]
-            if (run["check_suite_id"], run["path"], run["repository"]["id"], run["head_sha"]) != (sid, B006_WORKFLOW, B006_REPO_ID, h) or type(run["id"]) is not int:
+            if (run["check_suite_id"], run["path"], run["repository"]["id"], run["head_sha"]) != (sid, wf_path, B006_REPO_ID, h) or type(run["id"]) is not int:
                 return no("run %s: suite %s, path %s, repo id %s, head %s" % (
                     run.get("id"), run["check_suite_id"], run["path"], run["repository"]["id"], run["head_sha"]))
             jobs = [j for j in gh_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (B006_REPO, run["id"]), paginate=True, jq=".jobs[]")
@@ -204,11 +293,11 @@ def b006_factory_tests(full, pr, t):
                 return no("check run %s is not a job of run %s on %s" % (r["id"], run["id"], h[:8]))
             gb = gatebase(B006_REPO, run["id"], jobs[0])
             if gb != t:
-                return no("run %s ran on GATEBASE %s, not the base tip %s: re-run on current %s" % (run["id"], gb[:8], t[:8], pr["base"]["ref"]))
+                return no("run %s ran on GATEBASE %s, not the base tip %s: re-run on current %s" % (run["id"], gb[:8], t[:8], base_ref))
             runs.append(str(run["id"]))
         mt = merge_base(B006_REPO, t, h)
         pinned = []
-        for path in B006_PINS:
+        for path in pins:
             blobs = []
             for ref in (h, mt):
                 c = gh_json("repos/%s/contents/%s?ref=%s" % (B006_REPO, path, ref))
@@ -221,7 +310,7 @@ def b006_factory_tests(full, pr, t):
     except Exception as e:
         return no("%s: %s" % (type(e).__name__, e))
     return True, "%s success on %s: %d row(s), github-actions, job-bound run(s) %s on GATEBASE %s; unchanged vs merge base %s: %s" % (
-        B006_CHECK, h[:8], len(rows), ", ".join(runs), t[:8], mt[:8], ", ".join(pinned))
+        check_name, h[:8], len(rows), ", ".join(runs), t[:8], mt[:8], ", ".join(pinned))
 
 
 _logs = {}
@@ -576,6 +665,14 @@ def gate(repo, n, expect_tip=None):
         put("BASE_TIP", tip == expect_tip, "base tip %s, expected %s" % (str(tip)[:8], expect_tip[:8]))
     b6, b6r = b006_factory_tests(full, pr, tip)
     put("B006_FACTORY_TESTS", b6 is True, b6r, na=b6 is None)
+    try:
+        gc, gcr = gate_checks(full, pr, tip)
+    except Exception as e:
+        gc, gcr = False, "not passed, needs review: %s: %s" % (type(e).__name__, e)
+    put("GATE_CHECKS", gc is True, gcr, na=gc is None)
+    brepo = pr["base"].get("repo") or {}
+    moldwright = brepo.get("id") == B006_REPO_ID or B006_REPO in (full, brepo.get("full_name"))
+    touched = changed_gatefiles(full, (pr["base"].get("sha"), tip), head) if moldwright else []
 
     dt = fld.get("done-test")
     if op:
@@ -673,7 +770,18 @@ def gate(repo, n, expect_tip=None):
                 refused.append(mm.group(3).upper())
                 continue
             verdict[mm.group(3).upper()] = (mm.group(4), cm["html_url"], (cm.get("body") or "")[mm.end():])
+    if touched:
+        need.add(GATEFILES_REVIEWER)
     bad = sorted(w for w in need if verdict.get(w, ("", ""))[0] != "ACCEPT")
+    accepts = sorted(w for w, v in verdict.items() if v[0] == "ACCEPT")
+    if not moldwright:
+        put("GATEFILES_TOUCHED", False, "not moldwright", na=True)
+    elif not touched:
+        put("GATEFILES_TOUCHED", True, "no gate file changed vs merge base(s) of %s" % ", ".join(str(x)[:8] for x in (pr["base"].get("sha"), tip)))
+    else:
+        put("GATEFILES_TOUCHED", GATEFILES_REVIEWER in accepts and len(accepts) >= 2,
+            "%d gate file(s) changed, e.g. %s: need %s plus a second non-builder ACCEPT @%s (have: %s)" % (
+                len(touched), ", ".join(touched[:3]), GATEFILES_REVIEWER, s8, ", ".join(accepts) or "none"))
     if roster_err:
         put("REVIEWS", False, "roster unreadable, failing closed: " + roster_err)
     elif unbound:
@@ -721,7 +829,8 @@ def gate(repo, n, expect_tip=None):
 
     failed = [k for k, v in res.items() if v["state"] == "FAIL"]
     LAST.update(full=full, head=head)
-    head_line = "GATE %s %s#%s @%s%s" % ("FAIL" if failed else "PASS", F.short(full), n, s8, (": " + ", ".join(failed)) if failed else "")
+    head_line = "GATE %s %s#%s @%s%s | gate %s" % ("FAIL" if failed else "PASS", F.short(full), n, s8, (": " + ", ".join(failed)) if failed else "",
+                                                 os.environ.get("GATE_SHA") or "UNVERIFIED")
     print(head_line)
     for k, v in res.items():
         print("%s %s %s" % (k, v["state"], v["receipt"]))

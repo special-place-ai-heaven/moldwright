@@ -255,11 +255,11 @@ class B006(unittest.TestCase):
             self.assertNotRegex(p.removesuffix("/**"), r"[*?\[\]{}!]")
 
 
-def run_full_gate(answers, expect_tip=None):
+def run_full_gate(answers, expect_tip=None, base_repo=None):
     def fake(path, paginate=False, jq=".[]"):
         p = path.split("?")[0]
         if p.endswith("/pulls/5"):
-            return {"head": {"sha": H, "ref": "feature"}, "base": {"ref": "dev", "sha": B, "repo": {"id": 7, "full_name": "special-place-ai-heaven/rerun"}}, "body": ""}
+            return {"head": {"sha": H, "ref": "feature"}, "base": {"ref": "dev", "sha": B, "repo": base_repo or {"id": 7, "full_name": "special-place-ai-heaven/rerun"}}, "body": ""}
         for k, v in answers.items():
             if k in path:
                 if isinstance(v, Exception):
@@ -284,6 +284,7 @@ class GateWiring(unittest.TestCase):
         code, lines, rec = run_full_gate(self.TREE)
         self.assertEqual(code, 3)
         self.assertIn("B006_FACTORY_TESTS N/A not moldwright", lines)
+        self.assertIn("GATE_CHECKS N/A not moldwright", lines)
         self.assertNotIn("B006_FACTORY_TESTS", next(l for l in lines if l.startswith("GATE ")))
         self.assertEqual((rec["checks"]["B006_FACTORY_TESTS"]["state"], rec["checks"]["B006_FACTORY_TESTS"]["ok"], rec["base_tip"]), ("N/A", False, T))
         self.assertFalse(next(l for l in lines if l.startswith("REVIEWS ")).startswith("REVIEWS FAIL STOP"))
@@ -296,6 +297,19 @@ class GateWiring(unittest.TestCase):
         code, lines, _ = run_full_gate(self.TREE, expect_tip=T)
         self.assertIn("BASE_TIP PASS base tip d18f40ae, expected d18f40ae", lines)
 
+    def test_gatefiles_touched_needs_bruce_and_a_second_accept(self):
+        with mock.patch.object(G, "changed_gatefiles", lambda *a, **k: ["tools/factory/gate.py"]):
+            code, lines, _ = run_full_gate(self.TREE, base_repo={"id": G.B006_REPO_ID, "full_name": G.B006_REPO})
+        self.assertEqual(code, 3)
+        self.assertIn("GATEFILES_TOUCHED FAIL 1 gate file(s) changed, e.g. tools/factory/gate.py: need BRUCE plus a second non-builder ACCEPT @ea5a0cba (have: none)", lines)
+        self.assertIn("BRUCE", next(l for l in lines if l.startswith("REVIEWS ")))
+        code, lines, _ = run_full_gate(self.TREE)
+        self.assertIn("GATEFILES_TOUCHED N/A not moldwright", lines)
+        self.assertTrue(next(l for l in lines if l.startswith("GATE ")).endswith("| gate UNVERIFIED"))
+        with mock.patch.dict(os.environ, {"GATE_SHA": T}):
+            code, lines, _ = run_full_gate(self.TREE)
+        self.assertTrue(next(l for l in lines if l.startswith("GATE ")).endswith("| gate " + T))
+
     def test_stop_by_github_tree_not_file_list(self):
         for change in ({"/contents/?ref=" + H: ls(".github", "c" * 40)}, {"/contents/?ref=" + H: G.NoAnswer("HTTP 502")},
                        {"/contents/?ref=" + H: ls("src", "c" * 40)}):
@@ -303,6 +317,80 @@ class GateWiring(unittest.TestCase):
             self.assertEqual(code, 3)
             self.assertTrue(next(l for l in lines if l.startswith("REVIEWS ")).startswith("REVIEWS FAIL STOP: .github"), lines)
             self.assertIn("workflow files: ", next(l for l in lines if l.startswith("LIMITS ")))
+
+
+
+GB_WF = "jobs:\n  route:\n    uses: ./.github/workflows/route.yml\n  check:\n    name: %s\n    steps:\n      - uses: actions/checkout@x\n%s      - run: true\n"
+
+
+class GateChecks(unittest.TestCase):
+    PR = PR
+
+    def run_checks(self, texts, trusted=(True, "trusted")):
+        def text(repo, path, ref):
+            v = texts[path]
+            if isinstance(v, Exception):
+                raise v
+            return v
+        calls = []
+        def tc(h, t, ref, name, wf, pins):
+            calls.append((name, wf, pins))
+            return trusted
+        with mock.patch.object(G, "_file_text", text), mock.patch.object(G, "trusted_check", tc):
+            return G.gate_checks(G.B006_REPO, self.PR, T), calls
+
+    def test_each_check_is_required_once_its_base_workflow_has_gate_base(self):
+        off = {wf: GB_WF % (name, "") for name, wf in G.GATE_CHECKS}
+        (ok, why), calls = self.run_checks(off)
+        self.assertEqual((ok, calls), (None, []))
+        self.assertIn("Done-test red before green N/A", why)
+        on = dict(off, **{".github/workflows/no-stubs.yml": GB_WF % ("No stubs or switched-off tests", "      - name: Gate base\n")})
+        (ok, why), calls = self.run_checks(on)
+        self.assertEqual((ok, calls), (True, [("No stubs or switched-off tests", ".github/workflows/no-stubs.yml", (".github/workflows/no-stubs.yml", ".github/workflows/route.yml"))]))
+        (ok, why), _ = self.run_checks(on, trusted=(False, "not passed, needs review: 0 of 0"))
+        self.assertIs(ok, False)
+        self.assertIn("No stubs or switched-off tests FAIL not passed", why)
+        (ok, why), _ = self.run_checks(dict(off, **{".github/workflows/red-green.yml": G.NoAnswer("HTTP 502")}))
+        self.assertIs(ok, False)
+        other = GB_WF % ("Refactor commits leave tests alone", "      - name: Gate base\n")
+        self.assertFalse(G.gate_based(other, "Gate files cover gate code"))
+        self.assertTrue(G.gate_based(other, "Refactor commits leave tests alone"))
+        pr = copy.deepcopy(PR)
+        pr["base"]["repo"].update(id=1, full_name="someone/other")
+        self.assertEqual(G.gate_checks("someone/other", pr, T), (None, "not moldwright"))
+
+
+class ChangedGatefiles(unittest.TestCase):
+    FILES = ("tools/factory/gate.py", "tools/factory/ledger.py", "scripts/no-stubs/check.py")
+
+    def run_changed(self, edit=lambda a: None):
+        a = {"/compare/": {"merge_base_commit": {"sha": MB}}}
+        for ref in (MB, H):
+            a["/contents/tools?ref=" + ref] = ls("factory", ref[:1] * 40)
+            a["/contents/scripts?ref=" + ref] = ls("no-stubs", "c" * 40)
+            a["/contents/scripts?ref=" + ref].append({"name": "strip-comments", "type": "dir", "sha": "d" * 40})
+            a["/contents/.github?ref=" + ref] = ls("workflows", "6" * 40)
+        a["/git/trees/" + MB[:1] * 40] = {"truncated": False, "tree": [{"path": "gate.py", "type": "blob", "sha": "1" * 40}, {"path": "ledger.py", "type": "blob", "sha": "2" * 40}]}
+        a["/git/trees/" + H[:1] * 40] = {"truncated": False, "tree": [{"path": "gate.py", "type": "blob", "sha": "1" * 40}, {"path": "ledger.py", "type": "blob", "sha": "9" * 40}]}
+        for sha in ("c", "d", "6"):
+            a["/git/trees/" + sha * 40] = {"truncated": False, "tree": []}
+        edit(a)
+
+        def fake(path, paginate=False, jq=".[]"):
+            for k in sorted(a, key=len, reverse=True):
+                if k in path:
+                    if isinstance(a[k], Exception):
+                        raise a[k]
+                    return a[k]
+            raise G.NoAnswer("no answer for " + path)
+        with mock.patch.object(G, "gh_json", fake):
+            return G.changed_gatefiles(G.B006_REPO, (B, T), H, files=self.FILES)
+
+    def test_changed_blob_truncated_tree_and_no_merge_base(self):
+        self.assertEqual(self.run_changed(), ["tools/factory/ledger.py"])
+        self.assertEqual(self.run_changed(lambda a: a["/git/trees/" + H[:1] * 40].update(truncated=True)), ["tools/factory/gate.py", "tools/factory/ledger.py"])
+        self.assertEqual(self.run_changed(lambda a: a["/contents/scripts?ref=" + H][1].update(sha="5" * 40)), ["scripts/no-stubs/check.py", "tools/factory/ledger.py"])
+        self.assertTrue(self.run_changed(lambda a: a.__setitem__("/compare/", G.NoAnswer("HTTP 502")))[0].startswith("(no merge base"))
 
 
 if __name__ == "__main__":
