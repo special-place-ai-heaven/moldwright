@@ -63,7 +63,7 @@ const screenWaiters = new Map<string, Set<() => void>>()
 const SCREEN_WAIT_MS = 5 * 60_000
 const SCREEN_TAKEN = 'Another run of this coworker is using the screen right now. Carry on without it, or tell the user to retry once that run is over.'
 const RUN_OVER = 'This run is over: its hands are off the screen.'
-const SANDBOXED_APP_REFUSAL = 'The desktop terminal and file manager are off while the coworker sandbox is in force. Use shell_exec and the file tools instead.'
+const SANDBOXED_APP_REFUSAL = 'The desktop terminal and file manager are off. Use shell_exec and the file tools instead.'
 
 function freeScreen(agentId: string): void {
     screenOwners.delete(agentId)
@@ -243,7 +243,7 @@ export function computerTools(ctx: RunContext): { tools: ToolSet; release: () =>
             computer_open_app: tool({
                 description: OPEN_APP_DESCRIPTION,
                 inputSchema: z.object({
-                    app: desktopAppSchema,
+                    app: desktopAppSchema.extract(['browser']),
                     url: publicHttpUrl.optional().describe('For the browser only: the page to open.'),
                 }),
                 execute: ({ app, url }, { abortSignal }) => onScreen(abortSignal, APP_OPEN_SETTLE_MS, (_, signal) => openApp(app, url, signal)),
