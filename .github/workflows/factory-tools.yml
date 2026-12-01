@@ -42,30 +42,4 @@ jobs:
       - name: Unit tests
         working-directory: tools/factory
         shell: bash
-        run: |
-          set -o pipefail
-          python3 -I -m unittest discover -s . -p "test_*.py" -v 2>&1 | tee "$RUNNER_TEMP/ut.log"
-          awk '
-            /^Ran [0-9]+ tests? in / { ran=NR }
-            { line[NR]=$0 }
-            END {
-              if (!ran) {
-                print "::error::unit tests missing Ran N tests summary"
-                exit 2
-              }
-              for (i = ran + 1; i <= NR; i++) {
-                if (line[i] ~ /[^[:space:]]/) {
-                  summary = line[i]
-                  break
-                }
-              }
-              if (summary == "") {
-                print "::error::unit tests missing OK/FAILED summary"
-                exit 2
-              }
-              if (summary ~ /^(OK|FAILED) \(.*skipped=[0-9]+/) {
-                print "::error::unit tests skipped"
-                exit 1
-              }
-            }
-          ' "$RUNNER_TEMP/ut.log"
+        run: python3 -I ci/run_unit_tests.py --skip-count "$RUNNER_TEMP/ut-skipped.txt"
