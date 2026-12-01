@@ -88,8 +88,9 @@ export function McpServerEditor({
         }
         const isStdio = transport === 'stdio'
         const stdioArgs = isStdio ? parseArgs(argsText) : []
+        const stdioCommand = command.trim()
         const httpUrl = isStdio ? '' : url.trim()
-        if (isStdio ? argsHaveSecret(stdioArgs) : urlHasSecret(httpUrl)) {
+        if (isStdio ? argsHaveSecret([stdioCommand, ...stdioArgs]) : urlHasSecret(httpUrl)) {
             setSaving(false)
             setError(isStdio ? t('argsSecretWarning') : t('urlSecretWarning'))
             return
@@ -104,7 +105,7 @@ export function McpServerEditor({
             args: stdioArgs,
             env: env.value,
             headers: headers?.value ?? (isStdio ? (server?.headers ?? {}) : {}),
-            ...(isStdio ? { command: command.trim() || undefined } : { url: httpUrl || undefined }),
+            ...(isStdio ? { command: stdioCommand || undefined } : { url: httpUrl || undefined }),
         }
 
         if (Object.keys(keysSet).length > 0) {
@@ -133,6 +134,7 @@ export function McpServerEditor({
     }, [onDelete, onDone, t, errorText])
 
     const canSave = name.trim() && (transport === 'stdio' ? command.trim() : url.trim())
+    const commandWarning = useMemo(() => (argsHaveSecret([command.trim()]) ? t('argsSecretWarning') : null), [command, t])
     const argsWarning = useMemo(() => (argsHaveSecret(parseArgs(argsText)) ? t('argsSecretWarning') : null), [argsText, t])
     const urlWarning = useMemo(() => (urlHasSecret(url.trim()) ? t('urlSecretWarning') : null), [url, t])
 
@@ -161,9 +163,10 @@ export function McpServerEditor({
                 {transport === 'stdio' ? (
                     <>
                         <Input label={t('command')} hideRequired disabled={fieldsLocked} value={command} onChange={e => setCommand(e.target.value)} placeholder="npx" className="h-8 text-sm font-mono" />
+                        {commandWarning && <p className="text-xs text-orange-600 dark:text-orange-400">{commandWarning}</p>}
                         <McpVarTextarea
                             label={t('arguments')}
-                            helperText={fieldsLocked ? t('argumentsHelper') : t('argumentsHelperEditable', { token: VARIABLE_TOKEN })}
+                            helperText={fieldsLocked ? t('argumentsHelper') : t('argumentsHelperEditable')}
                             warning={argsWarning}
                             value={argsText}
                             onChange={setArgsText}
@@ -176,7 +179,7 @@ export function McpServerEditor({
                 ) : (
                     <McpVarTextarea
                         label={t('url')}
-                        helperText={fieldsLocked ? undefined : t('urlHelper', { token: VARIABLE_TOKEN })}
+                        helperText={fieldsLocked ? undefined : t('urlHelper')}
                         warning={urlWarning}
                         value={url}
                         onChange={setUrl}

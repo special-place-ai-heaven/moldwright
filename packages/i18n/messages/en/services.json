@@ -84,7 +84,7 @@
             "checkedAt": "tested at {time}",
             "hints": {
                 "fallback": "This server cannot start until its setup is fixed.",
-                "launch_refused_secret": "Take the secret or credential URL out of the command, arguments, url, name and tool list. For an HTTP server, send the secret in a header instead.",
+                "launch_refused_secret": "Take the secret or credential URL out of the command, arguments, url, name and tool list. For an HTTP or SSE server, send the secret in a header instead.",
                 "env_ref_unresolved": "Add the missing keys, then test again."
             }
         }

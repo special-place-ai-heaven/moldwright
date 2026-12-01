@@ -66,7 +66,7 @@
             "noAnswer": "O servidor não respondeu.",
             "hints": {
                 "fallback": "Este servidor não pode iniciar até que a configuração seja corrigida.",
-                "launch_refused_secret": "Remova o segredo ou a URL com credenciais do comando, dos argumentos, da url, do nome e da lista de ferramentas. Em um servidor HTTP, envie o segredo em um cabeçalho.",
+                "launch_refused_secret": "Remova o segredo ou a URL com credenciais do comando, dos argumentos, da url, do nome e da lista de ferramentas. Em um servidor HTTP ou SSE, envie o segredo em um cabeçalho.",
                 "env_ref_unresolved": "Adicione as chaves que faltam e teste de novo."
             }
         }

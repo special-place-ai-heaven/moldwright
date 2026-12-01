@@ -242,7 +242,7 @@ A few tools sit outside those families because they answer to a state rather tha
 
 Each agent can declare MCP servers in `config.mcpServers`. On a run they are connected (stdio or SSE) via the official `@modelcontextprotocol/sdk`, and their tools are merged into the agent's tool set under `"<server>_<tool>"` names (`src/tools/mcp.ts`). `mcp_register` lets an agent add one to its own config at runtime.
 
-A server that needs a credential never carries it inline: it references an agent variable as `${KEY}`, resolved from the agent `.env` at connect time (`src/tools/mcp-resolve.ts`). The agent gets that value into the `.env` by calling `request_secret`, which pauses the run and shows the user a masked form; the UI writes the values through `PATCH /agents/:id/keys` and the agent is told only which variable names were filled. The secret never enters the conversation.
+A server that needs a credential never carries it inline: an HTTP or SSE server references an agent variable as `${KEY}` in a header only, never in the command, args or url, resolved from the agent `.env` at connect time (`src/tools/mcp-resolve.ts`). The agent gets that value into the `.env` by calling `request_secret`, which pauses the run and shows the user a masked form; the UI writes the values through `PATCH /agents/:id/keys` and the agent is told only which variable names were filled. The secret never enters the conversation.
 
 A tool that fails reaches the model with the server's own error text. The structured part of an error result is dropped rather than checked against the tool's output schema, so a server whose errors do not fit that schema still says why the call failed (`callMcpTool`, `src/tools/mcp.ts`).
 
@@ -258,7 +258,7 @@ Every tool sent to the model costs its name, description and JSON schema on each
 
 Below that weight nothing changes: every MCP tool is sent on every step, and `mcp_search` and `mcp_call` do not exist. The `claude` and `codex` providers are not concerned, since the CLI lists and loads the servers' tools itself.
 
-A server that needs a credential never carries it inline: it references an agent variable as `${KEY}`, resolved from the agent `.env` at connect time (`src/tools/mcp-resolve.ts`); a Vault item's server resolves against that item's `.env` only. The agent gets that value into the `.env` by calling `request_secret`, which pauses the run and shows the user a masked form; the app writes the values through `PATCH /agents/:id/keys` and the agent is told only which variable names were filled. The secret never enters the conversation.
+A server that needs a credential never carries it inline: an HTTP or SSE server references an agent variable as `${KEY}` in a header only, never in the command, args or url, resolved from the agent `.env` at connect time (`src/tools/mcp-resolve.ts`); a Vault item's server resolves against that item's `.env` only. The agent gets that value into the `.env` by calling `request_secret`, which pauses the run and shows the user a masked form; the app writes the values through `PATCH /agents/:id/keys` and the agent is told only which variable names were filled. The secret never enters the conversation.
 
 ---
 
