@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server as HttpServer } from 'node:http'
 import { connect, createServer as createNetServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -15,18 +15,20 @@ const SOCKET_MODE = 0o660
 const PERMISSION_BITS = 0o777
 const SHORT_CONNECT_TIMEOUT_MS = 200
 const CONNECT_TIMEOUT_DEADLINE_MS = 2000
+const EXTRA_SOCKET_DEADLINE_MS = 500
 
 const NAMES: Record<string, string[]> = {
     'public.test': ['93.184.216.34'],
     'private.test': ['10.0.0.5'],
     'mixed.test': ['93.184.216.34', '10.0.0.5'],
-    'hub.test': ['93.184.216.35'],
+    'hub.test': ['192.0.2.10'],
+    'twin.test': ['192.0.2.10'],
     'blackhole.test': ['192.0.2.1'],
     'pin.test': ['127.0.0.1'],
 }
 
 async function lookup(host: string): Promise<{ address: string; family: number }[]> {
-    const addresses = NAMES[host]
+    const addresses = NAMES[host.replace(/\.$/, '')]
     if (!addresses) throw new Error(`ENOTFOUND ${host}`)
     return addresses.map(address => ({ address, family: 4 }))
 }
@@ -184,6 +186,18 @@ describe('startEgressProxy', () => {
         expect(statusOf(await exchange(connectRequest('hub.test:443')))).toBe('403')
     })
 
+    it('refuses CONNECT to the hub name written with a trailing dot', async () => {
+        await proxy({ hubBaseUrl: 'https://hub.test', connectTimeoutMs: SHORT_CONNECT_TIMEOUT_MS })
+
+        expect(statusOf(await exchange(connectRequest('hub.test.:443')))).toBe('403')
+    })
+
+    it('refuses CONNECT to another name that resolves to the hub address', async () => {
+        await proxy({ hubBaseUrl: 'https://hub.test', connectTimeoutMs: SHORT_CONNECT_TIMEOUT_MS })
+
+        expect(statusOf(await exchange(connectRequest('twin.test:443')))).toBe('403')
+    })
+
     it('refuses a plain request to a private address without a pin', async () => {
         await proxy()
 
@@ -299,6 +313,20 @@ describe('startEgressProxy', () => {
         expect(statusOf(await exchange(connectRequest(`127.0.0.1:${echoPort}`)))).toBe('503')
     })
 
+    it('closes an idle socket past maxConnections without waiting for a request', async () => {
+        await proxy({ pinnedOrigin: `http://127.0.0.1:${echoPort}`, maxConnections: 1 })
+        const first = await openTunnel(`127.0.0.1:${echoPort}`)
+        expect(statusOf(first.response)).toBe('200')
+
+        const extra = connect({ path: socketPath })
+        closers.push(async () => {
+            extra.destroy()
+        })
+        const deadline = new Promise<string>(resolve => setTimeout(() => resolve('still open'), EXTRA_SOCKET_DEADLINE_MS))
+
+        expect(statusOf(await Promise.race([readUntil(extra, () => false), deadline]))).toBe('503')
+    })
+
     it('gives up on a slow connect', async () => {
         await proxy({ connectTimeoutMs: SHORT_CONNECT_TIMEOUT_MS })
         const started = Date.now()
@@ -316,6 +344,34 @@ describe('startEgressProxy', () => {
 
         await close()
         expect(existsSync(socketPath)).toBe(false)
+    })
+
+    it('hands the socket to the given group and keeps mode 0660', async () => {
+        const group = process.getgid!()
+        await proxy({ group })
+
+        const info = await stat(socketPath)
+        expect(info.gid).toBe(group)
+        expect(info.mode & PERMISSION_BITS).toBe(SOCKET_MODE)
+    })
+
+    it('listens over a stale socket left at the path', async () => {
+        const stalePath = join(dir, 'stale.sock')
+        const stale = createNetServer()
+        await new Promise<void>(resolve => stale.listen(stalePath, () => resolve()))
+        await rename(stalePath, socketPath)
+        await closeServer(stale)
+        expect((await lstat(socketPath)).isSocket()).toBe(true)
+
+        await expect(proxy()).resolves.toHaveProperty('close')
+        expect(statusOf(await exchange(connectRequest('10.0.0.1:443')))).toBe('403')
+    })
+
+    it('refuses to start over a file that is not a socket', async () => {
+        await writeFile(socketPath, 'keep me')
+
+        await expect(startEgressProxy({ socketPath, sandbox: 'box-1', lookup })).rejects.toThrow()
+        expect(await readFile(socketPath, 'utf8')).toBe('keep me')
     })
 })
 

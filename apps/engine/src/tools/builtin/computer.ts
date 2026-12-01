@@ -1,5 +1,4 @@
 import { modelSeesImages } from '../../agents/opencode.js'
-import { taintRefusal } from './taint.js'
 import { trustRefusal } from '../../agents/everos-allowlist.js'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -64,6 +63,7 @@ const screenWaiters = new Map<string, Set<() => void>>()
 const SCREEN_WAIT_MS = 5 * 60_000
 const SCREEN_TAKEN = 'Another run of this coworker is using the screen right now. Carry on without it, or tell the user to retry once that run is over.'
 const RUN_OVER = 'This run is over: its hands are off the screen.'
+const SANDBOXED_APP_REFUSAL = 'The desktop terminal and file manager are off while the coworker sandbox is in force. Use shell_exec and the file tools instead.'
 
 function freeScreen(agentId: string): void {
     screenOwners.delete(agentId)
@@ -226,10 +226,7 @@ export function computerTools(ctx: RunContext): { tools: ToolSet; release: () =>
     }
 
     const openApp = async (app: DesktopApp, url: string | undefined, signal: AbortSignal | undefined): Promise<void> => {
-        if (app === 'terminal' && !ctx.agent.config.tools.shell) throw new ControlRefusal('The terminal is off for this agent: its shell tool is disabled.')
-        const tainted = app === 'terminal' ? taintRefusal(ctx, 'opening the terminal') : null
-        if (tainted) throw new ControlRefusal(tainted)
-        if (app === 'files' && !ctx.agent.config.tools.filesystem) throw new ControlRefusal('The file manager is off for this agent: its filesystem tool is disabled.')
+        if (app !== 'browser') throw new ControlRefusal(SANDBOXED_APP_REFUSAL)
         if (app === 'browser') holdUntilRelease(await holdBrowser(id, url))
         signal?.throwIfAborted()
         if (released) throw new ControlRefusal(RUN_OVER)

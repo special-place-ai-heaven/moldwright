@@ -6,8 +6,6 @@ import { createOpenAI } from '@ai-sdk/openai'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createClaudeCode, createCustomMcpServer, type McpServerConfig, type MinimalCallToolResult } from 'ai-sdk-provider-claude-code'
 import {
-    createCodexAppServer,
-    createCodexExec,
     createSdkMcpServer,
     tool as codexTool,
     type CodexAppServerSettings,
@@ -17,11 +15,12 @@ import {
 import type { ZodObject, ZodRawShape, ZodType } from 'zod'
 import type { ContextOccupancy, ContextSize, McpServer, Provider } from '@moldwright/contracts'
 import { env } from '../config/env.js'
-import { codexPath } from '../runtime/codex-cli.js'
-import { codexHomeDir } from '../config/paths.js'
 import { allowedModel } from '../connections/plan.js'
-import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY, RERUN_CONNECTION_ID } from '@moldwright/contracts'
-import { childProcessEnv, envOverlay } from '../lib/child-env.js'
+import { CONNECTION_TOKEN_KEY, CUSTOM_BASE_URL_AUTH_KEY } from '@moldwright/contracts'
+import { agentSafeEnv, childProcessEnv, envOverlay } from '../lib/child-env.js'
+import { sandboxedClaudeSpawn } from '../sandbox/claude-spawn.js'
+import { openSandbox } from '../sandbox/sandbox-exec.js'
+import { sandboxedCodexAppServer, sandboxedCodexExec } from './codex-sandbox.js'
 import { newId } from '../lib/ids.js'
 import { resolveTransport } from '../tools/mcp.js'
 import { relayMcpServer, type RunMcpServer } from '../tools/mcp-relay.js'
@@ -45,6 +44,7 @@ import { agentProcessEnv } from './process-env.js'
 import { trustRefusal } from './everos-allowlist.js'
 import { BRIDGE_SERVER_NAME, CLI_PROVIDERS, type LoadedAgent } from './types.js'
 import { hubCallerHeaders } from '../runtime/hub.js'
+import type { RunLineage } from '../runtime/context.js'
 import type { StoredScreenshot } from '../runtime/screenshots.js'
 
 export { CLI_PROVIDERS }
@@ -54,6 +54,8 @@ const OPENROUTER_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1'
 const CODEX_MIN_VERSION = '0.144.0'
 
 const BRIDGE_TOOL_TIMEOUT_SEC = 3600
+
+const CODEX_LOG_LEVEL = 'error'
 
 export const CLAUDE_HARNESS_ENV = {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -241,9 +243,9 @@ export function codexMcpConfig(tools?: ToolSet, mcpServers: McpServer[] = []): R
 
 export type GoalOption = { goal: RunGoal; record: (v: GoalVerdict) => Promise<void>; hook?: ReturnType<typeof goalStopHook> }
 
-export type CliModelOptions = { system?: string; claudeTools?: readonly string[]; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; goal?: GoalOption; compactAt?: CompactPoint }
+export type CliModelOptions = { system?: string; claudeTools?: readonly string[]; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint }
 
-export type ResolveModelOptions = { system?: string; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; goal?: GoalOption; compactAt?: CompactPoint; onCompact?: CompactListener; handover?: HandoverTarget }
+export type ResolveModelOptions = { system?: string; screenshots?: ScreenshotLookup; sessionId?: string; labels?: Record<string, string>; lineage?: RunLineage; goal?: GoalOption; compactAt?: CompactPoint; onCompact?: CompactListener; handover?: HandoverTarget }
 
 function oneShotSessionId(agent: LoadedAgent, options?: { sessionId?: string }): string {
     return options?.sessionId ?? `${agent.id}:one-shot`
@@ -278,6 +280,13 @@ function claudeProvider(agent: LoadedAgent, model: string, tools?: ToolSet, mcpS
     const { cwd, env: agentEnv } = agentProcessEnv(agent, options.labels)
     const thinking = thinkingSettingsFor('claude', model, agent.config.thinkingLevel).claudeThinking
     const auth = claudeAuthEnv(connectionEnv(agent))
+    const claudeEnv = {
+        ...CLAUDE_HARNESS_ENV,
+        CLAUDE_CODE_OAUTH_TOKEN: auth.CLAUDE_CODE_OAUTH_TOKEN,
+        MCP_TOOL_TIMEOUT: String(BRIDGE_TOOL_TIMEOUT_SEC * 1000),
+        ...compactEnvFor(options.compactAt ?? compactAtTokens(agent.config.contextSize) ?? 'off'),
+    }
+    const scopes: Record<string, string> = auth.CLAUDE_CODE_OAUTH_SCOPES ? { CLAUDE_CODE_OAUTH_SCOPES: auth.CLAUDE_CODE_OAUTH_SCOPES } : {}
     return createClaudeCode({
         defaultSettings: {
             persistSession: false,
@@ -290,17 +299,11 @@ function claudeProvider(agent: LoadedAgent, model: string, tools?: ToolSet, mcpS
             ...(thinking ? { thinking: { type: thinking.type, display: thinking.display } } : {}),
             ...(thinking?.effort ? { effort: thinking.effort } : {}),
             env: {
-                ...envOverlay(
-                    childProcessEnv(agentEnv, {
-                        ...CLAUDE_HARNESS_ENV,
-                        CLAUDE_CODE_OAUTH_TOKEN: auth.CLAUDE_CODE_OAUTH_TOKEN,
-                        MCP_TOOL_TIMEOUT: String(BRIDGE_TOOL_TIMEOUT_SEC * 1000),
-                        ...compactEnvFor(options.compactAt ?? compactAtTokens(agent.config.contextSize) ?? 'off'),
-                    }),
-                ),
+                ...envOverlay(childProcessEnv(agentEnv, claudeEnv)),
                 ANTHROPIC_API_KEY: undefined,
                 CLAUDE_CODE_OAUTH_SCOPES: auth.CLAUDE_CODE_OAUTH_SCOPES,
             },
+            spawnClaudeCodeProcess: sandboxedClaudeSpawn(() => openSandbox({ agent, kind: 'claude', lineage: options.lineage }), { ...agentSafeEnv(agentEnv), ...claudeEnv, ...scopes }),
             ...(options.system !== undefined ? { systemPrompt: options.system } : {}),
             ...(allowedTools.length ? { mcpServers: servers, allowedTools } : {}),
             ...(Object.keys(toolAliases).length ? { toolAliases } : {}),
@@ -314,14 +317,8 @@ function connectionEnv(agent: LoadedAgent): Record<string, string> {
     return agent.resolved.connection?.env ?? {}
 }
 
-function codexShared(agent: LoadedAgent, labels?: Record<string, string>): CodexExecSettings & CodexAppServerSettings {
-    const { cwd, env: agentEnv } = agentProcessEnv(agent, labels)
-    const path = codexPath()
-    return {
-        cwd,
-        env: envOverlay(childProcessEnv(agentEnv, { CODEX_HOME: codexHomeDir(agent.resolved.connection?.id ?? RERUN_CONNECTION_ID, agent.resolved.connection?.codexGeneration) })),
-        ...(path ? { codexPath: path } : {}),
-    }
+function codexSpawnEnv(agent: LoadedAgent, labels?: Record<string, string>): Record<string, string> {
+    return { ...agentSafeEnv(agentProcessEnv(agent, labels).env), RUST_LOG: CODEX_LOG_LEVEL }
 }
 
 export const CODEX_ONE_SHOT_INSTRUCTIONS = 'Do what the user message asks and answer with the result alone.'
@@ -338,40 +335,36 @@ function codexConfirmGate(agent: LoadedAgent): LanguageModelMiddleware {
     }
 }
 
-function codexExecProvider(agent: LoadedAgent, labels?: Record<string, string>) {
-    return createCodexExec({
-        defaultSettings: {
-            ...codexShared(agent, labels),
-            approvalMode: 'never',
-            sandboxMode: 'danger-full-access',
-            skipGitRepoCheck: true,
-            configOverrides: { ...CODEX_HARNESS_OVERRIDES, instructions: CODEX_ONE_SHOT_INSTRUCTIONS },
-        },
-    })
+function codexExecModel(agent: LoadedAgent, model: string, labels?: Record<string, string>, lineage?: RunLineage) {
+    const settings: CodexExecSettings = {
+        approvalMode: 'never',
+        sandboxMode: 'danger-full-access',
+        skipGitRepoCheck: true,
+        configOverrides: { ...CODEX_HARNESS_OVERRIDES, instructions: CODEX_ONE_SHOT_INSTRUCTIONS },
+    }
+    return sandboxedCodexExec(agent, model, settings, codexSpawnEnv(agent, labels), lineage)
 }
 
-function codexAppServerProvider(agent: LoadedAgent, tools?: ToolSet, mcpServers: McpServer[] = [], options: CliModelOptions = {}) {
-    return createCodexAppServer({
-        defaultSettings: {
-            ...codexShared(agent, options.labels),
-            approvalPolicy: 'never',
-            sandboxPolicy: 'danger-full-access',
-            autoApprove: true,
-            threadMode: 'persistent',
-            minCodexVersion: CODEX_MIN_VERSION,
-            rmcpClient: true,
-            personality: 'none',
-            ...(options.system !== undefined ? { baseInstructions: options.system } : {}),
-            configOverrides: {
-                prefix_mcp_tool_names: true,
-                [`mcp_servers.${BRIDGE_SERVER_NAME}.tool_timeout_sec`]: BRIDGE_TOOL_TIMEOUT_SEC,
-                model_reasoning_summary: 'auto',
-                ...CODEX_HARNESS_OVERRIDES,
-                ...(agent.config.tools.web ? { web_search: 'live' } : {}),
-            },
-            mcpServers: codexMcpConfig(tools, mcpServers),
+function codexAppServerModel(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServers: McpServer[] = [], options: CliModelOptions = {}) {
+    const settings: CodexAppServerSettings = {
+        approvalPolicy: 'never',
+        sandboxPolicy: 'danger-full-access',
+        autoApprove: true,
+        threadMode: 'persistent',
+        minCodexVersion: CODEX_MIN_VERSION,
+        rmcpClient: true,
+        personality: 'none',
+        ...(options.system !== undefined ? { baseInstructions: options.system } : {}),
+        configOverrides: {
+            prefix_mcp_tool_names: true,
+            [`mcp_servers.${BRIDGE_SERVER_NAME}.tool_timeout_sec`]: BRIDGE_TOOL_TIMEOUT_SEC,
+            model_reasoning_summary: 'auto',
+            ...CODEX_HARNESS_OVERRIDES,
+            ...(agent.config.tools.web ? { web_search: 'live' } : {}),
         },
-    })
+        mcpServers: codexMcpConfig(tools, mcpServers),
+    }
+    return sandboxedCodexAppServer(agent, model, settings, codexSpawnEnv(agent, options.labels), options.lineage)
 }
 
 function openrouterCompatibleOptions(agent: LoadedAgent, provider: 'rerun' | 'openrouter'): Parameters<typeof createOpenAI>[0] {
@@ -402,7 +395,6 @@ function registryFor(agent: LoadedAgent, model: string, tools?: ToolSet, mcpServ
         rerun: openaiChat(openrouterCompatibleOptions(agent, 'rerun')),
         anthropic: createAnthropic({ apiKey: e.ANTHROPIC_API_KEY }),
         claude: claudeProvider(agent, model, tools, mcpServers, undefined, options),
-        codex: codexExecProvider(agent, options?.labels),
         openai: createOpenAI({ apiKey: e.OPENAI_API_KEY }),
         google: createGoogleGenerativeAI({ apiKey: e.GOOGLE_GENERATIVE_AI_API_KEY ?? e.GOOGLE_API_KEY }),
         openrouter: openaiChat(openrouterCompatibleOptions(agent, 'openrouter')),
@@ -423,26 +415,26 @@ export function modelFor(agent: LoadedAgent, override?: ModelOverride, tools?: T
         const opencode = opencodeLanguageModel(agent.resolved.connection, model, oneShotSessionId(agent, options))
         return wrapLanguageModel({ model: opencode.model, middleware: opencode.middleware })
     }
-    const registered = registryFor(agent, model, tools, mcpServers, options).languageModel(`${provider}:${model}`)
-    return provider === 'codex' ? wrapLanguageModel({ model: registered, middleware: codexConfirmGate(agent) }) : registered
+    if (provider === 'codex') return wrapLanguageModel({ model: codexExecModel(agent, model, options?.labels, options?.lineage), middleware: codexConfirmGate(agent) })
+    return registryFor(agent, model, tools, mcpServers, options).languageModel(`${provider}:${model}`)
 }
 
 export type ResolvedModel = { model: ReturnType<typeof wrapLanguageModel>; close: () => Promise<void>; contextUsage?: () => ContextOccupancy | undefined; quickReplies: () => QuickRepliesCapture | undefined }
 
 const noClose = async (): Promise<void> => {}
 
-export function resolveModel(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: RunMcpServer[], { system, screenshots, sessionId, labels, goal, compactAt, onCompact, handover }: ResolveModelOptions = {}): ResolvedModel {
+export function resolveModel(agent: LoadedAgent, override?: ModelOverride, tools?: ToolSet, mcpServers?: RunMcpServer[], { system, screenshots, sessionId, labels, lineage, goal, compactAt, onCompact, handover }: ResolveModelOptions = {}): ResolvedModel {
     const { provider, model } = override?.model ? pairFor(agent, override) : agent.resolved
     const replies = createQuickRepliesCapture()
     const cardTags = createCardTagGuard(agent.id, provider)
     const guard = createFakeToolCallGuard(agent.id)
     if (provider === 'codex') {
-        const codex = codexAppServerProvider(agent, tools, mcpServers, { system, labels })
-        return { model: wrapLanguageModel({ model: codex(model), middleware: [codexConfirmGate(agent), codexMcpCompatibilityMiddleware, createCodexImageMiddleware(agent.id), replies.middleware, cardTags, guard] }), close: () => codex.close(), quickReplies: replies.read }
+        const codex = codexAppServerModel(agent, model, tools, mcpServers, { system, labels, lineage })
+        return { model: wrapLanguageModel({ model: codex.model, middleware: [codexConfirmGate(agent), codexMcpCompatibilityMiddleware, createCodexImageMiddleware(agent.id), replies.middleware, cardTags, guard] }), close: () => codex.close(), quickReplies: replies.read }
     }
     if (provider === 'claude') {
         const capture = claudeContextCapture(agent.resolved.connection ?? undefined, onCompact, handover)
-        const claude = claudeProvider(agent, model, tools, mcpServers, capture, { system, screenshots, labels, goal, compactAt, claudeTools: agent.config.tools.web ? CLAUDE_RUN_TOOLS : [] }).languageModel(model)
+        const claude = claudeProvider(agent, model, tools, mcpServers, capture, { system, screenshots, labels, lineage, goal, compactAt, claudeTools: agent.config.tools.web ? CLAUDE_RUN_TOOLS : [] }).languageModel(model)
         return { model: wrapLanguageModel({ model: claude, middleware: [claudeScreenshotMiddleware, replies.middleware, cardTags, guard] }), close: noClose, contextUsage: capture.read, quickReplies: replies.read }
     }
     if (provider === 'opencode') {

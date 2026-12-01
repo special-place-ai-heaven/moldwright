@@ -15,12 +15,11 @@ vi.mock('ai-sdk-provider-claude-code', async importOriginal => {
     return { ...actual, createClaudeCode: (options: any) => (captured.claude.push(options?.defaultSettings), actual.createClaudeCode(options)) }
 })
 
-vi.mock('ai-sdk-provider-codex-cli', async importOriginal => {
-    const actual = await importOriginal<typeof import('ai-sdk-provider-codex-cli')>()
+vi.mock('./codex-sandbox.js', () => {
+    const stub = (modelId: string) => ({ specificationVersion: 'v3', provider: 'codex-cli', modelId, supportedUrls: {}, doGenerate: async () => ({}), doStream: async () => ({}) })
     return {
-        ...actual,
-        createCodexExec: (options: any) => (captured.codex.push(options?.defaultSettings), actual.createCodexExec(options)),
-        createCodexAppServer: (options: any) => (captured.codex.push(options?.defaultSettings), actual.createCodexAppServer(options)),
+        sandboxedCodexExec: (_agent: unknown, modelId: string, _settings: unknown, base: Record<string, string>) => (captured.codex.push(base), stub(modelId)),
+        sandboxedCodexAppServer: (_agent: unknown, modelId: string, _settings: unknown, base: Record<string, string>) => (captured.codex.push(base), { model: stub(modelId), close: async () => {} }),
     }
 })
 
@@ -445,20 +444,20 @@ describe('labels reach the CLI processes', () => {
         expect([env.PATH, env.ANTHROPIC_BASE_URL || undefined, env.GIT_CONFIG_COUNT || undefined, env.PYTHONPATH || undefined, env.LINEAR_API_KEY]).toEqual([process.env.PATH, undefined, undefined, undefined, 'lin'])
     })
 
-    it('puts them in the Codex app-server env overlay, and leaves them out when omitted', async () => {
+    it('puts them in the Codex app-server spawn env, and leaves them out when omitted', async () => {
         captured.codex.length = 0
         const withLabels = resolveModel(agentFor('codex'), undefined, undefined, undefined, { labels: labelled })
         const without = resolveModel(agentFor('codex'))
         await withLabels.close()
         await without.close()
-        expect(captured.codex[0].env.RERUN_RUN_ID).toBe('run-1')
-        expect(captured.codex[1].env.RERUN_RUN_ID).toBeUndefined()
+        expect(captured.codex[0].RERUN_RUN_ID).toBe('run-1')
+        expect(captured.codex[1].RERUN_RUN_ID).toBeUndefined()
     })
 
-    it('puts them in the Codex exec env overlay of a one-shot call', () => {
+    it('puts them in the Codex exec spawn env of a one-shot call', () => {
         captured.codex.length = 0
         modelFor({ ...agentFor('codex') }, undefined, undefined, undefined, { labels: labelled })
-        expect(captured.codex.some(settings => settings.env.RERUN_RUN_ID === 'run-1')).toBe(true)
+        expect(captured.codex.some(base => base.RERUN_RUN_ID === 'run-1')).toBe(true)
     })
 })
 

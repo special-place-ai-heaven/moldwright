@@ -18,7 +18,7 @@ const ENGINE_OWNED_ENV_VARS = ['PATH', 'HOME', 'NODE_PATH'] as const
 
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-const HARD_REFUSED_ENV_RE = /^(?:GIT_|LD_|DYLD_|BASH_|OPENSSL_|LOCPATH$|GCONV_PATH$|PERL\w*LIB$|LESSOPEN$|SHELLOPTS$|BASHOPTS$|PS4$|ENV$|IFS$|PYTHONPATH$|PYTHONHOME$|PYTHONSTARTUP$|PYTHONUSERBASE$|PROMPT_COMMAND$|ZDOTDIR$|GLIBC_TUNABLES$|CLAUDE_CODE_SHELL_PREFIX$|CLAUDE_ENV_FILE$|PREFIX$|RUBYOPT$|RUBYLIB$|PERL5OPT$|PIP_|UV_INDEX|HTTP_PROXY$|HTTPS_PROXY$|ALL_PROXY$|NO_PROXY$|NPM_CONFIG_)|_OPTIONS$|_BASE_URL$|_INDEX_URL$/
+const HARD_REFUSED_ENV_RE = /^(?:GIT_|LD_|DYLD_|BASH_|OPENSSL_|LOCPATH$|GCONV_PATH$|PERL\w*LIB$|LESSOPEN$|SHELLOPTS$|BASHOPTS$|PS4$|ENV$|IFS$|PYTHONPATH$|PYTHONHOME$|PYTHONSTARTUP$|PYTHONUSERBASE$|PROMPT_COMMAND$|ZDOTDIR$|GLIBC_TUNABLES$|CLAUDE_CODE_SHELL_PREFIX$|CLAUDE_ENV_FILE$|PREFIX$|RUBYOPT$|RUBYLIB$|PERL5OPT$|PIP_|UV_INDEX|HTTP_PROXY$|HTTPS_PROXY$|ALL_PROXY$|NO_PROXY$|NPM_CONFIG_|MW_SBX_)|_OPTIONS$|_BASE_URL$|_INDEX_URL$/
 
 export function isSpawnRefusedEnvKey(key: string): boolean {
     const upper = key.toUpperCase()
@@ -35,7 +35,7 @@ export const MCP_ONLY_ENV_VALUES: Readonly<Record<string, readonly string[]>> = 
 
 const mcpOnly = (key: string): boolean => Object.hasOwn(MCP_ONLY_ENV_VALUES, key)
 
-const mcpRefused = (key: string, value: string): boolean => (mcpOnly(key) ? !MCP_ONLY_ENV_VALUES[key]!.includes(value) : isSpawnRefusedEnvKey(key))
+export const isMcpRefusedEnv = (key: string, value: string): boolean => (mcpOnly(key) ? !MCP_ONLY_ENV_VALUES[key]!.includes(value) : isSpawnRefusedEnvKey(key))
 
 const ENV_REF_RE = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/g
 
@@ -47,7 +47,7 @@ const templatedEnvValue = (value: string): boolean => hasEnvRef(value) && !TEMPL
 
 export function templateRefusedEnvKeys(env: Record<string, string>): string[] {
     return Object.entries(env)
-        .filter(([key, value]) => !mcpRefused(key, value) && !named(key) && !mcpOnly(key) && hasEnvRef(value) && !templatedEnvValue(value))
+        .filter(([key, value]) => !isMcpRefusedEnv(key, value) && !named(key) && !mcpOnly(key) && hasEnvRef(value) && !templatedEnvValue(value))
         .map(([key]) => key)
 }
 
@@ -56,10 +56,10 @@ const NPM_CONFIG_RE = /^npm_config_/i
 const ENGINE_LABEL_RE = /^RERUN_[A-Z0-9_]+$/
 
 export function spawnSafeEnv(env: Record<string, string>): Record<string, string> {
-    return Object.fromEntries(Object.entries(env).filter(([key, value]) => !mcpRefused(key, value) && (templatedEnvValue(value) || named(key) || mcpOnly(key))))
+    return Object.fromEntries(Object.entries(env).filter(([key, value]) => !isMcpRefusedEnv(key, value) && (templatedEnvValue(value) || named(key) || mcpOnly(key))))
 }
 
-function agentSafeEnv(env: Record<string, string>): Record<string, string> {
+export function agentSafeEnv(env: Record<string, string>): Record<string, string> {
     const root = env.RERUN_WORKSPACE ? dirname(env.RERUN_WORKSPACE) : undefined
     return Object.fromEntries(Object.entries(env).filter(([key, value]) => !isSpawnRefusedEnvKey(key) && (ENGINE_LABEL_RE.test(key) || !(root && pointsInto(value, root)))))
 }
@@ -79,7 +79,7 @@ export function outsideAgentDir(env: Record<string, string>, root: string): Reco
 const GIT_HELPER_KEY = 'credential.https://github.com.helper'
 const GIT_HELPER = '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=$GH_TOKEN"; fi; }; f'
 
-export function engineGitEnv(env: Record<string, string>): Record<string, string> {
+function engineGitEnv(env: Record<string, string>): Record<string, string> {
     if (!env.GH_TOKEN) return {}
     return { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: GIT_HELPER_KEY, GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: GIT_HELPER_KEY, GIT_CONFIG_VALUE_1: GIT_HELPER }
 }
@@ -104,7 +104,7 @@ function pointsInto(value: string, root: string): boolean {
 
 export function withEngineOwnedEnv(spawnEnv: Record<string, string>, serverEnv: Record<string, string>): Record<string, string> {
     const agentRoot = spawnEnv.RERUN_WORKSPACE ? dirname(spawnEnv.RERUN_WORKSPACE) : undefined
-    const declared = Object.entries(serverEnv).filter(([key, value]) => !mcpRefused(key, value) && (!agentRoot || !pointsInto(value, agentRoot)))
+    const declared = Object.entries(serverEnv).filter(([key, value]) => !isMcpRefusedEnv(key, value) && (!agentRoot || !pointsInto(value, agentRoot)))
     const spawned = Object.entries(spawnEnv).filter(([key]) => !NPM_CONFIG_RE.test(key))
     return { ...Object.fromEntries(spawned), ...Object.fromEntries(declared), ...engineOwned(spawnEnv), ...engineNpmEnv() }
 }

@@ -56,6 +56,10 @@ describe('classifyFinishReason', () => {
 })
 
 describe('classifyProviderError', () => {
+    it('keys a sandbox refusal by its own code, whatever else the text says', () => {
+        expect(classifyProviderError('claude', new Error('SANDBOX_UNAVAILABLE: the sandbox launcher refused the command (401)'))).toBe(RUN_ERROR_CODES.sandboxUnavailable)
+    })
+
     it('matches the claude usage limit message', () => {
         expect(classifyProviderError('claude', new Error('Claude AI usage limit reached|1750000000'))).toBe(RUN_ERROR_CODES.usageLimit)
     })

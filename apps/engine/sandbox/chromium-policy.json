@@ -1,0 +1,7 @@
+{
+    "URLBlocklist": ["file://*", "chrome://*", "devtools://*", "view-source:*", "chrome-extension://*"],
+    "DeveloperToolsAvailability": 2,
+    "AllowFileSelectionDialogs": false,
+    "PromptForDownloadLocation": false,
+    "DownloadDirectory": "/tmp/rerun-downloads"
+}

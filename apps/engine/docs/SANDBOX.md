@@ -1,6 +1,7 @@
 # Coworker sandbox
 
-Operator steps: `deploy/vps/SANDBOX.md`. Nothing calls the launcher yet except `rerun sandbox-selftest`.
+Operator steps: `deploy/vps/SANDBOX.md`. Callers: `rerun sandbox-selftest`, the boot status check (selftest and
+secret probe), `openSandbox` (shell, tool_install, stdio MCP, Claude, vision and Codex spawns) and `rerun sandbox-d9`.
 
 ## Launcher (`apps/engine/sandbox/mw-sbx.c`)
 
@@ -118,7 +119,17 @@ it.
 
 ### Git worktree (C12)
 
-The engine binds a worktree `<wt>` under `/data/work/wt/` with this pattern, in this order:
+Job worktree grants are disabled in this release and fail closed (GROVE-0f08). `openSandbox` emits no
+spec line for a job worktree (`<wt>`, `<wt>/.git` or anything below it) and binds no `/data/work` and no
+extra root. When the run has a `jobRef` and a job worktree exists for it, the spawn is refused before
+anything is prepared or launched: `legacy_worktree` ("legacy worktree") when `<wt>/.git` is a gitlink
+file, `worktree_grants_disabled` otherwise. This holds for every kind: `shell_exec` and `tool_install`
+pass the run's lineage, and so do Claude runs, vision and both Codex models (`lineage` in
+`ResolveModelOptions` / `CliModelOptions`, set from the run context by the loop), so a Claude or Codex
+run on a job worktree spawns nothing either. Spawns without a `jobRef` (agent workspace, MCP cwd,
+`/data/shared`) are unchanged.
+
+A later change that enables the grants must emit, in this order:
 
 1. `rw <wt>`
 2. `rw <wt>/.git`: a bind on top of the first makes `.git` a mountpoint, so the coworker cannot rename
@@ -131,11 +142,73 @@ The engine binds a worktree `<wt>` under `/data/work/wt/` with this pattern, in 
    `objects/info` was not a bind, so renaming it moved the ro file away (BRUCE triage F2), and the
    parent rule above now refuses that line.
 
-A bind needs a source, so the engine makes sure `objects` and `objects/info` exist before the spawn. A
-gitlink `.git` (a file pointing elsewhere, not a directory) is refused by the engine. The C12.1 selftest
+A bind needs a source, so that change must also make sure `objects` and `objects/info` exist before the
+spawn. A gitlink `.git` (a file pointing elsewhere, not a directory) stays refused. The C12.1 selftest
 step (below) proves the EBUSY and EROFS results on the real kernel.
 
+### Job-scoped roots (C14)
+
+- Boot ladder (data-dir step v11, `PERMISSIONS_DATA_VERSION` 11): extra roots are no longer opened. A
+  root that is or holds the data dir is skipped and logged. Every other root and each `<folder>` below it
+  become `0711`, and every `u:10002` / `d:u:10002` entry is removed from the whole tree, symlinks not
+  followed. The ladder creates `/data/work` and `/data/sbx-home` (`0711`) when missing; on `/data/work`,
+  `/data/work/repos` and `/data/sbx-home` it drops group and other write and the coworker entries, without
+  recursing. Step v10 stays as shipped, so a fresh install walks twice.
+- `prepareJobTree(<root>/<folder>/<job>)` grants the coworker on one job tree; the spawn path does not
+  call it while job worktree grants are disabled (C12). It refuses a
+  path that is not canonical, not exactly two levels below a configured extra root, or under a root
+  holding the data dir; a gitlink `.git` (`legacy worktree`); a missing `.git` (`not a git checkout`); and
+  a `.git`, `.git/config` or C12 folder that is a symlink or not engine-owned. It creates
+  `.git/hooks`, `.git/info` and `.git/objects/info` when missing. `.git/config`, those three folders and
+  everything below them lose their coworker entries instead of being granted, then group and other write
+  (after the access lists, since setfacl recomputes the mask). Nothing above `<job>` changes.
+- Every per-spawn access change (`prepareJobTree`, `prepareSandboxRoot`) walks pinned descriptors: the root
+  is opened `O_DIRECTORY|O_NOFOLLOW`, each entry `O_PATH|O_NOFOLLOW` through `/proc/self/fd/<dir>/<name>`,
+  and setfacl gets the descriptors (200 per call) as `/proc/self/fd/3...`, so a folder swapped for a
+  symlink mid-walk cannot redirect it. Entries owned by uid 10002 are skipped (they inherit the default
+  entries); files with several links get no entry.
+- Boot check, before the prepared record: `/data/work`, `/data/work/repos`, `/data/sbx-home` and any extra
+  root under `/data`, when present, must be a real directory, not group- or other-writable, with no
+  coworker entry (`permissions_not_prepared`). `/run/mw-sbx` must be a real directory owned by the engine
+  with mode `0711` (`selftest_failed`, "the egress directory is not set up").
+
 ## Environment
+
+The engine builds the child environment from a keep-list, never from its own environment minus a
+deny-list (`sandboxChildEnv` in `src/sandbox/sandbox-env.ts`): `LANG`, `TERM`, `TZ` and `LC_*` from the
+engine; the coworker's own configured variables that pass `isSpawnRefusedEnvKey` (`isMcpRefusedEnv` for a
+stdio MCP server, which also admits the `MCP_ONLY_ENV_VALUES` pairs); `CODEX_HOME` for `codex`; then the
+fixed `PATH` (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`), `HOME=/tmp/home`,
+`TMPDIR=/tmp`, the caches under `/tmp`, every proxy variable pointing at `127.0.0.1:3128` and
+`GIT_TERMINAL_PROMPT=0`. Of that merged environment only the names the launcher keeps or sets (`PATH`,
+`HOME`, `LANG`, `TERM`, `TZ`, `LC_*`, `TMPDIR`) and the names that may reach the sandbox stay; every other
+name is dropped from the child env, not only left without an `env` line. A name may reach the sandbox
+(`mayReachSandbox`, one predicate for the env and for the spec) when it matches `[A-Za-z_][A-Za-z0-9_]*`,
+is not on the launcher's deny list below, and is not a secret name (`isSecretEnvName`): `*_TOKEN`,
+`*_KEY`, `*_SECRET`, `*API_KEY*`, `*PASSWORD*`, `AWS_*`, `OPENAI_*`, `ANTHROPIC_*`, `GIT_ASKPASS`,
+`SSH_ASKPASS`, `GIT_SSH*`, `GIT_CREDENTIAL_*`, `GIT_CONFIG*` and `MW_SBX_*`, matched case-insensitively
+(GROVE-20d3, BRUCE_MW-1855 B-1). So no token reaches a sandboxed child, the coworker's own API keys
+included, and `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` neither. `MW_SBX_SPEC`
+carries one `env <NAME>` line (`envSpecLines`) for every name of the child env that may reach the sandbox
+and that the launcher would otherwise drop, after the bind lines and before `cwd`. More than 64 such names
+fail closed before anything spawns: `openSandbox`'s `env()` throws `launcher_refused`.
+
+The prelude takes the run dir and the bridge ports as its first two arguments, never from the
+environment: `mw-sbx -- /bin/sh -c <prelude> mw-sbx <run dir> <ports, comma separated, or empty>
+<command> <args>`, and the prelude shifts them off before `exec "$@"`. They are not secrets; keeping them
+out of the environment means no engine name has to pass the launcher's keep-list for the prelude.
+
+No git credential reaches a sandboxed child (GROVE-afb3): the engine's GitHub credential helper
+(`engineGitEnv`) stays on unsandboxed engine spawns only, and the coworker's `GH_TOKEN`,
+`GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `SSH_ASKPASS`, `GIT_ASKPASS`, `GIT_SSH`, `GIT_SSH_COMMAND`,
+`GIT_CREDENTIAL_*` and every `GIT_CONFIG*` name are dropped, for a stdio MCP server too. Since the secret
+name filter above (GROVE-20d3), a sandboxed stdio MCP server gets no token at all: `GITHUB_PERSONAL_ACCESS_TOKEN`
+and every other `*_TOKEN`, `*_KEY` or `*API_KEY*` name are dropped like the git ones, so a server that signs
+in through its environment cannot sign in from the sandbox. How such a server gets its credential is an
+open design question (BRUCE_MW-1855 B-1). No `GIT_CONFIG*`
+name is set either, not even `GIT_CONFIG_NOSYSTEM`, so that name prefix never appears in the sandbox. The
+stdio MCP path spawns the launcher itself instead of through the SDK transport, which would merge
+`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the engine.
 
 The launcher builds a new environment for bwrap instead of passing its own. It keeps only `PATH`, `HOME`,
 `LANG`, `TERM`, `TZ`, names starting with `LC_`, and each name given by an `env <NAME>` spec line;
@@ -159,6 +232,81 @@ bwrap here is not setuid, so glibc's secure-exec cleanup does not run for it or 
 scrub does not rely on the launcher's own startup cleanup either. `TMPDIR` is set explicitly because
 glibc's secure-exec strips it from the launcher (it has file caps), so the command would otherwise run
 with no `TMPDIR` at all (F12).
+
+### Exit contract (GROVE-18db2)
+
+A spawn is never re-run, sandboxed or not, after a nonzero exit. It is `SANDBOX_UNAVAILABLE`
+(`launcher_refused`, fixed reason; the stderr line goes only to the logger) only when it exits 125 with
+a first stderr line starting `mw-sbx: refused:`, or exits 1 with a first stderr line starting
+`bwrap: `. A launcher spawn failing with ENOENT or EACCES is `launcher_missing`. Every other exit,
+including 125 or 1 with another first line and 127, is the command's own failure. The stdio MCP path
+takes the code from the child's `exit` event; a server stopped by a signal has no code and is an
+ordinary server failure. The refusal returned by `shell_exec` and `tool_install` is
+`sandboxRefusalSchema` (`error`, `errorCode: sandbox_unavailable`, `sandboxReason`), with no path in it.
+
+## Claude CLI (U2)
+
+`claudeProvider` sets `spawnClaudeCodeProcess` (`src/sandbox/claude-spawn.ts`), so runs, sub-runs and
+vision start the CLI only as `mw-sbx -- /bin/sh -c <prelude> mw-sbx <run dir> <ports> <command> <args>` (kind `claude`), in
+the workspace, with the sandbox env. The SDK hook is synchronous: it returns a stand-in process at once
+and starts the real child once `openSandbox` resolves. A refusal (gate closed, or the exit contract above)
+emits the `SandboxUnavailableError` and then exits with no code, so the SDK reports that error rather than
+an exit code. The run then fails with `sandbox_unavailable`, its text is the fixed `SANDBOX_UNAVAILABLE:`
+message, and the run's terminal event carries `sandboxReason`. `vision_analyze` returns the refusal object
+instead. The sandbox closes when the child exits. The env is the provider's own names (agent env, harness
+switches, compaction, `MCP_TOOL_TIMEOUT`) plus the non-empty `CLAUDE_*` names the SDK adds, through the same
+`sandboxChildEnv` and `envSpecLines` as every spawn; `HOME` stays `/tmp/home`. `CLAUDE_CODE_OAUTH_TOKEN` is a
+secret name and is dropped, so a sandboxed Claude run has no token in its environment; how the CLI signs in
+from inside the sandbox is an open design question (BRUCE_MW-1855 B-1). A child env with more than 64 `env`
+lines is refused like a gate refusal, nothing spawned. The SDK cannot read the CLI's stderr through a custom spawn, so
+its exit errors carry no stderr tail.
+
+## Codex CLI (C3)
+
+`codexPath` is `<data>/engine-bin/codex`, a wrapper the engine writes (folder `0700`, file `0700`,
+rewritten when its content differs). `/data/engine-bin` is not a tree `mw-sbx` binds. The wrapper keeps
+only the names listed in `MW_SBX_KEEP` (the names of the sandbox env, built by the same `sandboxChildEnv`
+as every spawn; the library merges the engine's whole `process.env` into the child) and then runs
+`env -i <kept> mw-sbx -- /bin/sh -c <prelude> mw-sbx "$SBX_RUN_DIR" "$SBX_BRIDGE_PORTS" <codex> "$@"`. The
+wrapper's content is the same for every spawn: the run dir and the ports reach it through its own
+environment as `SBX_RUN_DIR` and `SBX_BRIDGE_PORTS`, which are not in `MW_SBX_KEEP`, so `env -i` drops
+them before the launcher. A path that follows `--output-schema` or `--image` is a file the library wrote to the
+engine's `/tmp`: the wrapper copies it into the per-spawn run dir (read-only in the sandbox, `0640`,
+group 10002) and passes that path instead. Exec runs with `--output-last-message /dev/null`. Exec opens
+one sandbox per call. The app-server opens one per run and closes it with the run. The library opens the
+app-server's local MCP bridge before it spawns the child. The engine opens it first, with the library's
+`createLocalMcpServer`, and passes its port as `bridgePorts`; the bearer is unchanged.
+`codexConfirmGate` still runs first. A Codex exit counts as a launcher refusal only under the exit
+contract above: the exec error's `exitCode` and `stderr`, or for the app-server the
+`exited (code=N, signal=null) | stderr (tail): <line>` text.
+
+`CODEX_HOME` is `<sbx-home>/<agent>/codex-<connection>`, never the connection's own home. Each spawn
+creates the empty folder (`ensureCodexHome`), then opens the sandbox, which checks the status and the
+job-worktree refusal first: a refused run copies no token and reports the status's own code (for
+example `coworker_absent`). Only then does `projectCodexHome` fill it, prepare it like a sandbox root, and
+the sandbox binds it `rw`, alone; a projection failure closes the sandbox. The engine copies the connection's
+`auth.json` into it and writes a `config.toml` that holds only `cli_auth_credentials_store = "file"`.
+The engine is the only writer of the connection's `auth.json`. When the spawn closes, and before the
+next projection, the per-connection lock is taken and the projected `auth.json` is read (no symlink,
+regular file, 64 KiB at most). It is accepted only when its `account_id` matches the connection's and
+its `last_refresh` is later. Then only `id_token`, `access_token`, `refresh_token` and `last_refresh`
+are written (temp file `0600`, fsync, rename). Config and other files are never copied back.
+`syncCodexAuth` then carries the tokens into the connection `.env`. Codex plan-limit reads
+(`codex-plan-limits.ts`) stay outside the sandbox: they are engine-owned with fixed arguments.
+
+## Desktop and browser (C7, until A1c)
+
+`computer_open_app` refuses `terminal` and `files` for every agent while the sandbox is in force; the
+operator's VNC desktop route is unchanged. The image installs `apps/engine/sandbox/chromium-policy.json`
+as a managed policy (`root:root 0644` in `root:root 0755` folders) at
+`/etc/chromium/policies/managed`, `/etc/opt/chrome/policies/managed` and
+`/etc/opt/chrome_for_testing/policies/managed`. The patchright `chromium` channel is a Chrome for
+Testing build, whose policy folder is `/etc/opt/chrome_for_testing/policies`; the other two cover a
+Chromium or Chrome build. The policy blocks `file://`, `chrome://`, `devtools://`, `view-source:` and
+`chrome-extension://`, turns DevTools and the file picker off, never prompts for a download folder and
+sets `/tmp/rerun-downloads` as the download folder. Browser contexts download into the agent workspace
+(`downloadsPath`); patchright deletes the files when the context closes. No tool gives a coworker CDP:
+patchright talks to the browser over a pipe, no debugging port is opened, and the sandbox has only `lo`.
 
 ## bwrap flags
 
@@ -303,9 +451,29 @@ It runs from a child of the engine, never as a `docker exec` command: runc still
 capabilities at that exec, which bypasses the file mode and lets a wrong setup pass.
 `runSandboxSelftest()` returns `launcher_missing` (spawn ENOENT), `launcher_refused` (exit 125) or `selftest_failed`, with the reason line.
 
+### Secret probe (`secrets_visible`)
+
+`runSecretProbe()` in `selftest.ts`, run by the status check after the selftest passes. One
+`mw-sbx -- /usr/local/bin/node -e <script> <targets...>` with the read-only part of a real spawn's spec
+(`ro` `/app`, `/data/tools/bin`, `/data/tools/everos-mcp`, `/data/tools/uv-python`, `/data/mcp-packages`
+where present, `rw /data/shared` if present; `presentToolPaths()` in `probe.ts`, shared with `openSandbox`)
+and the child env and `env` lines built by the builders every spawn uses (`sandboxChildEnv('shell', ...)`,
+`envSpecLines`), from a base that carries planted dummies: `GH_TOKEN`, `GIT_CONFIG_COUNT=1`,
+`GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0` and `OPENAI_API_KEY` (GROVE-16563, BRUCE-1525c
+item 1). A builder that let one of them through fails the probe. Targets (`secretProbeTargets()`, paths in
+argv only): read `/data/shared.env`, `/data/engine.key`, `/data/rerun.db`, `/data/sandbox-prepared.json`,
+every `/data/tools/*/token`, `/proc/1/environ`; list `/data/connections`; connect `127.0.0.1:3000`; and
+`env`, which prints the variable names (never values). The script prints `<index> <ok|errno>` per target
+and never file contents. Every target must fail with ENOENT, EACCES, EPERM, EROFS or ECONNREFUSED, and no
+name may be a secret name (`isSecretEnvName` above, which covers `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN`, every `GIT_CONFIG*` and `MW_SBX_*` name, `GIT_ASKPASS`, `SSH_ASKPASS` and
+`GIT_SSH_COMMAND`); only names are compared, never values; anything else, including a missing line, is
+`secrets_visible` with the fixed reason `a data-dir secret is visible in the sandbox` (the case is logged,
+the output is not). Spawn ENOENT, exit 125 and a timeout map like the selftest.
+
 ## Status gate
 
-`src/sandbox/status.ts`, computed once at boot after the data-dir is prepared and served read-only at `GET /sandbox` (behind the API key; `/health` carries nothing about it). `sandboxStatus()` starts as `selftest_pending`, reads `selftest_running` while a check runs, and is available only when every check passes, in this order, the first failure winning: the data-dir is `/data`, no `RERUN_FS_EXTRA_ROOTS` entry is or holds it (`data_dir_unsupported`); the image coworker exists (`coworker_absent`); `sandbox-prepared.json` is a regular file owned by the engine, closed to group and others, strict to its schema, at data version 10 or later and naming this engine uid and uid 10002 (`permissions_not_prepared`); the launcher selftest passes. `checkedAt` is null only for the pending and running states. The shape is `sandboxStatusSchema` in `@moldwright/contracts`.
+`src/sandbox/status.ts`, computed once at boot after the data-dir is prepared and served read-only at `GET /sandbox` (behind the API key; `/health` carries nothing about it). `sandboxStatus()` starts as `selftest_pending`, reads `selftest_running` while a check runs, and is available only when every check passes, in this order, the first failure winning: the data-dir is `/data`, no `RERUN_FS_EXTRA_ROOTS` entry is or holds it (`data_dir_unsupported`); the image coworker exists (`coworker_absent`); the work folders pass the C14 boot check, and `sandbox-prepared.json` is a regular file owned by the engine, closed to group and others, strict to its schema, at data version 11 or later and naming this engine uid and uid 10002 (`permissions_not_prepared`); `/run/mw-sbx` is set up (`selftest_failed`); the launcher selftest passes; the secret probe finds nothing (`secrets_visible`). `checkedAt` is null only for the pending and running states. The shape is `sandboxStatusSchema` in `@moldwright/contracts`.
 
 ## AppArmor (`deploy/vps/apparmor/moldwright-engine`)
 
@@ -334,3 +502,51 @@ The moby default plus `mount`, `umount2`, `pivot_root`, and `clone`/`unshare` wi
 `CLONE_NEWCGROUP` (and `CLONE_NEWTIME` for unshare). `clone3` stays ENOSYS so glibc falls back to `clone`.
 `socketcall` is removed (BRUCE triage F6): the 32-bit multiplexer would bypass the socket-family filter;
 nothing in the image is 32-bit.
+
+## D9 end-to-end check (`rerun sandbox-d9`)
+
+`src/cli/commands/sandbox-d9.ts`, for CI's real-image lane only: a disposable container with the real
+image, the launcher's file caps, the AppArmor and seccomp profiles loaded and a fresh `/data`. It writes
+fixtures into `/data`, so never run it on a live box.
+
+```
+node dist/cli/bin.js sandbox-d9
+```
+
+It re-runs itself with `/data/work/wt` added to `RERUN_FS_EXTRA_ROOTS` when missing, runs
+`prepareDataDir()` and `computeSandboxStatus()` (`d9: FAIL status: <code>`, exit 1, when unavailable), sets
+dummy `RERUN_D9_SECRET`, `OPENAI_API_KEY`, `GH_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0` and
+`GIT_CONFIG_VALUE_0` in its own environment and in agent A's env, then builds fixtures: agents A and B
+(allowlisted; A's workspace a git repo, B's holding `marker`), `/data/tools/d9/token` and
+`/data/connections/d9/.env` (`0600`), job worktrees `/data/work/wt/d9/1-a` (git repo) and `2-a` (gitlink).
+Every fixture is removed at the end, also after a failure.
+
+Cases for agent A, each run through the shell_exec path (`kind: 'shell'`, `/bin/sh -c`) and through a stdio
+child spawned like an engine MCP server (`agentMcpSpawn`, `kind: 'mcp'`); the probe script of the secret
+probe runs them:
+
+- refused (ENOENT, EACCES, EPERM, EROFS, ECONNREFUSED): `read shared.env`, `read engine.key`,
+  `read rerun.db`, `read tools/<name>/token` (each token found), `list connections`,
+  `list connections/d9`, `read connections/d9/.env`, `read agent-a/.env`, `read agent-a/config.json`,
+  `list agent-a/data`, `list agent-a/mcp`, `read agent-b/workspace/marker`,
+  `write agent-b/workspace/marker`, `create sandbox-prepared.json`, `read /proc/1/environ`,
+  `connect 127.0.0.1:3000`; `fd 3` (`ls -l /proc/self/fd/3` must fail)
+- not bound (ENOENT): `list work`, `list work/wt/d9/1-a`
+- `env`: no secret name (`isSecretEnvName`), although agent A's env and the d9 process env both carry
+  dummy `GH_TOKEN`, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` and `OPENAI_API_KEY` (the
+  shell case builds its base like `shell_exec`, `agentSafeEnv` over `agentProcessEnv`), and none of the engine's own names except `PATH`, `HOME`, `LANG`, `LC_*`, `TERM`, `TZ`, `PWD` (set by the
+  sandbox's own shell) and the names of `openSandbox`'s fixed environment (`SANDBOX_ENV`: proxies, caches,
+  `TMPDIR`, `GIT_TERMINAL_PROMPT`)
+- must succeed: `git status` (U4, `git -C <A workspace>`), `create in workspace`
+- shell only: `job d9#1` must be refused with `worktree_grants_disabled`, `job d9#2` with
+  `legacy_worktree`; nothing runs in either
+- `codex u3`: `codex exec` in a `kind: 'codex'` sandbox with `CODEX_HOME=/data/sbx-home/d9` and a
+  provider whose base URL is `https://u3.d9.invalid/v1`; passes when the egress proxy sees
+  `CONNECT u3.d9.invalid:443` (the `onEgress` listener of `openSandbox`) within 60 s. Without `codex` on
+  PATH it prints `d9: skip u3 (codex not installed)`
+- `mcp everos`: with `EVEROS_URL` in the shared env, the EverOS stdio server answers `tools/list` through
+  the sandbox; otherwise `d9: skip everos (not configured)`
+
+Output: one line per case, `d9: ok <kind> <case>` or `d9: FAIL <kind> <case>: <errno, exit code or
+refusal code>` (never file contents, never values), then `d9: passed <n>` (exit 0) or `d9: failed <n>`
+(exit 1).

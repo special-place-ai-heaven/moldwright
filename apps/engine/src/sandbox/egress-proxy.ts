@@ -1,14 +1,17 @@
 import type { LookupAddress } from 'node:dns'
-import { chmod, rm } from 'node:fs/promises'
+import { chmod, chown, lstat, rm } from 'node:fs/promises'
 import { STATUS_CODES, createServer as createHttpServer, request, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http'
-import { connect, createServer, type Server, type Socket } from 'node:net'
+import { BlockList, connect, createServer, isIP, type Server, type Socket } from 'node:net'
 import { logger } from '../lib/logger.js'
 import { addressesOf, publicAddressesOf } from '../lib/public-fetch.js'
 
 const DEFAULT_MAX_CONNECTIONS = 32
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000
+const REFUSAL_LINGER_MS = 1_000
 const SOCKET_MODE = 0o660
+const KEEP_OWNER = -1
+const BACKSTOP_FACTOR = 2
 const HTTP_PORT = 80
 const HTTPS_PORT = 443
 const BAD_REQUEST = 400
@@ -19,15 +22,19 @@ const GATEWAY_TIMEOUT = 504
 const LOOPBACK = '127.0.0.1'
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
 
+export type EgressDecision = { method: string; host: string; port: number; allowed: boolean }
+
 type EgressProxyOptions = {
     socketPath: string
     sandbox: string
     hubBaseUrl?: string
     pinnedOrigin?: string
+    group?: number
     maxConnections?: number
     connectTimeoutMs?: number
     idleTimeoutMs?: number
     lookup?: (host: string) => Promise<LookupAddress[]>
+    onDecision?: (decision: EgressDecision) => void
 }
 
 type Closable = { close: () => Promise<void> }
@@ -35,6 +42,10 @@ type Closable = { close: () => Promise<void> }
 type Upstream = { host: string; port: number }
 
 const effectivePort = (url: URL): number => Number(url.port) || (url.protocol === 'https:' ? HTTPS_PORT : HTTP_PORT)
+
+const normalHost = (hostname: string): string => hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+
+const ipFamily = (address: string): 'ipv4' | 'ipv6' => (isIP(address) === 6 ? 'ipv6' : 'ipv4')
 
 function parseConnectAuthority(authority: string | undefined): URL | null {
     if (!authority || !/:\d+$/.test(authority)) return null
@@ -97,7 +108,18 @@ function refuseRequest(res: ServerResponse, status: number): void {
     res.writeHead(status, { connection: 'close', 'content-length': 0 }).end()
 }
 
-async function listenOnSocket(server: Server, socketPath: string, sockets: Set<Socket>): Promise<Closable> {
+async function removeStaleSocket(socketPath: string): Promise<void> {
+    const existing = await lstat(socketPath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+    })
+    if (!existing) return
+    if (!existing.isSocket()) throw new Error(`${socketPath} exists and is not a socket`)
+    await rm(socketPath)
+}
+
+async function listenOnSocket(server: Server, socketPath: string, sockets: Set<Socket>, group?: number): Promise<Closable> {
+    await removeStaleSocket(socketPath)
     await new Promise<void>((resolve, reject) => {
         server.once('error', reject)
         server.listen(socketPath, () => {
@@ -105,6 +127,7 @@ async function listenOnSocket(server: Server, socketPath: string, sockets: Set<S
             resolve()
         })
     })
+    if (group !== undefined) await chown(socketPath, KEEP_OWNER, group)
     await chmod(socketPath, SOCKET_MODE)
     return {
         close: async () => {
@@ -117,8 +140,13 @@ async function listenOnSocket(server: Server, socketPath: string, sockets: Set<S
 }
 
 export async function startEgressProxy(options: EgressProxyOptions): Promise<Closable> {
-    const { socketPath, sandbox, maxConnections = DEFAULT_MAX_CONNECTIONS, connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS, idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS, lookup } = options
-    const hubHost = options.hubBaseUrl ? new URL(options.hubBaseUrl).hostname : undefined
+    const { socketPath, sandbox, maxConnections = DEFAULT_MAX_CONNECTIONS, connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS, idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS, lookup, onDecision } = options
+    const hub = options.hubBaseUrl ? new URL(options.hubBaseUrl) : undefined
+    const hubHost = hub && normalHost(hub.hostname)
+    const hubPort = hub && effectivePort(hub)
+    const hubResolved = hubHost ? await addressesOf(hubHost, lookup).catch(() => []) : []
+    const hubAddresses = new BlockList()
+    hubResolved.forEach(({ address }) => hubAddresses.addAddress(address, ipFamily(address)))
     const pin = options.pinnedOrigin ? new URL(options.pinnedOrigin) : undefined
     const sockets = new Set<Socket>()
     const overLimit = new WeakSet<Socket>()
@@ -127,19 +155,23 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     async function vet(method: string, url: URL, tunnel: boolean): Promise<Upstream | null> {
         const port = effectivePort(url)
         const upstream = await upstreamOf(url, port, tunnel)
-        logger.info({ sandbox, method, host: url.hostname, port, allowed: upstream !== null }, 'egress')
+        const decision = { method, host: url.hostname, port, allowed: upstream !== null }
+        logger.info({ sandbox, ...decision }, 'egress')
+        onDecision?.(decision)
         return upstream
     }
 
     async function upstreamOf(url: URL, port: number, tunnel: boolean): Promise<Upstream | null> {
-        if (url.hostname === hubHost) return null
-        if (pin && pin.hostname === url.hostname && effectivePort(pin) === port && (tunnel || pin.protocol === 'http:')) {
-            const [first] = await addressesOf(url.hostname, lookup).catch(() => [])
-            return first ? { host: first.address, port } : null
-        }
+        if (normalHost(url.hostname) === hubHost && port === hubPort) return null
+        const addresses = (await allowedAddressesOf(url, port, tunnel)) ?? []
+        if (addresses.length === 0 || addresses.some(({ address }) => hubAddresses.check(address, ipFamily(address)))) return null
+        return { host: addresses[0]!.address, port }
+    }
+
+    async function allowedAddressesOf(url: URL, port: number, tunnel: boolean): Promise<LookupAddress[] | null> {
+        if (pin && pin.hostname === url.hostname && effectivePort(pin) === port && (tunnel || pin.protocol === 'http:')) return addressesOf(url.hostname, lookup).catch(() => [])
         if (tunnel ? port !== HTTPS_PORT && port !== HTTP_PORT : port !== HTTP_PORT) return null
-        const addresses = await publicAddressesOf(url.hostname, lookup)
-        return addresses ? { host: addresses[0]!.address, port } : null
+        return publicAddressesOf(url.hostname, lookup)
     }
 
     async function handleConnect(req: IncomingMessage, socket: Socket, head: Buffer): Promise<void> {
@@ -183,7 +215,11 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
         track(sockets, socket)
         socket.on('error', () => socket.destroy())
         socket.setTimeout(idleTimeoutMs, () => socket.destroy())
-        if (admitted >= maxConnections) return overLimit.add(socket)
+        if (admitted >= maxConnections) {
+            overLimit.add(socket)
+            socket.setTimeout(REFUSAL_LINGER_MS)
+            return refuseTunnel(socket, SERVICE_UNAVAILABLE)
+        }
         admitted++
         socket.on('close', () => admitted--)
     })
@@ -193,10 +229,11 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Clo
     server.on('request', (req: IncomingMessage, res: ServerResponse) => {
         handleRequest(req, res).catch(() => res.destroy())
     })
-    return listenOnSocket(server, socketPath, sockets)
+    server.maxConnections = maxConnections * BACKSTOP_FACTOR
+    return listenOnSocket(server, socketPath, sockets, options.group)
 }
 
-export async function startBridgeRelay({ socketPath, port }: { socketPath: string; port: number }): Promise<Closable> {
+export async function startBridgeRelay({ socketPath, port, group }: { socketPath: string; port: number; group?: number }): Promise<Closable> {
     const sockets = new Set<Socket>()
     const server = createServer(client => {
         const upstream = connect({ host: LOOPBACK, port })
@@ -204,5 +241,5 @@ export async function startBridgeRelay({ socketPath, port }: { socketPath: strin
         track(sockets, upstream)
         pipeBothWays(client, upstream)
     })
-    return listenOnSocket(server, socketPath, sockets)
+    return listenOnSocket(server, socketPath, sockets, group)
 }

@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { agentDir, installPath, skillsDir, soulPath, workspaceDir } from '../config/paths.js'
 import { resolve } from 'node:path'
 import { newId } from '../lib/ids.js'
@@ -9,6 +9,8 @@ import { writeAgentConfig } from './config-write.js'
 import { defaultSoul } from './soul.js'
 import { resolveConfiguredModel } from './availability.js'
 import { prepareSandboxRoot } from '../datadir/permissions.js'
+
+const AGENT_DIR_MODE = 0o711
 
 export type CreateAgentInput = {
     config: Partial<AgentConfig> & { name: string }
@@ -22,8 +24,9 @@ export async function createAgent(input: CreateAgentInput): Promise<LoadedAgent>
     const config = agentConfigSchema.parse({ ...input.config, kind: 'user' })
     const env = input.keys ?? {}
     serializeEnv(env)
+    await mkdir(agentDir(id), { recursive: true, mode: AGENT_DIR_MODE })
+    await chmod(agentDir(id), AGENT_DIR_MODE)
     await mkdir(workspaceDir(id), { recursive: true })
-    await prepareSandboxRoot(workspaceDir(id))
     await mkdir(skillsDir(id), { recursive: true })
     await mkdir(resolve(agentDir(id), 'memory'), { recursive: true })
     const soul = input.soul ?? defaultSoul(config)
@@ -32,6 +35,7 @@ export async function createAgent(input: CreateAgentInput): Promise<LoadedAgent>
     await writeFile(soulPath(id), soul, 'utf8')
     if (install.length > 0) await writeFile(installPath(id), `${install}\n`, 'utf8')
     await writeAgentEnv(id, env)
+    await prepareSandboxRoot(workspaceDir(id))
     await insertAgentIndex(id, config.name)
     const resolved = await resolveConfiguredModel(config)
     return { id, config, soul, install, env, resolved }

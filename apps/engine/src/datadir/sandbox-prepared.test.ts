@@ -11,7 +11,7 @@ const EXECUTABLE = 0o755
 const fakeBin = mkdtempSync(resolve(tmpdir(), 'rerun-sandbox-prepared-bin-'))
 const realSetfacl = spawnSync('sh', ['-c', 'command -v setfacl'], { encoding: 'utf8' }).stdout.trim() || resolve(fakeBin, 'missing-setfacl')
 writeFileSync(resolve(fakeBin, 'getent'), `#!/bin/sh\nfile="${fakeBin}/$1"\nif [ -s "$file" ]; then cat "$file"; exit 0; fi\nexit 2\n`, { mode: EXECUTABLE })
-writeFileSync(resolve(fakeBin, 'setfacl'), `#!/bin/sh\nflag="${fakeBin}/setfacl-fail"\nif [ -f "$flag" ]; then\n    target=$(cat "$flag")\n    for arg in "$@"; do\n        if [ "$arg" = "$target" ]; then exit 1; fi\n    done\nfi\nexec '${realSetfacl}' "$@"\n`, { mode: EXECUTABLE })
+writeFileSync(resolve(fakeBin, 'setfacl'), `#!/bin/sh\nflag="${fakeBin}/setfacl-fail"\nif [ -f "$flag" ]; then\n    target=$(cat "$flag")\n    for arg in "$@"; do\n        case "$arg" in /proc/self/fd/*) arg=$(readlink "$arg") ;; esac\n        if [ "$arg" = "$target" ]; then exit 1; fi\n    done\nfi\nexec '${realSetfacl}' "$@"\n`, { mode: EXECUTABLE })
 process.env.PATH = `${fakeBin}${delimiter}${process.env.PATH ?? ''}`
 
 vi.mock('node:fs/promises', async importOriginal => ({ ...(await importOriginal<typeof import('node:fs/promises')>()), lchown: async () => {} }))
@@ -33,8 +33,8 @@ const { readDataVersion, writeDataVersion } = await import('./version.js')
 const { restoreFinalizeCommand } = await import('../cli/commands/restore-finalize.js')
 
 const COWORKER_UID = 10002
-const PERMISSIONS_VERSION = 10
-const PREVIOUS_VERSION = 9
+const PERMISSIONS_VERSION = 11
+const PREVIOUS_VERSION = 10
 const SECRET_MODE = 0o600
 const MODE_BITS = 0o777
 const recordPath = resolve(dataDir, 'sandbox-prepared.json')
@@ -73,7 +73,7 @@ beforeEach(async () => {
 })
 
 describe('the sandbox-prepared record', () => {
-    it('is written by a clean v9 to v10 run, owned by the engine and private', async () => {
+    it('is written by a clean v10 to v11 run, owned by the engine and private', async () => {
         if (process.env.CI) expect(aclTools).toBe(true)
         if (!aclTools) return
         await smallDataDir(PREVIOUS_VERSION)
@@ -92,7 +92,7 @@ describe('the sandbox-prepared record', () => {
         expect(new Date(record.preparedAt as string).toISOString()).toBe(record.preparedAt)
     })
 
-    it('is not written when one access-list call fails, and the data-dir still reaches v10', async () => {
+    it('is not written when one access-list call fails, and the data-dir still reaches v11', async () => {
         await smallDataDir(PREVIOUS_VERSION)
         failSetfaclOn(workspaceFile)
 
@@ -112,7 +112,7 @@ describe('the sandbox-prepared record', () => {
         expect(existsSync(recordPath)).toBe(false)
     })
 
-    it('is earned again at boot by a data-dir already at v10 without one, with no version bump', async () => {
+    it('is earned again at boot by a data-dir already at v11 without one, with no version bump', async () => {
         if (process.env.CI) expect(aclTools).toBe(true)
         if (!aclTools) return
         await smallDataDir(PERMISSIONS_VERSION)
@@ -124,7 +124,7 @@ describe('the sandbox-prepared record', () => {
         expect(JSON.parse(await readFile(recordPath, 'utf8'))).toMatchObject({ schema: 1, dataVersion: PERMISSIONS_VERSION, engineUid: uid, coworkerUid: COWORKER_UID })
     })
 
-    it('is removed by a v10 run that ends unclean', async () => {
+    it('is removed by a v11 run that ends unclean', async () => {
         await smallDataDir(PREVIOUS_VERSION)
         await writeStaleRecord()
         failSetfaclOn(workspaceFile)

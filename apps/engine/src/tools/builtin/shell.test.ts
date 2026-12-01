@@ -7,6 +7,7 @@ process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-shell-'))
 const { beforeAll, describe, expect, it, vi } = await import('vitest')
 const { HostBreaker, BLOCKED_SOURCE_PREFIX } = await import('../host-breaker.js')
 const { shellTools } = await import('./shell.js')
+const { passthroughSandbox } = await import('../../sandbox/__fixtures__/passthrough-sandbox.js')
 
 type Runner = Parameters<typeof shellTools>[1]
 
@@ -15,7 +16,7 @@ function ctxWith() {
 }
 
 async function exec(ctx: ReturnType<typeof ctxWith>, run: Runner, command: string): Promise<string> {
-    return (await (shellTools(ctx, run).shell_exec as any).execute({ command, timeoutMs: 120_000 }, { toolCallId: 'call-1', messages: [] })) as string
+    return (await (shellTools(ctx, run, passthroughSandbox).shell_exec as any).execute({ command, timeoutMs: 120_000 }, { toolCallId: 'call-1', messages: [] })) as string
 }
 
 beforeAll(async () => {

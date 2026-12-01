@@ -58,6 +58,7 @@ function isMoldwrightCreditRefusal(m: string): boolean {
 export function classifyChatError(message: string): ChatErrorKind {
     const m = message.toLowerCase()
     if (!m) return 'generic'
+    if (m.includes(`${SANDBOX_UNAVAILABLE.toLowerCase()}:`)) return 'sandbox_unavailable'
     if (THINKING_REPLAY_REJECTED.test(m)) return 'thinking_replay'
     if (isMoldwrightCreditRefusal(m)) return 'budget'
     if (m.includes('run_in_flight')) return 'run_in_flight'

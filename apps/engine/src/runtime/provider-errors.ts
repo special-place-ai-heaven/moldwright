@@ -1,5 +1,5 @@
 import { APICallError, LoadAPIKeyError, RetryError } from 'ai'
-import { CONTEXT_WINDOW, MODEL_NOT_IN_PLAN, OPENAI_API_CREDITS_USED_UP, PROVIDER_OVERLOADED, stripErrorPrefix, SUBSCRIPTION_LIMIT, type Provider } from '@moldwright/contracts'
+import { CONTEXT_WINDOW, MODEL_NOT_IN_PLAN, OPENAI_API_CREDITS_USED_UP, PROVIDER_OVERLOADED, SANDBOX_UNAVAILABLE, stripErrorPrefix, SUBSCRIPTION_LIMIT, type Provider } from '@moldwright/contracts'
 
 export const RUN_ERROR_CODES = {
     usageLimit: 'provider_usage_limit',
@@ -13,6 +13,7 @@ export const RUN_ERROR_CODES = {
     streamIncomplete: 'provider_stream_incomplete',
     refused: 'provider_refused',
     engineRestarted: 'engine_restarted',
+    sandboxUnavailable: 'sandbox_unavailable',
 } as const
 
 export type RunErrorCode = (typeof RUN_ERROR_CODES)[keyof typeof RUN_ERROR_CODES]
@@ -177,6 +178,7 @@ export function isProviderCredentialRejection(error: unknown): boolean {
 export function classifyProviderError(provider: Provider, error: unknown): RunErrorCode | null {
     if (isProviderCredentialRejection(error)) return RUN_ERROR_CODES.unauthorized
     const text = `${errorText(error)} ${upstreamReason(error) ?? ''} ${providerErrorCodeOf(error) ?? ''}`
+    if (text.includes(`${SANDBOX_UNAVAILABLE}:`)) return RUN_ERROR_CODES.sandboxUnavailable
     const fromApiCall = apiCallErrorCode(RetryError.isInstance(error) ? error.lastError : error)
     if (fromApiCall === RUN_ERROR_CODES.unavailable) return fromApiCall
     if (MODEL_NOT_IN_PLAN.test(text)) return RUN_ERROR_CODES.modelNotInPlan

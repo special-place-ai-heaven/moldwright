@@ -10,6 +10,7 @@ import { modelSeesImages, opencodeVisionModel } from '../../agents/opencode.js'
 import { ensureCliAuth } from '../../connections/cli-auth.js'
 import { trustRefusal } from '../../agents/everos-allowlist.js'
 import { deadlineSignal, raceAbort } from '../../lib/abort.js'
+import { sandboxReasonOf, SandboxUnavailableError } from '../../sandbox/sandbox-exec.js'
 import type { RunContext } from '../../runtime/context.js'
 
 const MEDIA_TYPES: Record<string, string> = {
@@ -86,7 +87,7 @@ export function visionTools(ctx: RunContext, timeoutMs = VISION_TIMEOUT_MS): Too
                     release = await ensureCliAuth(ctx.agent.resolved.provider, ctx.agent.resolved.connection)
                     const { text } = await raceAbort(
                         generateText({
-                            model: modelFor(ctx.agent, seeing, undefined, undefined, { claudeTools: CLAUDE_VISION_TOOLS, sessionId: ctx.sessionId }),
+                            model: modelFor(ctx.agent, seeing, undefined, undefined, { claudeTools: CLAUDE_VISION_TOOLS, sessionId: ctx.sessionId, lineage: ctx.lineage }),
                             messages,
                             abortSignal: signal,
                         }),
@@ -95,6 +96,8 @@ export function visionTools(ctx: RunContext, timeoutMs = VISION_TIMEOUT_MS): Too
                     return text || '(the model returned no text)'
                 } catch (e) {
                     if (runSignal?.aborted) throw e
+                    const refused = sandboxReasonOf(e)
+                    if (refused) return new SandboxUnavailableError(refused).refusal()
                     if (signal.aborted) {
                         ctx.logger.warn({ agent: id, provider: ctx.agent.resolved.provider, imagePath, timeoutMs }, 'vision analysis timed out')
                         return `Vision analysis timed out after ${Math.round(timeoutMs / 60_000)} min with no answer from the model. Try again, or go on without it.`

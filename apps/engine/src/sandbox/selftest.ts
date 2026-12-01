@@ -3,9 +3,14 @@ import { randomBytes } from 'node:crypto'
 import { chmod, chown, mkdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
+import { sharedDir } from '../config/paths.js'
 import { COWORKER_GID, engineUid } from '../datadir/coworker-user.js'
+import { childProcessEnv } from '../lib/child-env.js'
+import { logger } from '../lib/logger.js'
+import { envNames, isCanonical, isDenied, NODE_BIN, presentToolPaths, PROBE_SCRIPT, probeResults } from './probe.js'
+import { envSpecLines, isSecretEnvName, sandboxChildEnv } from './sandbox-env.js'
 
-type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed'
+type SelftestFailureCode = 'launcher_missing' | 'launcher_refused' | 'selftest_failed' | 'secrets_visible'
 
 type SelftestResult = { passed: true; output: string[] } | { passed: false; code: SelftestFailureCode; reason: string; output: string[] }
 
@@ -48,6 +53,7 @@ const LAUNCHER_REFUSED_EXIT_CODE = 125
 const REFUSAL_PREFIX = 'mw-sbx: refused: '
 const PROBE_FAIL_PREFIX = 'mw-sbx-probe: FAIL '
 const EGRESS_ROOT = '/run/mw-sbx'
+const PLANTED_PROBE_ENV = { GH_TOKEN: 'probe-dummy', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'probe-dummy', OPENAI_API_KEY: 'probe-dummy' }
 const EGRESS_SOCKET_NAME = 'egress.sock'
 const EGRESS_DIR_MODE = 0o750
 const EGRESS_SOCKET_MODE = 0o660
@@ -65,6 +71,7 @@ const WT_PARENT_MODE = 0o750
 const WT_DIR_MODE = 0o770
 const WT_FILE_MODE = 0o660
 const GIT_CONFIG_CONTENT = '[core]\n'
+const SECRETS_VISIBLE_REASON = 'a data-dir secret is visible in the sandbox'
 
 const OUTER_STEP: Step = {
     name: 'the outer probe',
@@ -410,4 +417,37 @@ export async function runSandboxSelftest(): Promise<SelftestResult> {
     } catch (err) {
         return { passed: false, code: 'selftest_failed', reason: err instanceof Error ? err.message : String(err), output: [] }
     }
+}
+
+async function probeSpec(): Promise<string> {
+    const shared = sharedDir()
+    const writable = (await isCanonical(shared)) ? [`rw ${shared}`] : []
+    return [...(await presentToolPaths()).map(path => `ro ${path}`), ...writable].join('\n')
+}
+
+const caseDenied = (result: string): boolean => {
+    const names = envNames(result)
+    return names ? !names.some(isSecretEnvName) : isDenied(result)
+}
+
+type ChildEnv = (base: Record<string, string>) => Record<string, string>
+
+export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv = base => sandboxChildEnv('shell', base) }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
+    const env = childEnv({ ...childProcessEnv(PLANTED_PROBE_ENV), ...PLANTED_PROBE_ENV })
+    const step: Step = {
+        name: 'the secret probe',
+        prefix: 'secrets',
+        command: launcher,
+        args: ['--', node, '-e', PROBE_SCRIPT, ...targets],
+        stdio: ['ignore', 'pipe', 'pipe'],
+        passLine: '',
+        env: { ...env, MW_SBX_SPEC: [await probeSpec(), ...envSpecLines(env)].join('\n') },
+    }
+    const result = await runStep(step)
+    if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }
+    const results = probeResults(result.stdout, targets.length)
+    const visible = targets.find((_, index) => !caseDenied(results[index]!))
+    if (visible === undefined) return { passed: true, output: [] }
+    logger.warn({ case: visible }, 'sandbox: a secret probe case was not refused')
+    return { passed: false, code: 'secrets_visible', reason: SECRETS_VISIBLE_REASON, output: [] }
 }

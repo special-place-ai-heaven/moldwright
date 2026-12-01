@@ -310,6 +310,15 @@ describe('installInFlightOf', () => {
     })
 })
 
+describe('a refused sandbox', () => {
+    it('is classified by its code, carries the sandbox title and keeps the fixed reason', () => {
+        const message = 'Engine error: SANDBOX_UNAVAILABLE: the sandbox check failed'
+        expect(classifyChatError(message)).toBe('sandbox_unavailable')
+        expect(chatErrorTitle('sandbox_unavailable', message)).toBe('Sandbox unavailable')
+        expect(friendlyError(message)).toContain('the sandbox check failed')
+    })
+})
+
 describe('a conversation the coworker cannot reach', () => {
     it('is classified from the hub code and from the engine sentence', () => {
         expect(classifyChatError(unwrapChatError('{"error":"session_not_found"}'))).toBe('session_gone')

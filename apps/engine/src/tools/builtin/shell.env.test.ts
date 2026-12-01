@@ -9,18 +9,19 @@ process.env.RERUN_HUB_BASE_URL = 'https://hub.example'
 const { beforeAll, describe, expect, it, vi } = await import('vitest')
 const { HostBreaker } = await import('../host-breaker.js')
 const { shellTools } = await import('./shell.js')
+const { passthroughSandbox } = await import('../../sandbox/__fixtures__/passthrough-sandbox.js')
 const { agentConfigSchema } = await import('../../agents/types.js')
 const { writeSharedEnv } = await import('../../agents/shared-env.js')
 const { agentDataDbPath, sharedDbPath, workspaceDir } = await import('../../config/paths.js')
 
 type Runner = NonNullable<Parameters<typeof shellTools>[1]>
-type Options = Parameters<Runner>[1]
+type Options = Parameters<Runner>[2]
 
 async function optionsSeenBy(agentEnv: Record<string, string>, tools: Record<string, boolean> = {}): Promise<Options> {
     const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
     const ctx = { agent: { id: 'env-agent', env: agentEnv, config: agentConfigSchema.parse({ name: 'env', tools }) }, sessionId: 's', logger: { warn() {} }, hostBreaker: new HostBreaker() } as any
-    await (shellTools(ctx, run).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
-    return run.mock.calls[0][1]
+    await (shellTools(ctx, run, passthroughSandbox).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
+    return run.mock.calls[0][2]
 }
 
 beforeAll(async () => {
@@ -44,8 +45,8 @@ describe('shell_exec child environment', () => {
     it('hands the session labels to the command environment', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const ctx = { agent: { id: 'env-agent', env: {}, config: agentConfigSchema.parse({ name: 'env', tools: {} }) }, sessionId: 's1', runId: 'r1', lineage: { jobRef: 'rerun#134', branch: 'chunk/134-c2' }, logger: { warn() {} }, hostBreaker: new HostBreaker() } as any
-        await (shellTools(ctx, run).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
-        expect(run.mock.calls[0][1].env).toMatchObject({
+        await (shellTools(ctx, run, passthroughSandbox).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
+        expect(run.mock.calls[0][2].env).toMatchObject({
             RERUN_COWORKER_ID: 'env-agent',
             RERUN_SESSION_ID: 's1',
             RERUN_RUN_ID: 'r1',
@@ -58,8 +59,8 @@ describe('shell_exec child environment', () => {
     it('hands the copy number to the command environment', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: '', stderr: '' }))
         const ctx = { agent: { id: 'env-agent', env: {}, config: agentConfigSchema.parse({ name: 'env', tools: {} }) }, sessionId: 's1', runId: 'r1', lineage: { copyIndex: 3 }, logger: { warn() {} }, hostBreaker: new HostBreaker() } as any
-        await (shellTools(ctx, run).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
-        expect(run.mock.calls[0][1].env).toMatchObject({ RERUN_COPY: '3' })
+        await (shellTools(ctx, run, passthroughSandbox).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
+        expect(run.mock.calls[0][2].env).toMatchObject({ RERUN_COPY: '3' })
     })
 
     it('leaves the shared database path out when the agent has no shared database', async () => {
@@ -79,14 +80,14 @@ describe('shell_exec child environment', () => {
         expect(options.env).not.toHaveProperty('RERUN_HUB_BASE_URL')
         expect(options.env).not.toHaveProperty('RERUN_DATA_DIR')
         expect(options.env?.RERUN_WORKSPACE).toBe(workspaceDir('env-agent'))
-        expect(options.env?.PATH).toBe(process.env.PATH)
+        expect(options.env).not.toHaveProperty('PATH')
     })
 })
 
 describe('shell_exec output', () => {
     async function runShell(agentEnv: Record<string, string>, run: Runner): Promise<string> {
         const ctx = { agent: { id: 'env-agent', env: agentEnv, config: agentConfigSchema.parse({ name: 'env', tools: {} }) }, sessionId: 's', logger: { warn() {} }, hostBreaker: new HostBreaker() } as any
-        const result = await (shellTools(ctx, run).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
+        const result = await (shellTools(ctx, run, passthroughSandbox).shell_exec as any).execute({ command: 'env', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
         return result
     }
 
@@ -107,7 +108,7 @@ describe('shell_exec allowlist', () => {
     it('refuses shell_exec for an unconfirmed agent', async () => {
         const run = vi.fn<Runner>(async () => ({ stdout: 'ran', stderr: '' }))
         const ctx = { agent: { id: 'imported-shell', env: {}, config: agentConfigSchema.parse({ name: 'env', tools: {} }) }, sessionId: 's', logger: { warn() {} }, hostBreaker: new HostBreaker() } as any
-        const result = await (shellTools(ctx, run).shell_exec as any).execute({ command: 'echo hi', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
+        const result = await (shellTools(ctx, run, passthroughSandbox).shell_exec as any).execute({ command: 'echo hi', timeoutMs: 1000 }, { toolCallId: 'c', messages: [] })
         expect(result).toContain('needs operator confirm')
         expect(run).not.toHaveBeenCalled()
     })

@@ -72,7 +72,7 @@ async function summarizeMiddle(ctx: RunContext, override: ModelOverride | undefi
         const signal = deadlineSignal(COMPACTION_TIMEOUT_MS, ctx.abortSignal)
         const { text } = await raceAbort(
             generateText({
-                model: modelFor(ctx.agent, override, undefined, undefined, { sessionId: ctx.sessionId }),
+                model: modelFor(ctx.agent, override, undefined, undefined, { sessionId: ctx.sessionId, lineage: ctx.lineage }),
                 system: SUMMARY_SYSTEM,
                 prompt: serializeForSummary(middle),
                 temperature: 0,

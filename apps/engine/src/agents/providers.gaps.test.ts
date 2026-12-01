@@ -11,21 +11,14 @@ delete process.env.OPENAI_BASE_URL
 
 const { vi } = await import('vitest')
 
-const codexAppServerCalls = vi.hoisted(() => [] as Array<{ defaultSettings: Record<string, any> }>)
-const codexExecCalls = vi.hoisted(() => [] as Array<{ defaultSettings: Record<string, any> }>)
+const codexAppServerCalls = vi.hoisted(() => [] as Array<{ defaultSettings: Record<string, any>; base: Record<string, string> }>)
+const codexExecCalls = vi.hoisted(() => [] as Array<{ defaultSettings: Record<string, any>; base: Record<string, string> }>)
 
-vi.mock('ai-sdk-provider-codex-cli', async importOriginal => {
-    const original = await importOriginal<typeof import('ai-sdk-provider-codex-cli')>()
+vi.mock('./codex-sandbox.js', () => {
+    const stub = (modelId: string) => ({ specificationVersion: 'v3', provider: 'codex-cli', modelId, supportedUrls: {}, doGenerate: async () => ({}), doStream: async () => ({}) })
     return {
-        ...original,
-        createCodexAppServer: (options: Parameters<typeof original.createCodexAppServer>[0]) => {
-            codexAppServerCalls.push(options as { defaultSettings: Record<string, any> })
-            return original.createCodexAppServer(options)
-        },
-        createCodexExec: (options: Parameters<typeof original.createCodexExec>[0]) => {
-            codexExecCalls.push(options as { defaultSettings: Record<string, any> })
-            return original.createCodexExec(options)
-        },
+        sandboxedCodexExec: (_agent: unknown, modelId: string, defaultSettings: Record<string, any>, base: Record<string, string>) => (codexExecCalls.push({ defaultSettings, base }), stub(modelId)),
+        sandboxedCodexAppServer: (_agent: unknown, modelId: string, defaultSettings: Record<string, any>, base: Record<string, string>) => (codexAppServerCalls.push({ defaultSettings, base }), { model: stub(modelId), close: async () => {} }),
     }
 })
 
@@ -48,7 +41,7 @@ const { z } = await import('zod')
 const { agentConfigSchema, connectionConfigSchema } = await import('@moldwright/contracts')
 const { CLAUDE_HARNESS_ENV, CODEX_HARNESS_OVERRIDES, CODEX_ONE_SHOT_INSTRUCTIONS, modelFor, resolveModel } = await import('./providers.js')
 const { applyCaching } = await import('./caching.js')
-const { codexHomeDir, workspaceDir } = await import('../config/paths.js')
+const { workspaceDir } = await import('../config/paths.js')
 const { SHELL_NEEDS_CONFIRM } = await import('./everos-allowlist.js')
 
 type Provider = import('@moldwright/contracts').Provider
@@ -259,21 +252,21 @@ describe('modelFor', () => {
         expect(sent().headers.get('x-api-key')).toBe('ambient-key')
     })
 
-    it('builds the codex exec transport for one-shot calls, in the connection home', () => {
+    it('builds the codex exec transport for one-shot calls, on the agent env alone', () => {
         const model = modelFor(agentOn('codex', 'gpt-5.5', { CODEX_OAUTH_TOKEN: 't' }))
-        const settings = codexExecCalls.at(-1)!.defaultSettings
+        const { defaultSettings: settings, base } = codexExecCalls.at(-1)!
 
         expect((model as any).modelId).toBe('gpt-5.5')
         expect(settings).toMatchObject({
             approvalMode: 'never',
             sandboxMode: 'danger-full-access',
             skipGitRepoCheck: true,
-            codexPath: '/opt/codex/bin/codex',
-            cwd: workspaceDir('agent-codex'),
             configOverrides: { ...CODEX_HARNESS_OVERRIDES, instructions: CODEX_ONE_SHOT_INSTRUCTIONS },
         })
-        expect(settings.env).toMatchObject({ CODEX_HOME: codexHomeDir('codex-cnx'), AGENT_SECRET: 's', RERUN_WORKSPACE: workspaceDir('agent-codex'), PATH: process.env.PATH })
-        expect(settings.env).toMatchObject({ RERUN_API_KEY: '', RERUN_HUB_BASE_URL: '', RERUN_DATA_DIR: '' })
+        expect(settings).not.toHaveProperty('codexPath')
+        expect(settings).not.toHaveProperty('env')
+        expect(base).toMatchObject({ AGENT_SECRET: 's', RERUN_WORKSPACE: workspaceDir('agent-codex'), RUST_LOG: 'error' })
+        expect(Object.keys(base).filter(name => ['PATH', 'HOME', 'CODEX_HOME', 'RERUN_API_KEY', 'RERUN_HUB_BASE_URL', 'RERUN_DATA_DIR', 'RERUN_CODEX_PATH'].includes(name))).toEqual([])
     })
 
     it('reopens the named claude built-ins for that call alone', () => {
@@ -359,8 +352,9 @@ describe('resolveModel on the codex subscription', () => {
         expect((resolved.model as any).modelId).toBe('gpt-5.5-mini')
         expect(codexAppServerCalls).toHaveLength(1)
         const settings = codexAppServerCalls[0]!.defaultSettings
-        expect(settings).toMatchObject({ baseInstructions: 'You are Rerun.', approvalPolicy: 'never', threadMode: 'persistent', codexPath: '/opt/codex/bin/codex', minCodexVersion: '0.144.0' })
-        expect(settings.env.CODEX_HOME).toBe(codexHomeDir('codex-cnx'))
+        expect(settings).toMatchObject({ baseInstructions: 'You are Rerun.', approvalPolicy: 'never', threadMode: 'persistent', minCodexVersion: '0.144.0' })
+        expect(settings).not.toHaveProperty('codexPath')
+        expect(codexAppServerCalls[0]!.base).toMatchObject({ AGENT_SECRET: 's', RUST_LOG: 'error' })
         expect(settings.configOverrides).not.toHaveProperty('instructions')
         expect(settings.configOverrides).toMatchObject({ ...CODEX_HARNESS_OVERRIDES, web_search: 'live', prefix_mcp_tool_names: true, 'mcp_servers.rerun.tool_timeout_sec': 3600, model_reasoning_summary: 'auto' })
         expect(Object.keys(settings.mcpServers)).toEqual(['rerun'])
@@ -387,12 +381,6 @@ describe('resolveModel on the codex subscription', () => {
     it("keeps Codex's own instructions when the run passes no prompt", async () => {
         const resolved = resolveModel(agentOn('codex', 'gpt-5.5', { CODEX_OAUTH_TOKEN: 't' }))
         expect(codexAppServerCalls[0]!.defaultSettings).not.toHaveProperty('baseInstructions')
-        await resolved.close()
-    })
-
-    it('falls back to the rerun connection home for a codex agent without a connection', async () => {
-        const resolved = resolveModel(agentOn('codex', 'gpt-5.5', null))
-        expect(codexAppServerCalls[0]!.defaultSettings.env.CODEX_HOME).toBe(codexHomeDir('rerun'))
         await resolved.close()
     })
 })

@@ -28,9 +28,12 @@ for (const [network, prefix] of [
     ['2002::', 16],
     ['fc00::', 7],
     ['fe80::', 10],
+    ['fec0::', 10],
     ['ff00::', 8],
 ] as const)
     NON_PUBLIC.addSubnet(network, prefix, 'ipv6')
+const IPV4_MAPPED = new BlockList()
+IPV4_MAPPED.addSubnet('::ffff:0:0', 96, 'ipv6')
 
 export class NonPublicHostError extends Error {
     constructor(host: string) {
@@ -70,7 +73,7 @@ export async function publicAddressesOf(hostname: string, resolve?: (host: strin
         const allPublic = addresses.length > 0 && addresses.every(({ address, family }) => {
             const unmapped = unmapIpv6(address)
             const fam = isIP(unmapped)
-            return fam === 4 ? !NON_PUBLIC.check(unmapped, 'ipv4') : fam === 6 ? !NON_PUBLIC.check(unmapped, 'ipv6') : false
+            return fam === 4 ? !NON_PUBLIC.check(unmapped, 'ipv4') : fam === 6 ? !NON_PUBLIC.check(unmapped, 'ipv6') && !IPV4_MAPPED.check(unmapped, 'ipv6') : false
         })
         return allPublic ? addresses : null
     } catch {

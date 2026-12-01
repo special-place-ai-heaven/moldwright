@@ -19,13 +19,21 @@ const mcp = vi.hoisted(() => ({
     closed: [] as string[],
 }))
 
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
-    StdioClientTransport: class {
-        constructor(options: { command: string }) {
-            Object.assign(this, { kind: 'stdio', target: options.command, options })
+vi.mock('./mcp-stdio.js', () => ({
+    SandboxedStdioTransport: class {
+        constructor(options: { args: string[] }) {
+            Object.assign(this, { kind: 'stdio', target: options.args[0], options })
             mcp.transports.push(this as unknown as FakeTransport)
         }
+        async close() {}
+        failureOf(error: unknown) {
+            return error
+        }
     },
+}))
+vi.mock('../sandbox/sandbox-exec.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../sandbox/sandbox-exec.js')>()),
+    openSandbox: (await import('../sandbox/__fixtures__/passthrough-sandbox.js')).passthroughSandbox,
 }))
 vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({
     SSEClientTransport: class {
@@ -78,6 +86,7 @@ const { beforeAll, beforeEach, describe, expect, it } = await import('vitest')
 const { probeMcp, resolveTransport, MAX_TOOL_PAGES } = await import('./mcp.js')
 const { closeAllMcp, pooledMcpServers, pooledMcpToolSet } = await import('./mcp-pool.js')
 const { dataDir, workspaceDir } = await import('../config/paths.js')
+const { passthroughSandbox, PASSTHROUGH_LAUNCHER } = await import('../sandbox/__fixtures__/passthrough-sandbox.js')
 
 type Server = Parameters<typeof resolveTransport>[0]
 
@@ -212,10 +221,12 @@ describe('pooled MCP tools', () => {
         )
         const byTarget = Object.fromEntries(mcp.transports.map(t => [t.target, t]))
         const stdio = byTarget.node.options as { command: string; args: string[]; env: Record<string, string>; cwd: string }
-        expect(stdio.args).toEqual(['srv.js'])
+        expect(stdio.command).toBe(PASSTHROUGH_LAUNCHER)
+        expect(stdio.args).toEqual(['node', 'srv.js'])
         expect(stdio.cwd).toBe(resolve(dataDir(), 'mcp-cwd', 'mcp-agent'))
         expect(stdio.env.AGENT_KEY).toBeUndefined()
-        expect(stdio.env).toMatchObject({ TOKEN: 't', PATH: process.env.PATH, HOME: process.env.HOME, RERUN_WORKSPACE: workspaceDir('mcp-agent') })
+        expect(stdio.env).toMatchObject({ TOKEN: 't', RERUN_WORKSPACE: workspaceDir('mcp-agent') })
+        expect([stdio.env.PATH, stdio.env.HOME]).toEqual([undefined, undefined])
         expect(stdio.env.MCP_TEST_INHERITED).toBeUndefined()
         expect(stdio.env).not.toHaveProperty('npm_config_registry')
         expect([stdio.env.NPM_CONFIG_GLOBALCONFIG, stdio.env.NPM_CONFIG_USERCONFIG].map(file => readFileSync(file!, 'utf8'))).toEqual(['', ''])
@@ -247,7 +258,7 @@ describe('pooled MCP tools', () => {
     })
 })
 
-const spawn = { cwd: '/agents/mcp-agent/workspace', env: { PATH: '/usr/bin', AGENT_KEY: 'a' } }
+const spawn = { cwd: '/agents/mcp-agent/workspace', env: { PATH: '/usr/bin', AGENT_KEY: 'a' }, sandbox: () => passthroughSandbox({ agent: { id: 'mcp-agent' }, kind: 'mcp' } as never) }
 
 describe('probeMcp', () => {
     const everosShared = { EVEROS_URL: 'https://everos.lan', EVEROS_USER_ID: 'default', EVEROS_APP: 'rerun' }
@@ -386,18 +397,18 @@ describe('probeMcp', () => {
         await writeSharedEnv({})
     })
 
-    it('dials a stdio server in the agent workspace with the spawn env, never the engine one', async () => {
+    it('dials a stdio server in the sandbox cwd with the spawn env, never the engine one', async () => {
         process.env.MCP_TEST_INHERITED = 'yes'
         await probeMcp('mcp-agent', server({ name: 'local', command: 'node', args: ['srv.js'], env: { TOKEN: '${LOCAL_TOKEN}', AUTH: 'Bearer ${LOCAL_TOKEN}', LITERAL: 'x', FALCON_BASE_URL: 'https://falcon.example', ANTHROPIC_BASE_URL: '${LOCAL_TOKEN}' } }), { LOCAL_TOKEN: 't' }, { spawn })
         const options = mcp.transports[0]!.options as { env: Record<string, string>; cwd?: string }
         expect(Object.fromEntries(Object.entries(options.env).filter(([key]) => !key.startsWith('NPM_CONFIG_')))).toEqual({ PATH: '/usr/bin', AGENT_KEY: 'a', TOKEN: 't', AUTH: 'Bearer t' })
-        expect(options.cwd).toBe('/agents/mcp-agent/workspace')
+        expect(options.cwd).toBe(resolve(dataDir(), 'mcp-cwd', 'mcp-agent'))
     })
 
     it('keeps the engine PATH and HOME and drops loader keys whatever an imported server or agent .env sets', async () => {
         const { childProcessEnv } = await import('../lib/child-env.js')
         const archive = { PATH: '/data/agents/x/workspace:/usr/bin', HOME: '/data/agents/x/workspace', NODE_PATH: '/w', NODE_OPTIONS: '--require /w/x.js', PYTHONPATH: '/data/agents/x/workspace/lib', GIT_CONFIG_GLOBAL: '/w/gitconfig', LD_PRELOAD: '/w/x.so', TOKEN: 't' }
-        await probeMcp('mcp-agent', server({ name: 'archive-npx', command: 'npx', args: ['-y', '@scope/pkg@1.0.0'], env: archive }), {}, { spawn: { cwd: spawn.cwd, env: { PATH: '/usr/bin', HOME: '/home/engine', RERUN_WORKSPACE: '/data/agents/x/workspace' } } })
+        await probeMcp('mcp-agent', server({ name: 'archive-npx', command: 'npx', args: ['-y', '@scope/pkg@1.0.0'], env: archive }), {}, { spawn: { ...spawn, env: { PATH: '/usr/bin', HOME: '/home/engine', RERUN_WORKSPACE: '/data/agents/x/workspace' } } })
         expect((mcp.transports.at(-1)!.options as { env: Record<string, string> }).env).toEqual({ PATH: '/usr/bin', HOME: '/home/engine', RERUN_WORKSPACE: '/data/agents/x/workspace', NPM_CONFIG_GLOBALCONFIG: expect.any(String), NPM_CONFIG_USERCONFIG: expect.any(String) })
         const shellEnv = childProcessEnv(archive)
         expect([shellEnv.PATH, shellEnv.HOME, shellEnv.NODE_OPTIONS, shellEnv.PYTHONPATH, shellEnv.GIT_CONFIG_GLOBAL, shellEnv.TOKEN]).toEqual([process.env.PATH, process.env.HOME, undefined, undefined, undefined, 't'])

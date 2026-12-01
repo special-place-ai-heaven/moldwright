@@ -21,13 +21,21 @@ const mcp = vi.hoisted(() => ({
     stdioEnv: {} as Record<string, Record<string, string> | undefined>,
 }))
 
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
-    StdioClientTransport: class {
-        constructor(options: { command: string; env?: Record<string, string> }) {
-            Object.assign(this, { target: options.command })
-            mcp.stdioEnv[options.command] = options.env
+vi.mock('./mcp-stdio.js', () => ({
+    SandboxedStdioTransport: class {
+        constructor(options: { args: string[]; env?: Record<string, string> }) {
+            Object.assign(this, { target: options.args[0] })
+            mcp.stdioEnv[options.args[0]!] = options.env
+        }
+        async close() {}
+        failureOf(error: unknown) {
+            return error
         }
     },
+}))
+vi.mock('../sandbox/sandbox-exec.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../sandbox/sandbox-exec.js')>()),
+    openSandbox: (await import('../sandbox/__fixtures__/passthrough-sandbox.js')).passthroughSandbox,
 }))
 vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
     StreamableHTTPClientTransport: class {
@@ -72,7 +80,9 @@ const { probeMcpStatuses } = await import('./mcp-status.js')
 
 type Server = Parameters<typeof acquireMcp>[1]
 
-const spawn = { cwd: '/w', env: { PATH: '/usr/bin' } }
+const { passthroughSandbox } = await import('../sandbox/__fixtures__/passthrough-sandbox.js')
+
+const spawn = { cwd: '/w', env: { PATH: '/usr/bin' }, sandbox: () => passthroughSandbox({ agent: { id: 'a1' }, kind: 'mcp' } as never) }
 const server = (name: string, overrides: Partial<Server> = {}): Server => ({ name, url: `https://${name}.example/mcp`, args: [], env: {}, headers: {}, ...overrides })
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -103,7 +113,7 @@ describe('acquireMcp', () => {
         expect(relative(agentDir('cwd-agent'), own.cwd).startsWith('..')).toBe(true)
         expect(readdirSync(own.cwd)).toEqual([])
         expect(own.env).not.toHaveProperty('LINEAR_API_KEY')
-        expect([own.env.PATH, own.env.RERUN_WORKSPACE]).toEqual([process.env.PATH, workspaceDir('cwd-agent')])
+        expect([own.env.PATH, own.env.HOME, own.env.RERUN_WORKSPACE]).toEqual([undefined, undefined, workspaceDir('cwd-agent')])
     })
 
     it('keeps one connection per agent and server across runs', async () => {

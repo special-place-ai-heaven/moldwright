@@ -1,7 +1,6 @@
 import { dynamicTool, jsonSchema, type ToolSet } from 'ai'
 import { outsideAgentDir, spawnSafeEnv, templateRefusedEnvKeys, withEngineOwnedEnv } from '../lib/child-env.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js'
@@ -18,10 +17,12 @@ import { McpEnvRefError, resolveServerSecrets, unsetEnvRefs } from './mcp-resolv
 import { toToolInputSchema } from './mcp-schema.js'
 import { logger } from '../lib/logger.js'
 import { readSharedEnvSync } from '../agents/shared-env.js'
-import { EVEROS_MCP_SERVER } from './mcp-everos.js'
+import { EVEROS_MCP_SERVER, isEverosServer } from './mcp-everos.js'
+import type { Sandbox } from '../sandbox/sandbox-exec.js'
+import { SandboxedStdioTransport } from './mcp-stdio.js'
 import { isAllowlisted, trustRefusal, SHELL_NEEDS_CONFIRM } from '../agents/everos-allowlist.js'
 
-export type McpSpawn = { cwd: string; env: Record<string, string> }
+export type McpSpawn = { cwd: string; env: Record<string, string>; sandbox: (server: McpServer) => Promise<Sandbox> }
 export type McpTool = Awaited<ReturnType<Client['listTools']>>['tools'][number]
 export type McpCallResult = Awaited<ReturnType<Client['callTool']>>
 export type McpCall = (name: string, args: Record<string, unknown>) => Promise<McpCallResult>
@@ -39,13 +40,13 @@ export function resolveTransport(server: McpServer): McpTransport {
     return 'stdio'
 }
 
-function buildTransport(server: McpServer, spawn: McpSpawn): Transport | null {
+async function buildTransport(server: McpServer, spawn: McpSpawn): Promise<Transport | null> {
     if (!isEnabledMcpServer(server)) throw new McpServerDisabledError(server.name)
     const kind = resolveTransport(server)
     if (kind === 'stdio') {
         if (!server.command) return null
-        const env = withEngineOwnedEnv(spawn.env, server.env)
-        return new StdioClientTransport({ command: server.command, args: server.args, env, cwd: spawn.cwd })
+        const sandbox = await spawn.sandbox(server)
+        return new SandboxedStdioTransport({ command: sandbox.command, args: sandbox.argv(server.command, server.args), env: sandbox.env(withEngineOwnedEnv(spawn.env, server.env)), cwd: sandbox.cwd }, sandbox)
     }
     if (!server.url) return null
     const url = new URL(server.url)
@@ -75,7 +76,7 @@ async function listAllTools(client: Client): Promise<McpTool[]> {
 }
 
 export async function openMcpClient(server: McpServer, spawn: McpSpawn): Promise<{ client: Client; tools: McpTool[] }> {
-    const transport = buildTransport(server, spawn)
+    const transport = await buildTransport(server, spawn)
     if (!transport) throw new Error(`server "${server.name}" needs a command (stdio) or a url (sse/http)`)
     const client = new Client({ name: 'rerun-engine', version: '1.0.0' })
     try {
@@ -83,7 +84,9 @@ export async function openMcpClient(server: McpServer, spawn: McpSpawn): Promise
         return { client, tools: await listAllTools(client) }
     } catch (e) {
         await client.close().catch(() => {})
-        throw e
+        if (!(transport instanceof SandboxedStdioTransport)) throw e
+        await transport.close().catch(() => {})
+        throw transport.failureOf(e)
     }
 }
 
@@ -138,9 +141,6 @@ const isBlank = (value: string | undefined): boolean => value === undefined || v
 
 const withoutBlankAgentOnly = (env: Record<string, string>): Record<string, string> =>
     Object.fromEntries(Object.entries(env).filter(([key, value]) => !(AGENT_ONLY_ENV_KEYS.has(key) && isBlank(value))))
-
-const isEverosServer = (server: McpServer): boolean =>
-    resolveTransport(server) === 'stdio' && server.url === undefined && server.command === EVEROS_MCP_SERVER.command && JSON.stringify(server.args) === JSON.stringify(EVEROS_MCP_SERVER.args)
 
 async function mcpInputs(agentId: string, server: McpServer, env: Record<string, string>, hubAgentId = agentId): Promise<{ server: McpServer; resolvable: Record<string, string> }> {
     const shared = readSharedEnvSync()

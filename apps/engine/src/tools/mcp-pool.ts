@@ -6,7 +6,9 @@ import { McpError } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js'
 import type { LoadedAgent, McpServer } from '../agents/types.js'
 import { agentProcessEnv } from '../agents/process-env.js'
-import { childProcessEnv } from '../lib/child-env.js'
+import { readSharedEnvSync } from '../agents/shared-env.js'
+import { openSandbox, type OpenSandbox } from '../sandbox/sandbox-exec.js'
+import { isEverosServer } from './mcp-everos.js'
 import { mcpCwdDir } from '../config/paths.js'
 import { logger } from '../lib/logger.js'
 import { isAuthError } from './mcp-auth.js'
@@ -153,11 +155,22 @@ const ENGINE_LABELS = ['RERUN_AGENT_DB', 'RERUN_WORKSPACE', 'RERUN_SHARED_DB'] a
 
 const engineLabels = (env: Record<string, string>): Record<string, string> => Object.fromEntries(ENGINE_LABELS.filter(key => env[key] !== undefined).map(key => [key, env[key]!]))
 
-export function agentMcpSpawn(agent: Pick<LoadedAgent, 'id' | 'env' | 'config'>): McpSpawn {
+function everosOrigin(): string | undefined {
+    const url = readSharedEnvSync().EVEROS_URL
+    if (!url) return undefined
+    try {
+        return new URL(url).origin
+    } catch {
+        return undefined
+    }
+}
+
+export function agentMcpSpawn(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'>, open: OpenSandbox = openSandbox): McpSpawn {
     const { env } = agentProcessEnv(agent)
     const cwd = mcpCwdDir(agent.id)
     mkdirSync(cwd, { recursive: true })
-    return { cwd, env: childProcessEnv(engineLabels(env)) }
+    const sandbox = (server: McpServer) => open({ agent, kind: 'mcp', mcpServer: server, pinnedOrigin: isEverosServer(server) ? everosOrigin() : undefined })
+    return { cwd, env: engineLabels(env), sandbox }
 }
 
 export async function preparedMcpServers(agent: Pick<LoadedAgent, 'id' | 'env' | 'config' | 'hubAgentId'>): Promise<McpServer[]> {

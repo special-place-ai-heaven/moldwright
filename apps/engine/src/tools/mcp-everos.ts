@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { McpServer } from '../agents/types.js'
 import { dataDir } from '../config/paths.js'
 import { logger } from '../lib/logger.js'
 
@@ -22,6 +23,9 @@ export const EVEROS_MCP_SERVER = {
     },
     headers: {},
 } as const
+
+export const isEverosServer = (server: McpServer): boolean =>
+    (server.transport ?? 'stdio') === 'stdio' && server.url === undefined && server.command === EVEROS_MCP_SERVER.command && JSON.stringify(server.args) === JSON.stringify(EVEROS_MCP_SERVER.args)
 
 export const EVEROS_CLIENT_SOURCE = fileURLToPath(new URL('../../assets/everos-mcp/server.py.shipped', import.meta.url))
 

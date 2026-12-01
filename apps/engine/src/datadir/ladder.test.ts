@@ -424,15 +424,22 @@ describe('v9 to v10: data-dir-permissions', () => {
         for (const path of hardlinks()) expect(aclEntries(path).filter(sandboxEntry), path).toEqual([])
     }
 
+    async function expectExtraRootClosed() {
+        expect(await mode(extraRoot)).toBe(0o711)
+        if (!aclTools) return
+        for (const path of [extraRoot, resolve(extraRoot, 'extra.md')]) expect(aclEntries(path).filter(sandboxEntry), path).toEqual([])
+    }
+
     async function expectLockedDown(withCodexHomes: boolean) {
         await expectSecretsClosed(withCodexHomes)
-        const roots = [workspaceDir('alpha'), sharedDir(), extraRoot]
+        await expectExtraRootClosed()
+        const roots = [workspaceDir('alpha'), sharedDir()]
         for (const root of roots) expect(await mode(root), root).toBe(0o2770)
         if (groupSettable) for (const root of roots) expect((await stat(root)).gid, root).toBe(10002)
         if (process.env.CI) expect(aclTools).toBe(true)
         if (!aclTools) return
         for (const root of roots) expect(aclEntries(root)).toEqual(expect.arrayContaining([`user:${uid}:rwx`, 'user:10002:rwx', `default:user:${uid}:rwx`, 'default:user:10002:rwx']))
-        for (const file of [resolve(workspaceDir('alpha'), 'notes.md'), resolve(extraRoot, 'extra.md')]) expect(aclEntries(file)).toEqual(expect.arrayContaining([`user:${uid}:rw-`, 'user:10002:rw-']))
+        expect(aclEntries(resolve(workspaceDir('alpha'), 'notes.md'))).toEqual(expect.arrayContaining([`user:${uid}:rw-`, 'user:10002:rw-']))
         expect(aclEntries(resolve(workspaceDir('alpha'), 'sub'))).toContain('default:user:10002:rwx')
     }
 
@@ -461,18 +468,19 @@ describe('v9 to v10: data-dir-permissions', () => {
         await expectStepReplays(true)
     })
 
-    it('grants nothing to a uid 10002 that is not the image coworker, and still reaches v10', async () => {
+    it('grants nothing to a uid 10002 that is not the image coworker, and still closes the extra roots', async () => {
         setAccounts('alice:x:10002:10002::/home/alice:/bin/bash\n', 'alice:x:10002:\n')
         await looseDataDir(true)
         await writeDataVersion(9)
         await migrateDataDir()
         expect(readDataVersion()).toBe(DATA_DIR_VERSION)
         await expectSecretsClosed(true)
-        const roots = [workspaceDir('alpha'), sharedDir(), extraRoot]
+        await expectExtraRootClosed()
+        const roots = [workspaceDir('alpha'), sharedDir()]
         for (const root of roots) expect(await mode(root), root).toBe(0o755)
         if (process.env.CI) expect(aclTools).toBe(true)
         if (!aclTools) return
-        for (const path of [...roots, resolve(workspaceDir('alpha'), 'notes.md'), resolve(workspaceDir('alpha'), 'sub'), resolve(extraRoot, 'extra.md')]) expect(aclEntries(path).filter(sandboxEntry), path).toEqual([])
+        for (const path of [...roots, resolve(workspaceDir('alpha'), 'notes.md'), resolve(workspaceDir('alpha'), 'sub')]) expect(aclEntries(path).filter(sandboxEntry), path).toEqual([])
     })
 })
 
@@ -524,6 +532,10 @@ describe('data-dir ladder', () => {
             [
               10,
               "data-dir-permissions",
+            ],
+            [
+              11,
+              "job-scoped-sandbox-roots",
             ],
           ]
         `)

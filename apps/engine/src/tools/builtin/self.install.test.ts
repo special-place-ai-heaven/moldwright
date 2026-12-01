@@ -17,13 +17,14 @@ vi.mock('node:child_process', async importOriginal => ({
 }))
 
 const { selfTools } = await import('./self.js')
+const { passthroughSandbox, PASSTHROUGH_LAUNCHER } = await import('../../sandbox/__fixtures__/passthrough-sandbox.js')
 const { agentConfigSchema } = await import('../../agents/types.js')
 const { workspaceDir } = await import('../../config/paths.js')
 
 const id = 'installagent'
 
 function install(packages: string[], allowToolInstall = true) {
-    const tools = selfTools({ agent: { id, config: agentConfigSchema.parse({ name: 'install', selfImprovement: { allowToolInstall } }) } } as any)
+    const tools = selfTools({ agent: { id, config: agentConfigSchema.parse({ name: 'install', selfImprovement: { allowToolInstall } }) } } as any, passthroughSandbox)
     return (tools.tool_install as any)?.execute({ packages }, { toolCallId: 'c', messages: [] }) as Promise<string> | undefined
 }
 
@@ -43,12 +44,12 @@ describe('tool_install', () => {
         expect(install(['left-pad'], false)).toBeUndefined()
     })
 
-    it('runs npm without a shell, in the workspace, with the names as plain arguments', async () => {
+    it('runs npm through the sandbox launcher without a shell, in the workspace, with the names as plain arguments', async () => {
         npm.stdout = 'added 1 package'
 
         expect(await install(['left-pad', '@scope/pkg@1.2.3'])).toBe('Installed left-pad, @scope/pkg@1.2.3\nadded 1 package')
 
-        expect(npm.calls).toEqual([{ file: 'npm', args: ['install', '--no-fund', '--no-audit', '--', 'left-pad', '@scope/pkg@1.2.3'], cwd: workspaceDir(id) }])
+        expect(npm.calls).toEqual([{ file: PASSTHROUGH_LAUNCHER, args: ['npm', 'install', '--no-fund', '--no-audit', '--', 'left-pad', '@scope/pkg@1.2.3'], cwd: workspaceDir(id) }])
     })
 
     it('passes shell metacharacters through as a literal package name', async () => {
