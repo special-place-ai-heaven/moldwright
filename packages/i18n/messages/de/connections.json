@@ -214,7 +214,7 @@
         "noMatch": "Kein Modell passt zu „{query}“.",
         "noneListed": "Diese Quelle hat noch keine Modelle genannt. Sie erscheinen hier, sobald sie antwortet.",
         "noneOffered": "Dieses Abo bietet noch kein Modell an. Seine Modelle kommen mit dem nächsten Update dieser Maschine.",
-        "defaultList": "Diese Quelle nennt ihre eigenen Modelle nicht, darum stehen hier die üblichen Modelle dafür.",
+        "defaultList": "Das sind die üblichen Modelle für diese Quelle, bis ihre eigene Liste da ist.",
         "hiddenNeedsUpdate": "Ein Modell, das du ausschaltest, kannst du nach dem nächsten Update dieser Maschine wieder einschalten."
     },
     "opencode": {

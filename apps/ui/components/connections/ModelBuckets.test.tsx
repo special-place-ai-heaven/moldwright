@@ -89,9 +89,9 @@ describe('ModelBuckets search', () => {
     it('names the default list only when the engine says so, and says nothing when an older engine leaves it unsaid', () => {
         const SHORT = FILLER.slice(0, 3)
         render(connectionSummarySchema.parse({ ...openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']), discoveredModelsSource: 'engine_defaults' }))
-        expect(container!.textContent).toContain('the usual ones')
+        expect(container!.textContent).toContain('usual models for this source')
         render(openrouter(SHORT, ['vendor/model-0', 'vendor/model-1']))
-        expect(container!.textContent).not.toContain('the usual ones')
+        expect(container!.textContent).not.toContain('usual models for this source')
         expect(container!.textContent).not.toContain('next update')
     })
 
