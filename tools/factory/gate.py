@@ -123,14 +123,14 @@ def b006_factory_tests(full, pr):
     def no(why):
         return False, "not passed, needs review: " + why
     try:
-        if pr["base"]["repo"]["full_name"] != B006_REPO or full != B006_REPO:
-            return None, "N/A: not moldwright"
+        if pr["base"]["repo"]["full_name"].lower() != B006_REPO:
+            return None, "not moldwright"
         h, b = pr["head"]["sha"], pr["base"]["sha"]
         if not (isinstance(h, str) and SHA40.fullmatch(h) and isinstance(b, str) and SHA40.fullmatch(b)):
             return no("PR head or base is not a 40-hex sha")
         scoped, why = b006_scope(b, h)
         if not scoped:
-            return None, "N/A: " + why
+            return None, why
         rows, total = named_checks(B006_REPO, h, B006_CHECK)
         if not rows or total > len(rows):
             return no("%d of %s '%s' row(s) read on %s" % (len(rows), total, B006_CHECK, h[:8]))

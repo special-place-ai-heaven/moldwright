@@ -145,14 +145,16 @@ class B006(unittest.TestCase):
 
     def assertNA(self, res):
         self.assertIsNone(res[0], res[1])
-        self.assertTrue(res[1].startswith("N/A: "), res[1])
+        self.assertNotIn("not passed", res[1])
 
     def test_na_other_repo(self):
         pr = copy.deepcopy(PR)
         pr["base"]["repo"]["full_name"] = "someone/fork"
         self.assertNA(self.run_gate(pr=pr))
-        self.assertNA(self.run_gate(full="special-place-ai-heaven/rerun"))
         self.assertEqual(self.fake.calls, [])
+        w = world()
+        del w["checks"][H]
+        self.assertNotPassed(self.run_gate(w, full="special-place-ai-heaven/Moldwright"))
 
     def test_shas_must_be_40_hex(self):
         for h, b in ((H, None), ("feature", B), (H, "dev")):
@@ -163,7 +165,7 @@ class B006(unittest.TestCase):
     def test_na_out_of_scope(self):
         w = world(changed=None)
         del w["checks"][H]
-        self.assertEqual(self.run_gate(w), (None, "N/A: factory paths unchanged vs merge base 9d710ac6"))
+        self.assertEqual(self.run_gate(w), (None, "factory paths unchanged vs merge base 9d710ac6"))
         self.assertFalse(any(p.endswith("/check-runs") for _, p, _, _ in self.fake.calls))
 
     def test_in_scope_each_root(self):
@@ -187,6 +189,19 @@ class B006(unittest.TestCase):
         with mock.patch.object(G, "B006_ROOTS", ("tools/factory/*.py",) + G.B006_ROOTS[1:]), mock.patch.object(G, "GH", self.gh), \
                 mock.patch.dict(os.environ, {"FAKEGH_URL": f.url}):
             self.assertEqual(G.b006_scope(B, H), (True, "InScope: glob tools/factory/*.py is not a plain prefix"))
+
+    def test_scope_root_absent_one_side(self):
+        f = fakegh.Fake(**world(changed=None))
+        f.contents[("tools", M)] = [e for e in f.contents[("tools", M)] if e["name"] != "factory"]
+        f.contents[(G.B006_WORKFLOW, M)] = {"type": "symlink", "sha": BLOB}
+        f.diffs[(B, "e" * 40)] = {"merge_base_commit": {"sha": "dev"}}
+        f.start()
+        self.addCleanup(f.stop)
+        with mock.patch.object(G, "GH", self.gh), mock.patch.dict(os.environ, {"FAKEGH_URL": f.url}):
+            self.assertEqual(G.b006_scope(B, H), (True, "tools/factory/** changed vs merge base 9d710ac6"))
+            f.contents[("tools", M)] = ls("factory", "b" * 40)
+            self.assertEqual(G.b006_scope(B, H)[1], "InScope: .github/workflows/factory-tools.yml at 9d710ac6 is not a file")
+            self.assertEqual(G.b006_scope(B, "e" * 40), (True, "no merge base"))
 
     def test_scope_root_not_dir(self):
         w = world(changed=None)
@@ -271,7 +286,7 @@ class B006(unittest.TestCase):
             with open(os.path.join(td, "gate", os.listdir(os.path.join(td, "gate"))[0])) as f:
                 rec = json.load(f)
         lines = out.getvalue().splitlines()
-        self.assertIn("B006_FACTORY_TESTS N/A N/A: not moldwright", lines)
+        self.assertIn("B006_FACTORY_TESTS N/A not moldwright", lines)
         self.assertNotIn("B006_FACTORY_TESTS", next(l for l in lines if l.startswith("GATE ")))
         self.assertEqual((rec["checks"]["B006_FACTORY_TESTS"]["state"], rec["checks"]["B006_FACTORY_TESTS"]["ok"]), ("N/A", False))
 
