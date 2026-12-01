@@ -32,6 +32,15 @@ export const SHARED_DB_MIGRATIONS: SqliteMigration[] = [
         },
     },
     { version: 3, id: 'quarantine-triggers', up: quarantineTriggers },
+    {
+        version: 4,
+        id: 'owner-per-table-ignoring-case',
+        up: async client => {
+            await client.execute(
+                `DELETE FROM ${META_TABLE} WHERE rowid <> (SELECT first.rowid FROM ${META_TABLE} AS first WHERE lower(first.table_name) = lower(${META_TABLE}.table_name) ORDER BY first.created_at, first.rowid LIMIT 1)`
+            )
+        },
+    },
 ]
 
 export const SHARED_DB_VERSION = latestVersion(SHARED_DB_MIGRATIONS)

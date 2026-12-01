@@ -121,7 +121,7 @@ function recordOwnership(db: Database, table: string, ownership: Ownership): voi
     const exists = db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND lower(name) = lower(?)")
     const now = new Date().toISOString()
     for (const name of ownership.created) {
-        if (exists.get(name)) db.prepare(`INSERT INTO ${table} (table_name, created_by, created_at) VALUES (?, ?, ?) ON CONFLICT(table_name) DO NOTHING`).run(name, ownership.agentName, now)
+        if (exists.get(name)) db.prepare(`INSERT INTO ${table} (table_name, created_by, created_at) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE lower(table_name) = lower(?))`).run(name, ownership.agentName, now, name)
     }
     for (const name of ownership.dropped) {
         if (!exists.get(name)) db.prepare(`DELETE FROM ${table} WHERE lower(table_name) = lower(?)`).run(name)
