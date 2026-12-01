@@ -52,18 +52,21 @@ const SANDBOX_ENV = {
     npm_config_https_proxy: PROXY_URL,
     GIT_TERMINAL_PROMPT: '0',
 }
+const LAUNCHER_KEPT_NAMES = ['PATH', 'HOME', ...ENGINE_LOCALE_NAMES]
+const LAUNCHER_DENIED_ENV_RE = /^(?:LD_|MALLOC_|MW_SBX_|GIT_CONFIG)|^(?:GCONV_PATH|GLIBC_TUNABLES|LOCPATH|HOSTALIASES|RES_OPTIONS|LOCALDOMAIN|NLSPATH|TMPDIR|GETCONF_DIR|NIS_PATH|RESOLV_HOST_CONF|TZDIR)$/
+const ENV_LINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const GIT_CREDENTIAL_ENV_RE = /^(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|SSH_ASKPASS|GIT_ASKPASS|GIT_SSH|GIT_SSH_COMMAND|GIT_CREDENTIAL_\w*|GIT_CONFIG\w*)$/
 
 const PRELUDE = [
-    `for p in ${EGRESS_PORT} $MW_SBX_BRIDGE_PORTS; do`,
-    `  if [ "$p" = ${EGRESS_PORT} ]; then s="$MW_SBX_RUN_DIR/egress.sock"; else s="$MW_SBX_RUN_DIR/bridge-$p.sock"; fi`,
+    `for p in ${EGRESS_PORT} $SBX_BRIDGE_PORTS; do`,
+    `  if [ "$p" = ${EGRESS_PORT} ]; then s="$SBX_RUN_DIR/egress.sock"; else s="$SBX_RUN_DIR/bridge-$p.sock"; fi`,
     '  socat "TCP-LISTEN:$p,bind=127.0.0.1,reuseaddr,fork" "UNIX-CONNECT:$s" </dev/null >/dev/null 2>&1 &',
     'done',
-    `for p in ${EGRESS_PORT} $MW_SBX_BRIDGE_PORTS; do`,
+    `for p in ${EGRESS_PORT} $SBX_BRIDGE_PORTS; do`,
     '  h=$(printf %04X "$p"); i=0',
     '  while [ $i -lt 40 ] && ! grep -q ":$h 00000000:0000 0A" /proc/net/tcp; do i=$((i+1)); sleep 0.05; done',
     'done',
-    'unset MW_SBX_RUN_DIR MW_SBX_BRIDGE_PORTS',
+    'unset SBX_RUN_DIR SBX_BRIDGE_PORTS',
     'mkdir -p "$HOME"',
     'exec "$@"',
 ].join('\n')
@@ -178,6 +181,11 @@ function sandboxEnv(request: SandboxRequest, base: Record<string, string>, overl
     return { ...engineLocaleEnv(), ...own, ...kindEnv(request), ...SANDBOX_ENV, ...overlay }
 }
 
+const needsEnvLine = (name: string): boolean =>
+    ENV_LINE_NAME_RE.test(name) && !LAUNCHER_DENIED_ENV_RE.test(name) && !LAUNCHER_KEPT_NAMES.includes(name) && !name.startsWith(ENGINE_LOCALE_PREFIX)
+
+const envLines = (env: Record<string, string>): string[] => Object.keys(env).filter(needsEnvLine).map(name => `env ${name}`)
+
 type Closable = { close: () => Promise<void> }
 
 async function startRelays(dir: string, request: SandboxRequest, opened: Closable[]): Promise<void> {
@@ -209,12 +217,14 @@ export async function openSandbox(request: SandboxRequest, { status = sandboxSta
         logger.warn({ agentId: request.agent.id, err: (err as Error).message }, 'sandbox: egress setup failed')
         throw new SandboxUnavailableError('selftest_failed')
     }
-    const spec = [...binds, `ro ${dir}`, `cwd ${cwd}`].join('\n')
-    const overlay = { MW_SBX_SPEC: spec, MW_SBX_RUN_DIR: dir, MW_SBX_BRIDGE_PORTS: (request.bridgePorts ?? []).join(' ') }
+    const overlay = { SBX_RUN_DIR: dir, SBX_BRIDGE_PORTS: (request.bridgePorts ?? []).join(' ') }
     return {
         command: launcher,
         argv: (cmd, args) => ['--', '/bin/sh', '-c', PRELUDE, 'mw-sbx', cmd, ...args],
-        env: base => sandboxEnv(request, base, overlay),
+        env: base => {
+            const env = sandboxEnv(request, base, overlay)
+            return { ...env, MW_SBX_SPEC: [...binds, `ro ${dir}`, ...envLines(env), `cwd ${cwd}`].join('\n') }
+        },
         cwd,
         close,
     }

@@ -49,6 +49,11 @@ CREATE TABLE IF NOT EXISTS changes(
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, issue INTEGER NOT NULL, grp TEXT NOT NULL,
   kind TEXT NOT NULL, before REAL, live_at REAL, after REAL, verdict TEXT, revert INTEGER,
   told INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS review_notes(
+  fire_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL UNIQUE, job TEXT NOT NULL, agent TEXT NOT NULL,
+  repo TEXT NOT NULL, pr INTEGER NOT NULL, head TEXT NOT NULL, body_sha256 TEXT NOT NULL,
+  comment_id INTEGER, state TEXT NOT NULL CHECK(state IN ('claimed','posted','verified','refused')),
+  at TEXT NOT NULL, why TEXT);
 """
 JOB_STATES = states.NAMES
 FIRE_COLUMNS = (("cache_read", "INTEGER"), ("cache_write", "INTEGER"), ("seconds", "INTEGER"),

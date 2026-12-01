@@ -42,7 +42,7 @@ function wrapperScript(launcher: string, argv: string[]): string {
         'while [ "$n" -gt 0 ]; do',
         '  a=$1; shift; n=$((n-1))',
         '  if [ -n "$copy" ]; then',
-        '    t="$MW_SBX_RUN_DIR/arg-$n-${a##*/}"',
+        '    t="$SBX_RUN_DIR/arg-$n-${a##*/}"',
         `    cp -- "$a" "$t"; chgrp ${COWORKER_GID} -- "$t"; chmod ${COPIED_ARG_MODE} -- "$t"; a=$t`,
         '  fi',
         '  case $a in --output-schema|--image) copy=1;; *) copy=;; esac',

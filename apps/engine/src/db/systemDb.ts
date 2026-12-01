@@ -326,6 +326,13 @@ export const SYSTEM_DB_MIGRATIONS: SqliteMigration[] = [
             await ensureColumns(client, 'runs', ['final_output TEXT'])
         },
     },
+    {
+        version: 13,
+        id: 'run-review-note',
+        up: async client => {
+            await ensureColumns(client, 'runs', ['review_note_json TEXT'])
+        },
+    },
 ]
 
 export const SYSTEM_DB_VERSION = latestVersion(SYSTEM_DB_MIGRATIONS)

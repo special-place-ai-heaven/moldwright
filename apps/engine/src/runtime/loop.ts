@@ -51,6 +51,7 @@ import { checkGoal } from './goal-check.js'
 import type { DelegatedUsage, PartialResult, RunContext, RunLineage, RunTrigger, SkillProposalNotice } from './context.js'
 import { parseJobRef } from './job-ref.js'
 import { partialResultsNote } from './partial-results.js'
+import { reviewNoteSlot } from './review-note.js'
 import { plusDelegated } from './delegated-usage.js'
 import { streamedTurn } from './streamed-turn.js'
 import { registerRunAbort, setRunCancel, syncAgentStatus, unregisterRunAbort } from './run-control.js'
@@ -286,6 +287,7 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
     let goalOption: GoalOption | undefined
     let goalChecked: 'met' | 'not_met' | undefined
     const goalOf = trigger.source === 'chat' ? trigger.goal : undefined
+    const reviewNote = trigger.source === 'chat' && trigger.reviewNote ? reviewNoteSlot(trigger.reviewNote.head) : undefined
     let live: LiveCounter | undefined
     const liveCalls = new Map<string, string>()
     const stepsToWrite = (): number => Math.max(steps, live?.snapshot().toolCalls ?? 0)
@@ -358,7 +360,8 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
                 }
             }
             text = redactSecrets(settlement.text, runSecrets(agent))
-            await finishRun(agent.id, run.id, plusDelegated(settlement.usage, delegated), stepsToWrite(), settlement.costMicros, contextUsage?.(), goalChecked, trigger.source === 'trigger' && settlement.finalAnswer && !pending ? text : null).catch(() => {})
+            const committedNote = settlement.finalAnswer && !pending ? (reviewNote?.committed() ?? null) : null
+            await finishRun(agent.id, run.id, plusDelegated(settlement.usage, delegated), stepsToWrite(), settlement.costMicros, contextUsage?.(), goalChecked, trigger.source === 'trigger' && settlement.finalAnswer && !pending ? text : null, committedNote).catch(() => {})
             await touchSession(agent.id, sessionId).catch(() => {})
             usage = settlement.usage
             costMicros = settlement.costMicros
@@ -458,7 +461,7 @@ async function runTurn(baseAgent: LoadedAgent, sessionId: string, userText: stri
         const t0 = Date.now()
         const order = turnOrder(provider, await answeringModel(provider, model))
         const callableAgentIds = trigger.source === 'chat' ? trigger.callableAgentIds : undefined
-        const ctx: RunContext = { agent, sessionId, logger, provider, model, turnOrder: order, author, writer, abortSignal: attemptSignal, callTargets: [], callableAgentIds, hostBreaker: new HostBreaker(), partialResults, delegated, skillProposals, taintedByUntrustedInput: startsTainted(trigger) }
+        const ctx: RunContext = { agent, sessionId, logger, provider, model, turnOrder: order, author, writer, abortSignal: attemptSignal, callTargets: [], callableAgentIds, hostBreaker: new HostBreaker(), partialResults, delegated, skillProposals, taintedByUntrustedInput: startsTainted(trigger), reviewNote }
 
         ctx.runId = run.id
         const triggerSlug = 'slug' in trigger ? trigger.slug : null

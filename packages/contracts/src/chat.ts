@@ -3,6 +3,7 @@ import { contextSizeSchema, providerSchema, thinkingLevelSchema } from './agent.
 import { sessionSourceSchema } from './session.js'
 import { foremanBriefSchema } from './foreman.js'
 import { runGoalSchema } from './run-goal.js'
+import { reviewNoteRequestSchema } from './review-note.js'
 
 export const messageAuthorSchema = z.object({
     id: z.string().min(1).max(64),
@@ -26,6 +27,7 @@ export const chatRequestSchema = z.object({
     goal: runGoalSchema.optional(),
     contextSize: contextSizeSchema.optional(),
     copyIndex: z.number().int().min(1).max(64).optional(),
+    reviewNote: reviewNoteRequestSchema.optional(),
 })
 
 export const contextOccupancySchema = z.object({

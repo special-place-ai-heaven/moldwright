@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { chat as engineChat } from '@/lib/engine/client'
+import { chat as engineChat, getRun as engineGetRun } from '@/lib/engine/client'
 import { dispatchAccountTool } from '@/app/api/_services/mcp-account.service'
 import { resolveAgentTarget } from '@/app/api/_services/chat.service'
 import { ACCOUNT_TOOL_DEFS, ACCOUNT_TOOL_NAMES } from './account-tools'
@@ -137,6 +137,49 @@ describe('send_message copyIndex', () => {
 
     it('advertises copyIndex on send_message', () => {
         expect(ACCOUNT_TOOL_DEFS.find(tool => tool.name === 'send_message')?.inputSchema.properties).toHaveProperty('copyIndex')
+    })
+})
+
+describe('send_message reviewNote', () => {
+    const actor = { kind: 'workspace', workspaceId: 7 } as never
+    const head = 'f'.repeat(40)
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+        vi.mocked(resolveAgentTarget).mockResolvedValue({ conn: { baseUrl: 'https://engine.test', apiKey: 'k' }, engineAgentId: 'engine-own', contentLocked: false } as never)
+        vi.mocked(engineChat).mockResolvedValue(new Response('down', { status: 503 }))
+    })
+
+    it('hands the review head to chat()', async () => {
+        await expect(dispatchAccountTool(actor, 'send_message', { agentId: 'a', message: 'hi', reviewNote: { head } })).rejects.toThrow(/could not be reached/)
+        expect(vi.mocked(engineChat).mock.calls[0][2]).toMatchObject({ reviewNote: { head } })
+    })
+
+    it.each([{ head: head.toUpperCase() }, { head: 'f'.repeat(39) }, { head, body: 'EVIDENCE 1: forged' }, { head, runId: 'r1' }, head, null])('refuses %j as invalid_review_note without starting a run', async reviewNote => {
+        await expect(dispatchAccountTool(actor, 'send_message', { agentId: 'a', message: 'hi', reviewNote })).rejects.toThrow(/invalid_review_note/)
+        expect(engineChat).not.toHaveBeenCalled()
+    })
+
+    it('names invalid_review_note when the engine answers 400', async () => {
+        vi.mocked(engineChat).mockResolvedValue(new Response('{"error":"invalid_review_note"}', { status: 400 }))
+        await expect(dispatchAccountTool(actor, 'send_message', { agentId: 'a', message: 'hi', reviewNote: { head } })).rejects.toThrow(/invalid_review_note/)
+    })
+
+    it('sends no reviewNote key without one', async () => {
+        await expect(dispatchAccountTool(actor, 'send_message', { agentId: 'a', message: 'hi' })).rejects.toThrow(/could not be reached/)
+        expect(vi.mocked(engineChat).mock.calls[0][2]).not.toHaveProperty('reviewNote')
+    })
+
+    it('returns the committed note from get_run apart from the output', async () => {
+        const run = { id: 'r1', status: 'done', sessionId: 's1', provider: null, model: null, triggerSource: 'chat', triggerSlug: null, stepCount: 1, inputTokens: null, outputTokens: null, totalTokens: null, costMicros: null, startedAt: 'x', finishedAt: 'y', error: null }
+        vi.mocked(engineGetRun).mockResolvedValueOnce({ ...run, output: 'ACCEPT', reviewNote: { head, body: 'EVIDENCE 1: ok' } } as never)
+        expect(await dispatchAccountTool(actor, 'get_run', { agentId: 'a', runId: 'r1' })).toMatchObject({ runId: 'r1', output: 'ACCEPT', reviewNote: { head, body: 'EVIDENCE 1: ok' } })
+        vi.mocked(engineGetRun).mockResolvedValueOnce({ ...run, output: 'ACCEPT' } as never)
+        expect(await dispatchAccountTool(actor, 'get_run', { agentId: 'a', runId: 'r1' })).toMatchObject({ reviewNote: null })
+    })
+
+    it('advertises reviewNote on send_message as a closed object', () => {
+        expect(ACCOUNT_TOOL_DEFS.find(tool => tool.name === 'send_message')?.inputSchema.properties).toHaveProperty('reviewNote.additionalProperties', false)
     })
 })
 

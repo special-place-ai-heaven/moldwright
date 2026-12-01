@@ -186,7 +186,7 @@ describe('Codex exec and app-server spawn only through the engine wrapper (C3)',
         expect(appServerArgv.slice(5, 7)).toEqual([fakeCodex, 'app-server'])
         const bridge = sbx.codex[1]!.mcpServers.rerun
         expect(bridge.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
-        expect(env.MW_SBX_BRIDGE_PORTS).toBe(new URL(bridge.url).port)
+        expect(env.SBX_BRIDGE_PORTS).toBe(new URL(bridge.url).port)
         expect(env.RERUN_HUB_TOKEN).toBeUndefined()
     })
 

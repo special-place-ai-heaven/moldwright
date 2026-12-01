@@ -311,10 +311,10 @@ describe('installInFlightOf', () => {
 })
 
 describe('a refused sandbox', () => {
-    it('is classified by its code, carries no provider title and keeps the fixed reason', () => {
+    it('is classified by its code, carries the sandbox title and keeps the fixed reason', () => {
         const message = 'Engine error: SANDBOX_UNAVAILABLE: the sandbox check failed'
         expect(classifyChatError(message)).toBe('sandbox_unavailable')
-        expect(chatErrorTitle('sandbox_unavailable', message)).toBeNull()
+        expect(chatErrorTitle('sandbox_unavailable', message)).toBe('Sandbox unavailable')
         expect(friendlyError(message)).toContain('the sandbox check failed')
     })
 })

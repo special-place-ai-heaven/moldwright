@@ -59,8 +59,8 @@ export function describeSubscriptionLimit(raw: string): SubscriptionLimit {
 
 const PLAN_LABELS: Record<'claude' | 'chatgpt' | 'opencode', string> = { claude: 'Claude', chatgpt: 'ChatGPT', opencode: 'OpenCode Go' }
 
-type TitledKind = Exclude<ChatErrorKind, 'generic' | 'usage_limit' | 'sandbox_unavailable'>
-type ExplainedKind = Exclude<TitledKind, 'run_in_flight'>
+type TitledKind = Exclude<ChatErrorKind, 'generic' | 'usage_limit'>
+type ExplainedKind = Exclude<TitledKind, 'run_in_flight' | 'sandbox_unavailable'>
 
 const EXPLAINED_KINDS: readonly ExplainedKind[] = ['budget', 'unauthorized', 'overloaded', 'context_window', 'provider_error', 'thinking_replay', 'interrupted', 'session_gone']
 
@@ -121,7 +121,7 @@ function isModelAtCapacity(kind: ChatErrorKind, message: string): boolean {
 }
 
 export function chatErrorTitle(kind: ChatErrorKind, message: string, t: ChatErrorCopy): string | null {
-    if (kind === 'generic' || kind === 'sandbox_unavailable') return null
+    if (kind === 'generic') return null
     if (kind === 'usage_limit') return subscriptionLimitTitle(describeSubscriptionLimit(message), t)
     if (isModelAtCapacity(kind, message)) return t('modelAtCapacity.title')
     return t(`titles.${kind}`)

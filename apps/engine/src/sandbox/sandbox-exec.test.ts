@@ -187,7 +187,7 @@ describe.skipIf(!aclTools)('exit contract (GROVE-18db2)', () => {
     })
 
     it('the prelude starts the egress relay, waits a bounded time, then runs the command', async () => {
-        const result = await shell(opener({ status: available, launcher: preludeLauncher }), 'echo ran; echo "$HOME $MW_SBX_RUN_DIR"')
+        const result = await shell(opener({ status: available, launcher: preludeLauncher }), 'echo ran; echo "$HOME $SBX_RUN_DIR"')
         expect(result).toBe(`ran\n${preludeHome} \n`)
         expect(readFileSync(socatLog, 'utf8')).toMatch(new RegExp(`^TCP-LISTEN:3128,bind=127\\.0\\.0\\.1,reuseaddr,fork UNIX-CONNECT:${runRoot}/s-[0-9a-f]{16}/egress\\.sock\\n$`))
         expect(existsSync(preludeHome)).toBe(true)
@@ -243,7 +243,10 @@ describe.skipIf(!aclTools)('environment', () => {
         expect(file).toBe(passthroughLauncher)
         expect([args.slice(0, 3), args.slice(4)]).toEqual([['--', '/bin/sh', '-c'], ['mw-sbx', '/bin/sh', '-c', 'env']])
         expect(args[3]).toMatch(/exec "\$@"$/)
-        expect(env.MW_SBX_SPEC).toBe([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `ro ${env.MW_SBX_RUN_DIR}`, `cwd ${workspace}`].join('\n'))
+        const spec = specLines(env)
+        expect(spec.filter(line => !line.startsWith('env '))).toEqual([`ro ${dataDir}/tools/bin`, `rw ${workspace}`, `ro ${env.SBX_RUN_DIR}`, `cwd ${workspace}`])
+        expect(spec.filter(line => line.startsWith('env ')).map(line => line.slice(4)).sort()).toEqual(Object.keys(env).filter(name => !/^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|MW_SBX_SPEC)$/.test(name)).sort())
+        expect(spec).toContain('env LINEAR_API_KEY')
         expect([env.LD_PRELOAD, env.TMPDIR, env.HOME, env.PATH, env.LINEAR_API_KEY, env.RERUN_WORKSPACE]).toEqual([undefined, '/tmp', '/tmp/home', SANDBOX_PATH, 'lin', workspace])
         for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'npm_config_proxy', 'npm_config_https_proxy']) expect(env[name]).toBe('http://127.0.0.1:3128')
         expect(seen.cwd).toBe(workspace)
@@ -263,7 +266,7 @@ describe.skipIf(!aclTools)('environment', () => {
         const env = run.mock.calls[0]![2].env as Record<string, string>
         expect(Object.keys(env).filter(name => name in engineOnly)).toEqual([])
         expect(Object.fromEntries(Object.keys(locale).map(name => [name, env[name]]))).toEqual(locale)
-        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_(SPEC|RUN_DIR|BRIDGE_PORTS)|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
+        const kept = /^(PATH|HOME|TMPDIR|LANG|TERM|TZ|LC_.*|GIT_TERMINAL_PROMPT|MW_SBX_SPEC|SBX_(RUN_DIR|BRIDGE_PORTS)|(HTTP|HTTPS|ALL|NO)_PROXY|(http|https|all|no)_proxy|npm_config_(proxy|https_proxy|cache)|XDG_CACHE_HOME|UV_CACHE_DIR|RERUN_(WORKSPACE|AGENT_DB|SHARED_DB|COWORKER|COWORKER_ID|SESSION_ID|RUN_ID|JOB|BRANCH|COPY))$/
         expect(Object.keys(env).filter(name => !kept.test(name))).toEqual([])
     })
 
@@ -299,10 +302,10 @@ describe.skipIf(!aclTools)('egress dir', () => {
     it('is 0750 with the coworker group on the dir and every socket, and close removes it once', async () => {
         const sandbox = await openSandbox({ agent, kind: 'codex', bridgePorts: [BRIDGE_PORT] }, { status: available, runRoot })
         const env = sandbox.env({})
-        const dir = env.MW_SBX_RUN_DIR!
+        const dir = env.SBX_RUN_DIR!
         expect(((await stat(dir)).mode & MODE_BITS).toString(8)).toBe(RUN_DIR_MODE.toString(8))
         expect((await lstat(resolve(dir, 'egress.sock'))).isSocket()).toBe(true)
-        expect(env.MW_SBX_BRIDGE_PORTS).toBe(String(BRIDGE_PORT))
+        expect(env.SBX_BRIDGE_PORTS).toBe(String(BRIDGE_PORT))
         expect(owners.chown).toEqual(expect.arrayContaining([dir, resolve(dir, 'egress.sock'), resolve(dir, `bridge-${BRIDGE_PORT}.sock`)].map(path => [path, KEEP_OWNER, COWORKER_GID])))
         await Promise.all([sandbox.close(), sandbox.close()])
         expect(existsSync(dir)).toBe(false)

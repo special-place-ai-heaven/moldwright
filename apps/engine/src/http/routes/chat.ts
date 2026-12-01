@@ -1,4 +1,4 @@
-import { chatRequestSchema, runGoalSchema, ENGINE_SESSION_NOT_FOUND, type SessionSource } from '@moldwright/contracts'
+import { chatRequestSchema, reviewNoteRequestSchema, runGoalSchema, ENGINE_SESSION_NOT_FOUND, type SessionSource } from '@moldwright/contracts'
 import { Hono } from 'hono'
 import { isCurrentApiRoute, isUsable, resolveRunModel } from '../../agents/availability.js'
 import { getAgent } from '../../agents/registry.js'
@@ -29,6 +29,7 @@ chatRoutes.post('/chat', async c => {
     if (!agent.config.enabled) throw agentDisabled()
     const raw = await c.req.json()
     if (raw && typeof raw === 'object' && 'goal' in raw && !runGoalSchema.safeParse((raw as { goal: unknown }).goal).success) return c.json({ error: 'invalid_goal' }, 400)
+    if (raw && typeof raw === 'object' && 'reviewNote' in raw && !reviewNoteRequestSchema.safeParse((raw as { reviewNote: unknown }).reviewNote).success) return c.json({ error: 'invalid_review_note' }, 400)
     const body = chatRequestSchema.parse(raw)
     const briefedAgent = agent.config.kind === 'foreman' && body.foreman ? { ...agent, brief: body.foreman } : agent
     if (briefedAgent.brief) holdHubToken(briefedAgent.brief.hubToken)
@@ -56,7 +57,7 @@ chatRoutes.post('/chat', async c => {
     })
     const response = toResumableStreamResponse(run.id, async writer => {
         try {
-            const agentRun = await runAgent(runAgentView, session.id, body.message, override, writer, run.id, { source: 'chat', author: body.author, userLanguage: claim ? body.userLanguage : undefined, callableAgentIds: body.callableAgentIds, goal: body.goal, contextSize: body.contextSize, lineage: body.copyIndex === undefined ? undefined : { copyIndex: body.copyIndex } }, pinnedApiRoute)
+            const agentRun = await runAgent(runAgentView, session.id, body.message, override, writer, run.id, { source: 'chat', author: body.author, userLanguage: claim ? body.userLanguage : undefined, callableAgentIds: body.callableAgentIds, goal: body.goal, contextSize: body.contextSize, reviewNote: body.reviewNote, lineage: body.copyIndex === undefined ? undefined : { copyIndex: body.copyIndex } }, pinnedApiRoute)
             mergeRunStream(writer, agentRun, meta)
         } catch (err) {
             releaseSession(run.id)
