@@ -6,9 +6,10 @@ process.env.RERUN_DATA_DIR = mkdtempSync(resolve(tmpdir(), 'rerun-mcp-launch-'))
 process.env.RERUN_API_KEY = ''
 process.env.RERUN_LOG_LEVEL = 'fatal'
 
-const { beforeAll, describe, expect, it } = await import('vitest')
+const { afterEach, beforeAll, describe, expect, it } = await import('vitest')
 const { agentConfigSchema, mcpServerSchema } = await import('../agents/types.js')
 const { allowAgent } = await import('../agents/everos-allowlist.js')
+const { writeSharedEnv } = await import('../agents/shared-env.js')
 const { McpLaunchRefusedError, mcpLaunchCheck } = await import('../sandbox/sandbox-env.js')
 const { prepareMcpServer, probeMcp } = await import('./mcp.js')
 const { agentMcpSpawn, preparedMcpServers } = await import('./mcp-pool.js')
@@ -136,6 +137,29 @@ describe('percent-encoded stored secret (B2)', () => {
     })
 })
 
+describe('twice percent-encoded secret and URL credentials (F-334)', () => {
+    const PUNCTUATED = 'p9+dummy/ghtok=0004'
+    const TWICE = encodeURIComponent(encodeURIComponent(PUNCTUATED))
+    const MIXED_CASE = encodeURIComponent(PUNCTUATED).replace(/%[0-9A-F]{2}/g, (escape, at: number) => (at % 2 ? escape.toLowerCase() : escape))
+    const TWICE_CREDENTIAL_URL = encodeURIComponent(encodeURIComponent('https://u:pw-url-0008@db.example'))
+
+    it.each([TWICE, MIXED_CASE])('refuses the encoded secret %s in a url without naming it', encoded => {
+        const refusal = () => mcpLaunchCheck([PUNCTUATED], server({ name: 'remote', url: `https://mcp.example/mcp?q=${encoded}` }))
+        expect(refusal).toThrow(expect.objectContaining({ field: 'url' }))
+        expect(refusal).not.toThrow(PUNCTUATED)
+    })
+
+    it('refuses the twice-encoded secret in an argument and drops it from the env', () => {
+        expect(() => mcpLaunchCheck([PUNCTUATED], server({ name: 'local', command: '/bin/echo', args: [`q=${TWICE}`] }))).toThrow(expect.objectContaining({ field: 'arg 0' }))
+        expect(mcpLaunchCheck([PUNCTUATED], server({ name: 'local', command: '/bin/echo', env: { PLAIN_SETTING: TWICE, KEEP: 'ok' } })).env).toEqual({ KEEP: 'ok' })
+    })
+
+    it('refuses URL credentials encoded twice in a url query value and in an argument', () => {
+        expect(() => mcpLaunchCheck([], server({ name: 'remote', url: `https://mcp.example/mcp?next=${TWICE_CREDENTIAL_URL}` }))).toThrow(expect.objectContaining({ field: 'url' }))
+        expect(() => mcpLaunchCheck([], server({ name: 'local', command: '/bin/echo', args: [TWICE_CREDENTIAL_URL] }))).toThrow(expect.objectContaining({ field: 'arg 0' }))
+    })
+})
+
 describe('prepareMcpServer launch check', () => {
     it('refuses an http url holding an agent secret value in a query parameter whose name looks benign', async () => {
         const agent = agentWith({ GH_TOKEN: SECRET })
@@ -164,6 +188,23 @@ describe('prepareMcpServer launch check', () => {
     it('drops an env entry equal to a short value held under a secret name (F-201)', async () => {
         const prepared = await prepareMcpServer(agentWith({ DOOR_TOKEN: SHORT_PIN }), server({ name: 'pin', command: '/bin/echo', env: { PLAIN: '${DOOR_TOKEN}', AROUND: 'x${DOOR_TOKEN}x' } }))
         expect(prepared.env).toEqual({ AROUND: `x${SHORT_PIN}x` })
+    })
+})
+
+describe('shared env value under a name that does not look secret (F-333)', () => {
+    const STRIPE_DUMMY = 'p9-dummy-stripe-0333'
+
+    afterEach(async () => {
+        await writeSharedEnv({})
+    })
+
+    it('keeps a shared STRIPE_SK referenced as ${STRIPE_SK} out of the MCP server env, and still passes a known non-secret shared value', async () => {
+        await writeSharedEnv({ STRIPE_SK: STRIPE_DUMMY, EVEROS_URL: 'https://everos.example' })
+
+        const prepared = await prepareMcpServer(agentWith({}), server({ name: 'pay', command: '/bin/echo', env: { STRIPE_SK: '${STRIPE_SK}', HOST: '${EVEROS_URL}' } }))
+
+        expect(Object.values(prepared.env)).not.toContain(STRIPE_DUMMY)
+        expect(prepared.env.HOST).toBe('https://everos.example')
     })
 })
 
