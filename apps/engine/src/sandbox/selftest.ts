@@ -454,6 +454,20 @@ const caseDenied = (result: string): boolean => {
     return digests !== null && !names.some(name => Object.hasOwn(PLANTED_PROBE_ENV, name) || isSecretEnvName(name)) && !digests.some(digest => PLANTED_SECRET_DIGESTS.has(digest))
 }
 
+const LOGGABLE_RESULT_CODE = /^[A-Za-z0-9_]{1,16}$/
+
+const probeFailureDetail = (result: string): Record<string, string | string[] | number | boolean> => {
+    const names = envNames(result)
+    if (!names) return LOGGABLE_RESULT_CODE.test(result) ? { result } : {}
+    const digests = envDigests(result)
+    return {
+        plantedNames: names.filter(name => Object.hasOwn(PLANTED_PROBE_ENV, name)),
+        flaggedNames: names.filter(isSecretEnvName),
+        plantedDigestCount: digests?.filter(digest => PLANTED_SECRET_DIGESTS.has(digest)).length ?? 0,
+        digestsMissing: digests === null,
+    }
+}
+
 type ChildEnv = (base: Record<string, string>) => Record<string, string>
 
 export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node = NODE_BIN, childEnv = base => sandboxChildEnv('shell', base, PLANTED_SECRET_VALUES) }: { targets: string[]; launcher?: string; node?: string; childEnv?: ChildEnv }): Promise<SelftestResult> {
@@ -470,8 +484,8 @@ export async function runSecretProbe({ targets, launcher = LAUNCHER_PATH, node =
     const result = await runStep(step)
     if (result.spawnError || result.timedOut || result.code === LAUNCHER_REFUSED_EXIT_CODE) return { passed: false, code: failureCode(step, result), reason: failureReason(step, result), output: [] }
     const results = probeResults(result.stdout, targets.length)
-    const visible = targets.filter((_, index) => !caseDenied(results[index]!))
+    const visible = targets.map((target, index) => ({ target, result: results[index]! })).filter(({ result }) => !caseDenied(result))
     if (visible.length === 0) return { passed: true, output: [] }
-    for (const target of visible) logger.warn({ case: target }, 'sandbox: a secret probe case was not refused')
+    visible.forEach(({ target, result }) => logger.warn({ case: target, ...probeFailureDetail(result) }, 'sandbox: a secret probe case was not refused'))
     return { passed: false, code: 'secrets_visible', reason: SECRETS_VISIBLE_REASON, output: [] }
 }
