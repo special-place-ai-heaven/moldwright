@@ -33,7 +33,7 @@ function openLeadChat(agentId: string, conversationId: string, runId: string | n
 
 export async function startLeadInstall(agentId: string, installFailedText: string, errorText: ReturnType<typeof useErrorText>): Promise<boolean> {
     track('agent_install_started', { agent_id: agentId })
-    const { connections } = await listAiConnectionsAction()
+    const connections = (await listAiConnectionsAction())?.connections ?? []
     const hasOwnConnection = connections.some(connection => connection.id !== RERUN_CONNECTION_ID && connection.connected)
     if (!hasOwnConnection) await useSubscriptionOfferStore.getState().offer(agentId)
     const result = await startLeadSetupAction(agentId)

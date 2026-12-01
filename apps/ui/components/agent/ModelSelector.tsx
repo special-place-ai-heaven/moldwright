@@ -42,7 +42,7 @@ export function ModelSelector({ agentId, onReadyChange, onOwnConnectionChange, o
     const creditDetail = useMoldwrightCreditDetail()
     const windowsSummary = usePlanWindowsSummary()
     const [open, setOpen] = useState(false)
-    const { availableGroups, connectionOf, pinnedModel, pinnedConnectionId, resolvedModel, resolvedConnectionId, followsBoxDefault, supportsBoxDefault, boxDefaultPick, setDefault, followBoxDefault, refreshConnections, loading } =
+    const { availableGroups, connectionOf, pinnedModel, pinnedConnectionId, resolvedModel, resolvedConnectionId, followsBoxDefault, supportsBoxDefault, boxDefaultPick, setDefault, followBoxDefault, refreshConnections, connectionsFailed, loading } =
         useAvailableModels(agentId)
     const { selection, select } = useAgentModel(agentId)
     const canManageCoworker = useCanManageAgent(agentId)
@@ -69,7 +69,7 @@ export function ModelSelector({ agentId, onReadyChange, onOwnConnectionChange, o
     }, [availableGroups, connectionId, model])
 
     const refusedReason = refusedModelReason(active, model)
-    const modelText = model ? modelLabel(model) : t('select')
+    const modelText = model ? (active?.models.find(m => m.id === model)?.label ?? modelLabel(model)) : t('select')
     const refusedMessage = refusedReason ? t('refused', { model: modelText, reason: refusedReason }) : null
 
     useEffect(() => {
@@ -161,6 +161,18 @@ export function ModelSelector({ agentId, onReadyChange, onOwnConnectionChange, o
         )
     }
 
+    if (!hasAvailable && connectionsFailed) {
+        return (
+            <button
+                type="button"
+                onClick={() => void refreshConnections()}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive"
+            >
+                {t('loadFailed')}
+            </button>
+        )
+    }
+
     if (!hasAvailable) {
         return (
             <button
@@ -184,6 +196,14 @@ export function ModelSelector({ agentId, onReadyChange, onOwnConnectionChange, o
                 trigger
             )}
             <PopoverContent align="start" className="w-80 gap-0 p-0">
+                {connectionsFailed && (
+                    <div role="status" className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
+                        <span className="min-w-0 flex-1">{t('stale')}</span>
+                        <button type="button" onClick={() => void refreshConnections()} className="rounded-md px-1.5 py-0.5 font-medium text-foreground transition-colors hover:bg-accent">
+                            {t('retry')}
+                        </button>
+                    </div>
+                )}
                 <Command>
                     <CommandList className="max-h-[min(32rem,70vh)]">
                         <CommandEmpty>{t('empty')}</CommandEmpty>
@@ -192,7 +212,7 @@ export function ModelSelector({ agentId, onReadyChange, onOwnConnectionChange, o
                                 <TooltipDisabledReason reason={canSetDefault || followsBoxDefault ? undefined : tShared('boxManageReason')} side="right" className="flex w-full">
                                     <CommandItem className="flex-1" value="workspace default model" data-checked={showingBoxDefault} disabled={!canSetDefault && !followsBoxDefault} onSelect={useBoxDefault}>
                                         <span className="min-w-0 flex-1 truncate">{t('workspaceDefault')}</span>
-                                        <span className="shrink-0 text-[11px] whitespace-nowrap text-muted-foreground">{modelLabel(boxDefaultPick.model)}</span>
+                                        <span className="shrink-0 text-[11px] whitespace-nowrap text-muted-foreground">{availableGroups.find(group => group.connectionId === boxDefaultPick.connectionId)?.models.find(m => m.id === boxDefaultPick.model)?.label ?? modelLabel(boxDefaultPick.model)}</span>
                                         {followsBoxDefault && <StarIcon className="size-3.5 text-primary [&_polygon]:fill-current" />}
                                     </CommandItem>
                                 </TooltipDisabledReason>

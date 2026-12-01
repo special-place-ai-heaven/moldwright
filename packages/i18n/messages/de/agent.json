@@ -435,7 +435,10 @@
         "coworkerDefault": "Coworker-Standard",
         "setCoworkerDefault": "Als Coworker-Standard festlegen",
         "makeDefault": "{model} zum Standard dieses Coworkers machen",
-        "refused": "{model} · {reason}. Wähle unten ein anderes Modell."
+        "refused": "{model} · {reason}. Wähle unten ein anderes Modell.",
+        "loadFailed": "Modelle wurden nicht geladen. Erneut versuchen",
+        "stale": "Diese Liste ist eventuell veraltet.",
+        "retry": "Erneut versuchen"
     },
     "modelPickerProviders": {
         "pitch": {

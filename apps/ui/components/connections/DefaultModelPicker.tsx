@@ -10,6 +10,7 @@ import { ProviderIcon } from '@/lib/engine/provider-icons'
 import type { BoxConnection, BoxDefault } from '@/lib/engine/types'
 import { CheckIcon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { RERUN_CONNECTION_ID } from '@moldwright/contracts'
 import { useDialogPortalContainer } from '@moldwright/ui/forms'
 import { useBillingStore } from '@/stores/billing.store'
 import { useSession } from '@/supabase/session/SessionProvider'
@@ -47,6 +48,7 @@ export function DefaultModelPicker({ connections, current, credit, onPick, child
                                     const selected = current.connectionId === source.id && current.model === model.id
                                     const description = modelDescription(source, model.id, t)
                                     const locked = isModelLocked(source.id, model.id, premiumAllowed)
+                                    const name = source.id === RERUN_CONNECTION_ID ? modelName(source.id, model.id) : model.label
                                     const pick = () => {
                                         setOpen(false)
                                         if (locked) openBilling(undefined, PREMIUM_MODEL_BILLING_TRIGGER)
@@ -64,10 +66,10 @@ export function DefaultModelPicker({ connections, current, credit, onPick, child
                                         <CommandItem key={model.id} value={`${source.id} ${model.id}`} onSelect={pick} className="gap-2 [&>svg:last-child]:hidden">
                                             <ProviderIcon provider={source.provider} className="size-3.5" />
                                             {locked ? (
-                                                <ModelTierRow label={modelName(source.id, model.id)} power={model.power} locked />
+                                                <ModelTierRow label={name} power={model.power} locked />
                                             ) : (
                                                 <>
-                                                    <span className="min-w-0 flex-1 truncate">{modelName(source.id, model.id)}</span>
+                                                    <span className="min-w-0 flex-1 truncate">{name}</span>
                                                     <PowerBars power={model.power} />
                                                 </>
                                             )}

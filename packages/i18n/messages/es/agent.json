@@ -435,7 +435,10 @@
         "coworkerDefault": "Predeterminado del coworker",
         "setCoworkerDefault": "Usar como predeterminado del coworker",
         "makeDefault": "Hacer de {model} el modelo predeterminado de este coworker",
-        "refused": "{model} · {reason}. Elige otro modelo abajo."
+        "refused": "{model} · {reason}. Elige otro modelo abajo.",
+        "loadFailed": "Los modelos no se cargaron. Reintentar",
+        "stale": "Esta lista puede estar desactualizada.",
+        "retry": "Reintentar"
     },
     "modelPickerProviders": {
         "pitch": {

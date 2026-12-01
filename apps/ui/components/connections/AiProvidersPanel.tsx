@@ -70,7 +70,7 @@ export function AiProvidersPanel({
 }) {
     const t = useTranslations('connections')
     const errorText = useErrorText()
-    const { connections, boxDefault, opencodeOffered, customOffered, loading, create, update, updateKeys, remove, setDefault } = useWorkspaceConnections({ revalidate: true })
+    const { connections, boxDefault, opencodeOffered, customOffered, loading, failed, refresh, create, update, updateKeys, remove, setDefault } = useWorkspaceConnections({ revalidate: true })
     const credit = useMoldwrightCredit()
     const factory = useFactoryProviders()
     const needsPlan = useNeedsPlanToConnect()
@@ -133,8 +133,27 @@ export function AiProvidersPanel({
                 />
             ) : loading ? (
                 <ConnectionsSkeleton />
+            ) : failed && connections.length === 0 ? (
+                <div className="p-4">
+                    <EmptyPitch
+                        text={t('panel.loadFailed')}
+                        actions={
+                            <Button variant="outline" onClick={() => void refresh()}>
+                                {t('panel.retry')}
+                            </Button>
+                        }
+                    />
+                </div>
             ) : (
                 <PanelScroller className="space-y-6 p-4">
+                    {failed && (
+                        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            <p className="min-w-0 flex-1">{t('panel.stale')}</p>
+                            <Button variant="outline" size="xs" onClick={() => void refresh()}>
+                                {t('panel.retry')}
+                            </Button>
+                        </div>
+                    )}
                     {factory && <FactoryProvidersNote factory={factory} />}
                     <Group title={t('panel.groups.default')}>
                         <DefaultRow connections={connections} current={current} credit={credit} onPick={pickDefault} onFix={open} readOnlyReason={readOnlyReason} />

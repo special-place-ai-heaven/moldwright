@@ -163,3 +163,26 @@ describe('ModelSelector coworker default', REIMPORT_TIMEOUT, () => {
         expect(star?.disabled).toBe(false)
     })
 })
+
+describe('ModelSelector load failure', REIMPORT_TIMEOUT, () => {
+    beforeEach(() => {
+        vi.resetModules()
+        localStorage.clear()
+        mocks.getAgentContextAction.mockReset()
+        mocks.listAiConnectionsAction.mockReset()
+        mocks.getAgentContextAction.mockResolvedValue(FAILED_READ)
+        mocks.listAiConnectionsAction.mockResolvedValue(null)
+    })
+    afterEach(() => {
+        act(() => root?.unmount())
+        root = null
+        container?.remove()
+    })
+
+    it('offers retry when providers fail to load, even if the agent read also failed', async () => {
+        await mount('down')
+        const retry = container!.querySelector('button')
+        expect(retry?.textContent).toContain('Models did not load. Retry')
+        expect(container!.querySelector('[class*="animate"], .animate-spin')).toBeNull()
+    })
+})
